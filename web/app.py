@@ -51,7 +51,7 @@ STATIC = Path(__file__).resolve().parent / 'static'
 # options that are internal to the CLI and never shown in the form
 HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview'}
 # shown at the top of the form, in this order; everything else goes to "advanced"
-PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'fill', 'colors', 'hand_style', 'angle',
+PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'line', 'fill', 'colors', 'hand_style', 'angle',
            'bridge', 'stitch']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
@@ -64,7 +64,12 @@ CHOICE_LABELS = {
                    'longshort': '«длинный-короткий», как ручная',
                    'satin': 'ручная гладь, плотнее'},
     'fill': {'none': 'нет, только контуры', 'auto': 'авто: гладь или татами',
-             'satin': 'гладь (сатин)', 'tatami': 'татами'},
+             'satin': 'гладь (сатин)', 'tatami': 'татами',
+             'contour': 'контурная (повторяет форму)', 'spiral': 'спираль', 'waves': 'волны',
+             'grid': 'сетка', 'circles': 'круги', 'light': 'лёгкая редкая', 'applique': 'аппликация'},
+    'line': {'run': 'бегущий стежок', 'triple': 'тройной стежок', 'satin': 'узкая гладь',
+             'satin-var': 'гладь переменной ширины', 'zigzag': 'зигзаг', 'feather': 'ёлочка',
+             'blanket': 'петельный (обмёточный)', 'wave': 'волна'},
 }
 # Russian labels; options without a label here show their English --help text
 LABELS = {
@@ -85,12 +90,17 @@ LABELS = {
     'smooth': ('Сглаживание линий', ''),
     'ppmm': ('Разрешение растра, пикс/мм', 'Больше означает точнее, но медленнее'),
     # fill mode (lands from a parallel branch; harmless if absent)
-    'fill': ('Заливка чёрных пятен', 'Авто: гладь для узких областей, татами для широких'),
+    'fill': ('Заливка чёрных пятен', 'Авто: гладь для узких областей, татами для широких; аппликация с остановками машины'),
     'satin_max': ('Гладь не шире, мм', 'Области шире заливаются татами'),
     'density': ('Плотность заливки, мм', 'Расстояние между рядами'),
     'tatami_stitch': ('Стежок татами, мм', ''),
     'pull_comp': ('Компенсация стяжки, мм', ''),
     'underlay': ('Подстилающий слой', 'Подкладка под гладь и татами'),
+    'line': ('Вид линии', 'Как шить линии рисунка'),
+    'line_width': ('Ширина линии, мм', 'Для глади, зигзага и декоративных строчек'),
+    'deco_step': ('Шаг узора, мм', 'Для зигзага, ёлочки, петельного и волны'),
+    'pattern_spacing': ('Шаг узорной заливки, мм', 'Расстояние между линиями волн, сетки, кругов и лёгкой заливки'),
+    'applique_min': ('Аппликация от, мм²', 'Меньшие области шьются гладью'),
     'no_underlay': ('Без подстилающего слоя', 'Не шить подкладку под гладь и татами'),
     # hand-stitch fill mode (handfill.py)
     'fills_layer': ('Слой с заливками', 'Цветные области, обычно fills'),

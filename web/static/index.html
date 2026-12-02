@@ -413,12 +413,14 @@ function showStats() {
     [int(s.short_lt_1mm), 'стежков короче 1 мм'],
     [`≈ ${Math.max(1, Math.round(minutes))} мин`, 'время вышивки (600 ст/мин)'],
   ];
+  if (s.stops) tiles.push([int(s.stops), 'остановок машины (аппликация)']);
   $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('');
   const msgs = [];
   if (!fits) msgs.push(['err', `Дизайн ${fmt(bw)}×${fmt(bh)} мм не помещается в пяльцы ${W}×${H} мм. Уменьшите размер.`]);
   if (pal) msgs.push(['ok', `Готово за ${fmt(result.secs, 0)} с. ${s.colors} цвета, машина остановится для смены нитки ${s.colors - 1} раз. Обрезок внутри цветов: ${s.jumps}.`]);
   else if (s.jumps === 0) msgs.push(['ok', `Готово за ${fmt(result.secs, 0)} с. Ни одного прыжка: всё шьётся одной нитью.`]);
   else msgs.push(['warn', `Готово за ${fmt(result.secs, 0)} с. Прыжков с обрезкой: ${s.jumps}. На маршруте они показаны красным пунктиром.`]);
+  if (s.stops) msgs.push(['warn', `Аппликация: машина остановится ${s.stops} раз(а), чтобы положить и обрезать ткань. Остановки отмечены на маршруте фиолетовыми квадратами.`]);
   setMsgs(msgs);
 }
 
@@ -442,10 +444,12 @@ let maskImg = null, zoom = 1, panX = 0, panY = 0, base = 1;
 const COLORS = {
   dup: '#d81b9a', bridge: '#00a83a', jump: '#e53935', travel: '#fb8c00',
   underlay: '#b0aaa2', satin: '#262626', tatami: '#3a3a3a',
+  deco: '#262626', fill: '#3a3a3a', applique: '#00897b',
 };
 const LEGEND_TEXT = {
   run: 'порядок прошивки (синий → красный)', dup: 'двойной проход', bridge: 'мостик', jump: 'прыжок',
   travel: 'переход', underlay: 'подстилка', satin: 'гладь', tatami: 'татами',
+  deco: 'декоративная линия', fill: 'узорная заливка', applique: 'аппликация',
 };
 
 function turbo(t) {   // compact rainbow for stitch order
@@ -500,7 +504,7 @@ function draw() {
     ctx.globalAlpha = 1;
   }
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  const KJ = kinds.indexOf('jump');
+  const KJ = kinds.indexOf('jump'), KSTOP = kinds.indexOf('stop');
   if (view === 'thread' && P.c) {
     ctx.lineWidth = 0.35;
     let cur = -1;
@@ -514,7 +518,7 @@ function draw() {
     ctx.strokeStyle = '#1e1e1e'; ctx.lineWidth = 0.4;
     ctx.beginPath();
     for (let i = 1; i < n; i++) {
-      if (P.k[i] === KJ) { ctx.moveTo(P.x[i], P.y[i]); continue; }
+      if (P.k[i] === KJ || P.k[i] === KSTOP) { ctx.moveTo(P.x[i], P.y[i]); continue; }
       if (i === 1 || P.k[i - 1] === KJ) ctx.moveTo(P.x[i - 1], P.y[i - 1]);
       ctx.lineTo(P.x[i], P.y[i]);
     }
@@ -527,6 +531,7 @@ function draw() {
     const thin = 1.2 * dpr / k, fat = 2.4 * dpr / k;   // constant on-screen width
     for (let i = 1; i < n; i++) {
       const kd = kinds[P.k[i]];
+      if (kd === 'stop') continue;
       ctx.beginPath(); ctx.moveTo(P.x[i - 1], P.y[i - 1]); ctx.lineTo(P.x[i], P.y[i]);
       if (kd === 'jump') { ctx.setLineDash([3 * dpr / k, 2 * dpr / k]); ctx.strokeStyle = COLORS.jump; ctx.lineWidth = thin; }
       else if (COLORS[kd]) { ctx.setLineDash([]); ctx.strokeStyle = COLORS[kd]; ctx.lineWidth = (kd === 'dup' || kd === 'bridge') ? fat : thin; }
@@ -537,6 +542,9 @@ function draw() {
     ctx.fillStyle = '#e53935';
     const KS = kinds.indexOf('start');
     for (let i = 0; i < n; i++) if (P.k[i] === KS) { ctx.beginPath(); ctx.arc(P.x[i], P.y[i], 3 * dpr / k, 0, 7); ctx.fill(); }
+    ctx.fillStyle = '#6a1b9a';
+    const m = 4.5 * dpr / k;
+    for (let i = 0; i < n; i++) if (P.k[i] === KSTOP) ctx.fillRect(P.x[i] - m, P.y[i] - m, 2 * m, 2 * m);
   }
   // current needle position while playing
   if (n > 0 && n < P.x.length) {
@@ -558,7 +566,8 @@ function legend() {
   $('legend').innerHTML = ks.map(k => {
     const bg = k === 'run' ? 'linear-gradient(90deg,hsl(250 85% 45%),hsl(125 85% 45%),hsl(0 85% 45%))' : COLORS[k];
     return `<span><i style="background:${bg}"></i>${LEGEND_TEXT[k]}</span>`;
-  }).join('') + (result.path.kinds.includes('start') ? '<span><i style="background:#e53935;width:8px;height:8px;border-radius:50%"></i>старт</span>' : '');
+  }).join('') + (result.path.kinds.includes('start') ? '<span><i style="background:#e53935;width:8px;height:8px;border-radius:50%"></i>старт</span>' : '')
+    + (result.path.kinds.includes('stop') ? '<span><i style="background:#6a1b9a;width:9px;height:9px;border-radius:1px"></i>остановка машины</span>' : '');
 }
 
 function setView(v) {
