@@ -49,6 +49,7 @@ def remove_small_holes(m, max_size):
 import networkx as nx
 import pyembroidery as pe
 import fills
+import styles
 
 
 # ----------------------------------------------------------------------------
@@ -566,9 +567,14 @@ def route(G, comps, start_xy):
             p = d['spts']
             if not np.allclose(p[0], node_xy(u)):
                 p = p[::-1]
-            segs.append((p, d.get('dup', False), d.get('bridge', False), d.get('blob')))
+            rev = not np.allclose(d['spts'][0], node_xy(u))
+            f0, f1 = d.get('free', (False, False))
+            if rev:
+                f0, f1 = f1, f0
+            segs.append(dict(p=p, dup=d.get('dup', False), bridge=d.get('bridge', False),
+                             blob=d.get('blob'), eid=d.get('eid'), free0=f0, free1=f1))
         runs.append(segs)
-        last = segs[-1][0][-1]
+        last = segs[-1]['p'][-1]
         cur = last
     return runs
 
@@ -655,6 +661,11 @@ def build(args):
     # running-stitch points per edge (shared by every pass -> same holes)
     for u, v, k, d in G.edges(keys=True, data=True):
         d['spts'] = stitches_for(d['pts'], args.stitch, args.min_stitch, args.tol, 40)
+    for i, (u, v, k, d) in enumerate(G.edges(keys=True, data=True)):
+        d['eid'] = i
+        a = u if np.allclose(d['spts'][0], node_xy(u)) else v
+        b = v if a == u else u
+        d['free'] = (G.degree(a) == 1, G.degree(b) == 1)
     cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
     runs = route(G, comps, (cx, cy))
 
@@ -667,26 +678,56 @@ def build(args):
     fill_on = args.fill != 'none'
     regions = fills.mask_regions(labels, n_labels, ppmm) if fill_on else {}
     filled = set()
+    line_style = getattr(args, 'line', 'run')
+    width_at, wscale = None, 1.0
+    if line_style == 'satin-var':
+        dt = ndi.distance_transform_edt(mask) / ppmm          # half thickness, mm
+        dtm = ndi.maximum_filter(dt, size=3)
+        sk = skel if skel.any() else mask
+        med = float(np.median(2 * dtm[sk])) or 0.3
+        wscale = args.line_width / med
+
+        def width_at(x, y):
+            r = min(max(int(round(y * ppmm)), 0), dtm.shape[0] - 1)
+            c = min(max(int(round(x * ppmm)), 0), dtm.shape[1] - 1)
+            return 2 * dtm[r, c]
     for ri, segs in enumerate(runs):
-        chunks = []          # [(points, kinds, is_fill)]
-        pts = [segs[0][0][0]]; kinds = []
-        for p, dup, br, blob in segs:
+        chunks = []          # [(points, kinds, keep_as_is)]
+        last_pass = {sg['eid']: i for i, sg in enumerate(segs)}
+        pts = [segs[0]['p'][0]]; kinds = []
+        for si, sg in enumerate(segs):
+            p, dup, br, blob = sg['p'], sg['dup'], sg['bridge'], sg['blob']
             if fill_on and blob in regions and blob not in filled:
                 filled.add(blob)
                 fp, fk = fills.region_fill(regions[blob], p[0], mode=args.fill, satin_max=args.satin_max,
                                            density=args.density, tatami_stitch=args.tatami_stitch,
-                                           pull_comp=args.pull_comp, underlay=not args.no_underlay)
+                                           pull_comp=args.pull_comp, underlay=not args.no_underlay,
+                                           pattern_spacing=args.pattern_spacing,
+                                           applique_min=args.applique_min)
                 if fp:
                     stats['fill_' + fk] = stats.get('fill_' + fk, 0) + 1
                     chunks.append((np.array(pts), kinds, False))
                     chunks.append((np.array([q[:2] for q in fp]), [q[2] for q in fp], True))
                     pts = [np.asarray(p[0], float)]; kinds = []
-            for q in p[1:]:
-                pts.append(q); kinds.append('bridge' if br else ('dup' if dup else 'run'))
             L = edge_len(p)
             stats['total_mm'] += L
             if dup: stats['double_mm'] += L
             if br: stats['bridge_mm'] += L
+            # outlines of solid spots keep running stitch (or bean stitch): a wide
+            # decorative column around a 2 mm spot would bury it; use --fill for spots
+            style = line_style if blob is None or line_style == 'triple' else 'run'
+            if style != 'run' and not br and last_pass.get(sg['eid']) == si:
+                # decorate the last pass over this line; earlier passes are plain
+                # running stitch underneath it (they act as underlay)
+                dp = styles.decorate(p, style, width=args.line_width, step=args.deco_step,
+                                     width_at=width_at, width_scale=wscale,
+                                     free0=sg['free0'], free1=sg['free1'])
+                chunks.append((np.array(pts), kinds, False))
+                chunks.append((np.array(dp), ['deco'] * len(dp), True))
+                pts = [np.asarray(p[-1], float)]; kinds = []
+                continue
+            for q in p[1:]:
+                pts.append(q); kinds.append('bridge' if br else ('dup' if dup else 'run'))
         chunks.append((np.array(pts), kinds, False))
         allp = [chunks[0][0][0]]; allk = []
         for cp, ck, is_fill in chunks:
@@ -711,6 +752,12 @@ def build(args):
         for q in lock(pts, True):
             pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
         for q, kd in zip(pts[1:], kinds):
+            if kd == 'stop':      # applique: machine stops (colour change) here
+                pat.add_command(pe.COLOR_CHANGE)
+                stats['stops'] = stats.get('stops', 0) + 1
+                pat.add_thread({'color': 0x000000, 'name': 'Black (after stop %d)' % stats['stops']})
+                stitch_pts.append((q[0], q[1], 'stop'))
+                continue
             pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
             stitch_pts.append((q[0], q[1], kd))
         prev_end = pts[-1]; prev_pts = pts
@@ -774,17 +821,22 @@ def preview(stitch_pts, mask, ppmm, path, title=''):
         x0, y0, _ = stitch_pts[i - 1]; x1, y1, k = stitch_pts[i]
         if k == 'jump':
             J.append([(x0, y0), (x1, y1)]); continue
+        if k == 'stop':
+            continue
         S.append([(x0, y0), (x1, y1)])
         if k == 'dup':
             C.append((0.85, 0.1, 0.6, 1)); LW.append(2.2)
         elif k == 'bridge':
             C.append((0.0, 0.7, 0.0, 1)); LW.append(2.6)
-        elif k in ('satin', 'tatami'):
+        elif k in ('satin', 'tatami', 'deco', 'fill'):
             C.append((0.25, 0.25, 0.3, 1)); LW.append(0.4)
         elif k == 'underlay':
             C.append((0.6, 0.75, 1.0, 1)); LW.append(0.4)
         elif k == 'travel':
             C.append((1.0, 0.55, 0.0, 1)); LW.append(0.6)
+        elif k == 'applique':
+            C.append((0.1, 0.6, 0.3, 1)); LW.append(1.2)
+
         else:
             C.append(cmap(0.1 + 0.8 * i / n)); LW.append(0.9)
     axs[1].add_collection(LineCollection(S, colors=C, linewidths=LW))
@@ -815,8 +867,14 @@ def main():
     ap.add_argument('--min-piece', type=float, default=1.5, help='drop separate pieces shorter than this, mm')
     ap.add_argument('--smooth', type=float, default=3.0, help='line smoothing strength')
     ap.add_argument('--ppmm', type=float, default=20.0, help='raster resolution, px per mm')
-    ap.add_argument('--fill', choices=['none', 'auto', 'satin', 'tatami'], default='none',
-                    help='solid ink areas: none = outline only (running stitch); auto = satin for areas up to --satin-max wide, tatami for wider; satin = satin where possible; tatami = tatami everywhere')
+    ap.add_argument('--line', choices=list(styles.LINE_STYLES), default='run',
+                    help='line style: run = running stitch; triple = bean stitch (3 passes); satin = narrow satin of --line-width; satin-var = satin following the original line thickness; zigzag, feather, blanket, wave = decorative')
+    ap.add_argument('--line-width', type=float, default=1.0, help='width of satin / zigzag / decorative lines, mm (satin-var: width of a typical line)')
+    ap.add_argument('--deco-step', type=float, default=1.5, help='repeat length of zigzag / feather / blanket / wave, mm')
+    ap.add_argument('--fill', choices=list(fills.FILL_MODES), default='none',
+                    help='solid ink areas: none = outline only; auto = satin up to --satin-max wide, tatami wider; satin; tatami; contour = concentric lines; spiral; waves, grid, circles = pattern fills; light = sparse tatami; applique = placement line, stop, tack-down, stop, cover satin')
+    ap.add_argument('--pattern-spacing', type=float, default=1.5, help='line spacing of waves / grid / circles / light fills, mm')
+    ap.add_argument('--applique-min', type=float, default=25.0, help='applique only for areas of at least this many mm2 (smaller ones get satin)')
     ap.add_argument('--satin-max', type=float, default=7.0, help='widest satin stitch, mm (wider areas get tatami)')
     ap.add_argument('--density', type=float, default=0.4, help='fill density: spacing between satin zig-zags / tatami rows, mm')
     ap.add_argument('--tatami-stitch', type=float, default=3.0, help='tatami stitch length, mm')

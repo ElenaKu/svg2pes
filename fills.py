@@ -18,7 +18,8 @@ from shapely.geometry import Polygon, LineString, Point, MultiPolygon
 from shapely import affinity
 from shapely.ops import nearest_points
 
-FILL_KINDS = ('satin', 'tatami', 'underlay', 'travel')
+FILL_KINDS = ('satin', 'tatami', 'underlay', 'travel', 'fill', 'applique', 'stop')
+FILL_MODES = ('none', 'auto', 'satin', 'tatami', 'contour', 'spiral', 'waves', 'grid', 'circles', 'light', 'applique')
 
 
 # ----------------------------------------------------------------------------
@@ -250,14 +251,19 @@ def classify(poly, mode, satin_max):
 
 
 def region_fill(poly, entry, mode='auto', satin_max=7.0, density=0.4, tatami_stitch=3.0,
-                pull_comp=0.2, underlay=True, min_area=1.0):
+                pull_comp=0.2, underlay=True, min_area=1.0, pattern_spacing=1.5, applique_min=25.0):
     """complete fill of one area, starting and ending at `entry` (a point on or
     near the area outline). Returns (list of (x, y, kind), kind_used)."""
     poly = poly.buffer(0)
     if poly.is_empty or poly.area < min_area:
         return [], None
-    kind, ang = classify(poly, mode, satin_max)
     entry = np.asarray(entry, float)
+    if mode == 'applique' and poly.area < applique_min:
+        mode = 'auto'          # too small to cut fabric for: satin instead
+    if mode in ('contour', 'spiral', 'waves', 'grid', 'circles', 'light', 'applique'):
+        out = special_fill(poly, entry, mode, density, pattern_spacing)
+        return _finish(out, entry, poly, mode)
+    kind, ang = classify(poly, mode, satin_max)
     out = []
     cur = entry
     if underlay:
@@ -292,17 +298,232 @@ def region_fill(poly, entry, mode='auto', satin_max=7.0, density=0.4, tatami_sti
     else:
         top, cur = fill_area(poly, ang, 'tatami', density, tatami_stitch, pull_comp / 2.0, cur, 0.5)
     out += top
-    # 4. back to the entry point along the outline (the outline run covers it)
-    for q in travel_edge(poly, cur, entry):
-        out.append((q[0], q[1], 'travel'))
-    # drop needle points that would make stitches shorter than 0.3 mm
+    return _finish(out, entry, poly, kind)
+
+
+def _finish(out, entry, poly, kind):
+    """travel back to the entry along the outline; drop stitches < 0.3 mm"""
+    if out:
+        cur = np.array(out[-1][:2])
+        for q in travel_edge(poly, cur, entry):
+            out.append((q[0], q[1], 'travel'))
     clean = []; last = entry
     for q in out:
-        if math.hypot(q[0] - last[0], q[1] - last[1]) >= 0.3:
-            clean.append(q); last = q[:2]
+        if q[2] == 'stop' or math.hypot(q[0] - last[0], q[1] - last[1]) >= 0.3:
+            clean.append(q)
+            if q[2] != 'stop':
+                last = q[:2]
     if clean and math.hypot(clean[-1][0] - entry[0], clean[-1][1] - entry[1]) > 1e-6:
         clean.append((entry[0], entry[1], 'travel'))
     return clean, kind
+
+
+# ----------------------------------------------------------------------------
+# contour / spiral / pattern / light / applique
+# ----------------------------------------------------------------------------
+def _ring_from(ring, start, step):
+    """points once around ring starting at the point nearest to start"""
+    ls = LineString(ring.coords)
+    L = ls.length
+    s0 = ls.project(Point(start))
+    n = max(4, math.ceil(L / step))
+    return [np.array(ls.interpolate((s0 + L * t) % L).coords[0]) for t in np.linspace(0, 1, n + 1)]
+
+
+def _rings(poly, first, spacing):
+    """concentric offset levels: list of lists of polygons, outside in"""
+    levels = []
+    g = poly.buffer(-first)
+    while not g.is_empty and g.area > 0.05:
+        levels.append(_parts(g))
+        g = g.buffer(-spacing)
+        if len(levels) > 400:
+            break
+    return levels
+
+
+def _contour(poly, cur, spacing, step=1.5, kind='fill'):
+    out = []
+    rings = [r for lev in _rings(poly, spacing / 2, spacing) for part in lev
+             for r in [part.exterior] + list(part.interiors) if r.length > 0.8]
+    todo = list(rings)
+    while todo:
+        r = min(todo, key=lambda rr: rr.distance(Point(cur)))
+        todo.remove(r)
+        pts = _ring_from(r, cur, step)
+        for q in travel(poly, cur, pts[0]):
+            out.append((q[0], q[1], 'travel'))
+        out += [(q[0], q[1], kind) for q in pts[1:]]
+        cur = pts[-1]
+    return out, cur
+
+
+def _spiral(poly, cur, spacing, step=1.0):
+    """one continuous spiral while the offsets stay a single hole-free shape,
+    contour rings for whatever is left"""
+    out = []
+    g = poly.buffer(-spacing / 2)
+    chain = []
+    while not g.is_empty and g.area > 0.05:
+        ps = _parts(g)
+        if len(ps) != 1 or len(ps[0].interiors):
+            break
+        chain.append(ps[0].exterior)
+        g = g.buffer(-spacing)
+    if len(chain) >= 2:
+        start = cur
+        for k in range(len(chain)):
+            a = LineString(chain[k].coords)
+            b = LineString(chain[k + 1].coords) if k + 1 < len(chain) else None
+            La = a.length
+            sa = a.project(Point(start))
+            n = max(6, math.ceil(La / step))
+            pts = []
+            for t in np.linspace(0, 1, n + 1)[:-1]:
+                pa = np.array(a.interpolate((sa + La * t) % La).coords[0])
+                if b is not None:
+                    pb = np.array(nearest_points(b, Point(pa))[0].coords[0])
+                    pts.append(pa * (1 - t) + pb * t)
+                else:
+                    pts.append(pa)
+            if not out:
+                for q in travel(poly, cur, pts[0]):
+                    out.append((q[0], q[1], 'travel'))
+            out += [(q[0], q[1], 'fill') for q in pts]
+            start = pts[-1]
+            if b is not None:
+                start = np.array(nearest_points(b, Point(pts[-1]))[0].coords[0])
+        cur = np.array(out[-1][:2])
+        rest = g
+    else:
+        rest = poly
+        g = None
+    if g is not None and not g.is_empty:
+        more, cur = _contour(g.buffer(spacing / 2), cur, spacing, step)
+        out += more
+    elif len(chain) < 2:
+        more, cur = _contour(poly, cur, spacing, step)
+        out += more
+    return out, cur
+
+
+def _pattern_lines(poly, mode, spacing):
+    """pattern line pieces (shapely LineStrings) clipped to poly"""
+    from shapely.geometry import MultiLineString
+    minx, miny, maxx, maxy = poly.bounds
+    lines = []
+    if mode == 'waves':
+        lam = 4.0; amp = spacing * 0.35
+        xs = np.arange(minx - 1, maxx + 1, 0.4)
+        y = miny + spacing / 2
+        while y < maxy + amp:
+            lines.append(LineString(np.column_stack([xs, y + amp * np.sin(2 * math.pi * xs / lam)])))
+            y += spacing
+    elif mode == 'grid':
+        d = math.hypot(maxx - minx, maxy - miny)
+        cx, cy = (minx + maxx) / 2, (miny + maxy) / 2
+        for ang in (math.pi / 4, -math.pi / 4):
+            c, s_ = math.cos(ang), math.sin(ang)
+            for off in np.arange(-d / 2, d / 2, spacing * 1.5):
+                px, py = cx - s_ * off, cy + c * off
+                lines.append(LineString([(px - c * d, py - s_ * d), (px + c * d, py + s_ * d)]))
+    elif mode == 'circles':
+        c = poly.centroid
+        rmax = max(math.hypot(x - c.x, y - c.y) for x, y in poly.exterior.coords)
+        r = spacing
+        while r < rmax:
+            lines.append(Point(c.x, c.y).buffer(r, quad_segs=32).exterior)
+            r += spacing
+    pieces = []
+    for ln in lines:
+        it = ln.intersection(poly)
+        for g in getattr(it, 'geoms', [it]):
+            if g.geom_type == 'LineString' and g.length > 0.5:
+                pieces.append(g)
+            elif g.geom_type == 'LinearRing' and g.length > 0.5:
+                pieces.append(LineString(g.coords))
+    return pieces
+
+
+def _pattern(poly, cur, mode, spacing, step=1.2):
+    out = []
+    pieces = _pattern_lines(poly, mode, spacing)
+    while pieces:
+        best = None
+        for i, pc in enumerate(pieces):
+            cs = list(pc.coords)
+            for rev in (False, True):
+                p0 = np.array(cs[-1] if rev else cs[0])
+                d = math.hypot(*(p0 - cur))
+                if best is None or d < best[0]:
+                    best = (d, i, rev)
+        _, i, rev = best
+        pc = pieces.pop(i)
+        cs = np.array(pc.coords)[::-1] if rev else np.array(pc.coords)
+        # short hops go straight, longer ones along the outline (the outline covers them)
+        hop = travel(poly, cur, cs[0]) if math.hypot(*(cs[0] - cur)) < 1.2 else travel_edge(poly, cur, cs[0])
+        out += [(q[0], q[1], 'travel') for q in hop]
+        ls = LineString(cs)
+        n = max(1, math.ceil(ls.length / step))
+        for t in np.linspace(0, ls.length, n + 1)[1:]:
+            q = ls.interpolate(t).coords[0]
+            out.append((q[0], q[1], 'fill'))
+        cur = cs[-1]
+    return out, cur
+
+
+def _applique(poly, cur):
+    """placement line -> stop -> tack-down -> stop (trim fabric) -> cover satin,
+    for the outer edge and the edges of any holes"""
+    from styles import satin_column
+    out = []
+    part = max(_parts(poly), key=lambda g: g.area)
+
+    def rings_of(g):
+        gs = _parts(g)
+        if not gs:
+            return []
+        g = max(gs, key=lambda x: x.area)
+        return [r for r in [g.exterior] + list(g.interiors) if r.length > 1.0]
+
+    def go_round(rings, step, kind):
+        nonlocal cur
+        res = []
+        for r in rings:
+            pts = _ring_from(r, cur, step)
+            res += [(q[0], q[1], 'travel') for q in travel(poly, cur, pts[0])]
+            if kind == 'satin':
+                res += [(q[0], q[1], 'satin') for q in satin_column(np.array(pts), 2.2, closed=True)]
+            else:
+                res += [(q[0], q[1], kind) for q in pts[1:]]
+            cur = np.array(res[-1][:2])
+        return res
+
+    out += go_round(rings_of(part), 2.0, 'applique')          # placement line
+    out.append((cur[0], cur[1], 'stop'))                      # lay the fabric
+    out += go_round(rings_of(part.buffer(-0.5)), 2.0, 'applique')   # tack-down
+    out.append((cur[0], cur[1], 'stop'))                      # trim the fabric
+    out += go_round(rings_of(part.buffer(-0.4)) or rings_of(part), 0.5, 'satin')  # cover
+    return out, cur
+
+
+def special_fill(poly, entry, mode, density, pattern_spacing):
+    cur = np.asarray(entry, float)
+    if mode == 'contour':
+        out, cur = _contour(poly, cur, max(density * 1.5, 0.5))
+    elif mode == 'spiral':
+        out, cur = _spiral(poly, cur, max(density * 1.5, 0.5))
+    elif mode in ('waves', 'grid', 'circles'):
+        out, cur = _pattern(poly, cur, mode, pattern_spacing)
+    elif mode == 'light':
+        major = principal_angle(poly)
+        out, cur = fill_area(poly, major, 'tatami', max(pattern_spacing, 0.8), 4.0, 0.0, cur, 0.8)
+        out = [(x, y, 'fill' if k == 'tatami' else k) for x, y, k in out]
+    elif mode == 'applique':
+        out, cur = _applique(poly, cur)
+    else:
+        raise ValueError(mode)
+    return out
 
 
 def mask_regions(labels, n_labels, ppmm):
