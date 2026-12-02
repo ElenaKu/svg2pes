@@ -115,10 +115,14 @@ def fill_nonzero(polys, x0, y0, s, w, h):
     return acc != 0
 
 
-def rasterize(svg_path, layer, size_mm, ppmm):
+def rasterize(svg_path, layer, size_mm, ppmm, bbox=None):
+    """bbox: (x0, y0, x1, y1) in SVG units, to share one frame with another layer"""
     polys, vb0 = outline_polygons(svg_path, layer)
-    allp = np.vstack(polys)
-    x0, y0 = allp.min(0); x1, y1 = allp.max(0)
+    if bbox is None:
+        allp = np.vstack(polys)
+        x0, y0 = allp.min(0); x1, y1 = allp.max(0)
+    else:
+        x0, y0, x1, y1 = bbox
     scale = size_mm / max(x1 - x0, y1 - y0)          # mm per svg unit
     pad = 1.0 / scale                                   # 1 mm margin
     s = scale * ppmm                                    # px per svg unit
@@ -629,7 +633,7 @@ def lock(points, at_start, n=2, l=0.7):
 
 def build(args):
     ppmm = args.ppmm
-    mask, w_mm, h_mm = rasterize(args.input, args.layer, args.size, ppmm)
+    mask, w_mm, h_mm = rasterize(args.input, args.layer, args.size, ppmm, getattr(args, 'bbox', None))
     skel, loops, labels, n_labels = centerline(mask, ppmm, args.blob_width, args.speck)
     G = skeleton_graph(skel)
     for c, lab in loops:
@@ -856,9 +860,10 @@ def build_parser():
     """all converter options; the web UI builds its form from this parser"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('input'); ap.add_argument('output', nargs='?', help='default: same name as input, .pes')
-    ap.add_argument('--mode', choices=['outlines', 'handfill'], default='outlines',
+    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both'], default='outlines',
                     help='outlines: running stitch along the outlines layer (default); '
-                         'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py)')
+                         'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py); '
+                         'both: the colour areas first, then the outlines on top in --outline-color')
     ap.add_argument('--layer', default='outlines', help='SVG layer id (default outlines)')
     ap.add_argument('--size', type=float, default=95.0, help='longest side, mm (4x4" hoop = 100 mm field; default 95)')
     ap.add_argument('--stitch', type=float, default=2.5, help='max running stitch length, mm (default 2.5)')
@@ -909,7 +914,7 @@ def convert(svg_path, **options):
     if unknown:
         raise ValueError(f'unknown option(s): {", ".join(sorted(unknown))}')
     opts.update(options)
-    if opts['mode'] == 'handfill':
+    if opts['mode'] in ('handfill', 'both'):
         import handfill
         return handfill.convert(svg_path, **opts)
     args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
@@ -923,7 +928,7 @@ def convert(svg_path, **options):
 
 def main():
     args = build_parser().parse_args()
-    if args.mode == 'handfill':
+    if args.mode in ('handfill', 'both'):
         import handfill
         return handfill.run_cli(args)
     if not args.output:
