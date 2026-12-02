@@ -36,6 +36,12 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 #drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 #drop strong { color: var(--ink); display: block; word-break: break-all; }
 #file { display: none; }
+#thumbWrap { display: none; margin-top: 10px; }
+#thumbWrap.on { display: block; }
+#thumb { display: block; width: 100%; max-height: 240px; object-fit: contain; background: #fff;
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
+#thumbLayers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#thumbLayers button[aria-pressed=true] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
 .field { margin: 12px 0 0; }
 .field > label, .field > .lbl { display: block; font-weight: 550; margin-bottom: 4px; }
 .hint { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
@@ -103,6 +109,10 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <span id="fsub">или нажмите, чтобы выбрать</span>
       </div>
       <input type="file" id="file" accept=".svg,image/svg+xml">
+      <div id="thumbWrap">
+        <img id="thumb" alt="Предпросмотр выбранного SVG">
+        <div id="thumbLayers" role="group" aria-label="Показать слой"></div>
+      </div>
     </div>
     <div class="panel">
       <h2>2. Параметры</h2>
@@ -324,7 +334,44 @@ function pick(f) {
   $('fsub').textContent = (f.size / 1024).toFixed(0) + ' КБ · нажмите, чтобы выбрать другой';
   $('go').disabled = false;
   setMsgs([]);
+  showThumb(f);
   inspect(true);
+}
+
+// preview of the uploaded SVG itself, rendered in the browser (as <img>: no scripts run)
+let thumbSvg = null, thumbUrl = null;
+async function showThumb(f) {
+  $('thumbWrap').classList.remove('on'); $('thumbLayers').innerHTML = ''; thumbSvg = null;
+  try {
+    const doc = new DOMParser().parseFromString(await f.text(), 'image/svg+xml');
+    if (doc.querySelector('parsererror') || doc.documentElement.localName !== 'svg') throw new Error('bad svg');
+    thumbSvg = doc;
+    const INK = 'http://www.inkscape.org/namespaces/inkscape';
+    const ls = [...doc.querySelectorAll('g')].filter(g => g.getAttributeNS(INK, 'groupmode') === 'layer' && g.id);
+    if (ls.length > 1) {
+      const add = (label, id) => {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'small';
+        b.textContent = label; b.dataset.layer = id;
+        b.onclick = () => renderThumb(id);
+        $('thumbLayers').appendChild(b);
+      };
+      add('Все слои', '');
+      for (const g of ls) add(g.getAttributeNS(INK, 'label') || g.id, g.id);
+    }
+    renderThumb('');
+    $('thumbWrap').classList.add('on');
+  } catch (e) { /* the server's inspect reports unreadable files */ }
+}
+function renderThumb(only) {
+  if (!thumbSvg) return;
+  const doc = thumbSvg.cloneNode(true);
+  if (only) for (const g of doc.querySelectorAll('g[id]'))
+    if (g.parentNode && g.getAttributeNS('http://www.inkscape.org/namespaces/inkscape', 'groupmode') === 'layer')
+      g.style.display = (g.id === only || g.querySelector('#' + CSS.escape(only)) || g.closest('#' + CSS.escape(only))) ? '' : 'none';
+  if (thumbUrl) URL.revokeObjectURL(thumbUrl);
+  thumbUrl = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(doc)], { type: 'image/svg+xml' }));
+  $('thumb').src = thumbUrl;
+  for (const b of $('thumbLayers').children) b.setAttribute('aria-pressed', b.dataset.layer === only);
 }
 
 async function inspect(fresh) {
