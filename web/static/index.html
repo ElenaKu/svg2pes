@@ -399,7 +399,7 @@ function showStats() {
     [pal.map(h => `<i class="sw" style="background:${h}"></i>`).join(''), `${s.colors} цвета ниток, по порядку шитья`],
     [int(s.jumps), 'обрезок внутри цветов'],
     [`${fmt(bw)} × ${fmt(bh)}`, 'размер, мм'],
-    [fmt(s.travel_mm / 10, 0), 'переходов по краю, см'],
+    [fmt(s.travel_mm / 10, 0), `переходов, см (из них ${fmt((s.travel_hidden_mm || 0) / 10, 0)} под следующими цветами)`],
     [`${fmt(s.min_len)} / ${fmt(s.median_len)} / ${fmt(s.max_len)}`, 'стежок мин / медиана / макс, мм'],
     [`≈ ${Math.max(1, Math.round(minutes))} мин`, 'время вышивки (600 ст/мин)'],
   ] : [

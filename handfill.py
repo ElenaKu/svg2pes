@@ -48,7 +48,7 @@ STYLES = {
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('fills_layer', 'colors', 'hand_style', 'angle', 'spacing', 'hand_stitch',
-                'jitter', 'min_area', 'grow', 'max_connect', 'seed')
+                'jitter', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed')
 
 
 def add_arguments(ap):
@@ -72,6 +72,8 @@ def add_arguments(ap):
                    help='close gaps between colour areas up to this width, mm (default 0.3)')
     g.add_argument('--max-connect', type=float, default=2.0,
                    help='pieces closer than this, mm, are joined by a stitch instead of a jump+trim (default 2)')
+    g.add_argument('--no-hidden-travel', dest='hidden_travel', action='store_false',
+                   help='do not run travel stitches under colours sewn later (more trims)')
     g.add_argument('--seed', type=int, default=1, help='random seed for the hand-made irregularity')
     return ap
 
@@ -272,13 +274,13 @@ class Frame:
     def to_xy(self, u, v):
         return np.outer(u, self.d) + np.outer(v, self.n) if np.ndim(u) else u * self.d + v * self.n
 
-    def rotate(self, img):
+    def rotate(self, img, cval=-1):
         """sample img (y,x pixels) on the (v,u) grid, nearest neighbour"""
         jj, ii = np.mgrid[0:self.nv, 0:self.nu]
         u = self.u0 + ii * self.h; v = self.v0 + jj * self.h
         x = (u * self.d[0] + v * self.n[0]) * self.ppmm
         y = (u * self.d[1] + v * self.n[1]) * self.ppmm
-        return ndi.map_coordinates(img, [y - 0.5, x - 0.5], order=0, mode='constant', cval=-1)
+        return ndi.map_coordinates(img, [y - 0.5, x - 0.5], order=0, mode='constant', cval=cval)
 
 
 def _runs(row):
@@ -311,10 +313,13 @@ def row_stitches(ua, ub, L, jitter, rng, phase=True):
     return pts
 
 
-def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng):
+def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None):
     """route one colour. mask: bool image (y,x). Returns list of runs; each run is a
     list of (x_mm, y_mm, kind) with kind in run/conn/travel; runs are separated by
-    jump+trim."""
+    jump+trim.
+    tcost: optional travel cost per pixel (y,x) outside this colour (np.inf = never):
+    travel may then pass under areas sewn later or over narrow gaps, so separate
+    pieces of one colour are joined without a trim."""
     from skimage.graph import MCP_Geometric
     R = fr.rotate(mask.astype(np.int8)) == 1
     h = fr.h
@@ -344,8 +349,11 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng):
 
     # travel cost: inside only, cheaper close to the edge (travel hides along the border)
     dt = ndi.distance_transform_edt(R) * h
-    cost = np.where(R, 1.0 + 3.0 * np.minimum(dt, 2.0), np.inf)
-    lbl, _ = ndi.label(R)
+    if tcost is None:
+        cost = np.where(R, 1.0 + 3.0 * np.minimum(dt, 2.0), np.inf)
+    else:
+        cost = np.where(R, 1.0 + 3.0 * np.minimum(dt, 2.0), fr.rotate(tcost, cval=np.inf))
+    lbl, _ = ndi.label(np.isfinite(cost))
     boxes = ndi.find_objects(lbl)
 
     def vpos(j):
@@ -564,16 +572,31 @@ def build(args):
     cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
     U = 10.0
     pat = pe.EmbPattern()
-    stats = dict(total_mm=0.0, travel_mm=0.0, jumps=0, trims=0, colors=0, runs=0,
+    stats = dict(total_mm=0.0, travel_mm=0.0, travel_hidden_mm=0.0, travel_bare_mm=0.0, jumps=0, trims=0, colors=0, runs=0,
                  width_mm=w_mm, height_mm=h_mm, palette=[], double_mm=0.0, bridges=0, bridge_mm=0.0)
     stitch_pts = []; thread_idx = []
     pos = (cx, cy)
     first_block = True
+    # narrow gaps of bare fabric that travel stitches may cross (closing of the design)
+    import cv2
+    r = max(1, int(round(args.max_connect / 2 * ppmm)))
+    ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    filled = (cl >= 0).astype(np.uint8)
+    gap = (cv2.morphologyEx(np.pad(filled, r), cv2.MORPH_CLOSE, ker)[r:-r, r:-r] > 0) & (cl < 0)
     for ti, c in enumerate(order):
         m = cl == c
         if not m.any():
             continue
-        runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng)
+        tcost = None
+        if args.hidden_travel:
+            later = np.isin(cl, order[ti + 1:])
+            earlier = np.isin(cl, order[:ti])
+            tcost = np.full(cl.shape, np.inf)
+            tcost[gap] = 40.0             # bare fabric: only narrow gaps, very expensive
+            tcost[earlier] = 6.0          # on top of colours already sewn: visible, avoid
+            tcost[later] = 1.5            # under colours sewn later: hidden, cheap
+        runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng, tcost)
+        later_set = set(order[ti + 1:])
         runs = [r for r in runs if len(r) >= 2]
         if not runs:
             continue
@@ -617,6 +640,13 @@ def build(args):
                 stats['total_mm'] += d
                 if k == 'travel':
                     stats['travel_mm'] += d
+                    py = min(cl.shape[0] - 1, max(0, int((y + a[1]) / 2 * ppmm)))
+                    px = min(cl.shape[1] - 1, max(0, int((x + a[0]) / 2 * ppmm)))
+                    under = cl[py, px]
+                    if under in later_set:
+                        stats['travel_hidden_mm'] += d
+                    elif under < 0:
+                        stats['travel_bare_mm'] += d
             prev = pts
         stats['runs'] += len(runs)
         for q in svg2pes.lock(prev, False):
@@ -703,7 +733,8 @@ def run_cli(args):
           f"{stats['colors']} colours {' '.join(pal)}")
     print(f"  style {stats['style']}, angle {stats['angle']:g} deg, rows {stats['spacing']:g} mm, "
           f"stitch {stats['hand_stitch']:g} mm; median {stats['median_len']:.2f} mm, max {stats['max_len']:.2f} mm")
-    print(f"  jumps+trims inside colours: {stats['jumps']}, travel stitches {stats['travel_mm'] / 10:.1f} cm")
+    print(f"  jumps+trims inside colours: {stats['jumps']}, travel stitches {stats['travel_mm'] / 10:.1f} cm "
+          f"({stats['travel_hidden_mm'] / 10:.1f} cm hidden under later colours)")
     for p in stats['palette']:
         print(f"    {p['hex']}  {p['area_mm2'] / 100:.1f} cm2, pieces {p['runs']}")
     if args.preview:
