@@ -40,6 +40,7 @@ from starlette.concurrency import run_in_threadpool
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import svg2pes  # noqa: E402
+import handfill  # noqa: E402
 
 MAX_UPLOAD = int(float(os.environ.get('MAX_UPLOAD_MB', 15)) * 1024 * 1024)
 MAX_JOBS = int(os.environ.get('MAX_JOBS', 2))
@@ -50,14 +51,24 @@ STATIC = Path(__file__).resolve().parent / 'static'
 # options that are internal to the CLI and never shown in the form
 HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview'}
 # shown at the top of the form, in this order; everything else goes to "advanced"
-PRIMARY = ['layer', 'size', 'fill', 'bridge', 'stitch']
+PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'fill', 'colors', 'hand_style', 'angle',
+           'bridge', 'stitch']
+# options used by both modes; handfill options come from handfill.OPTION_DESTS,
+# everything else belongs to the outlines mode (the form hides the other mode's fields)
+SHARED = {'mode', 'size', 'ppmm'}
 # Russian names for choice values
 CHOICE_LABELS = {
+    'mode': {'outlines': 'контуры: бегущий стежок по слою outlines',
+             'handfill': 'цветная ручная заливка из слоя fills'},
+    'hand_style': {'hatch': 'штриховка: редкие ряды, лёгкая',
+                   'longshort': '«длинный-короткий», как ручная',
+                   'satin': 'ручная гладь, плотнее'},
     'fill': {'none': 'нет, только контуры', 'auto': 'авто: гладь или татами',
              'satin': 'гладь (сатин)', 'tatami': 'татами'},
 }
 # Russian labels; options without a label here show their English --help text
 LABELS = {
+    'mode': ('Что вышивать', 'Цветная заливка шьётся без контуров, мягкими наклонными стежками'),
     'layer': ('Слой SVG', 'Из какого слоя брать контуры'),
     'size': ('Размер, мм', 'Длинная сторона дизайна'),
     'bridge': ('Самый длинный мостик, мм',
@@ -81,6 +92,19 @@ LABELS = {
     'pull_comp': ('Компенсация стяжки, мм', ''),
     'underlay': ('Подстилающий слой', 'Подкладка под гладь и татами'),
     'no_underlay': ('Без подстилающего слоя', 'Не шить подкладку под гладь и татами'),
+    # hand-stitch fill mode (handfill.py)
+    'fills_layer': ('Слой с заливками', 'Цветные области, обычно fills'),
+    'colors': ('Цветов ниток', 'Похожие оттенки объединяются в столько цветов'),
+    'hand_style': ('Вид стежков', 'Все варианты мягкие, не плотная машинная заливка'),
+    'angle': ('Наклон стежков, °', 'От горизонтали. Плюс: наклон справа налево (верх стежка слева, как \\), '
+              'минус: в другую сторону (/)'),
+    'spacing': ('Расстояние между рядами, мм', 'Пусто: по виду стежков (1 / 0,6 / 0,45)'),
+    'hand_stitch': ('Длина стежка, мм', 'Пусто: по виду стежков (3 / 4,5 / 6)'),
+    'jitter': ('Неровность стежков', 'От 0 до 0,6. Пусто: по виду стежков'),
+    'min_area': ('Убрать пятнышки меньше, мм²', 'Сливаются с соседним цветом'),
+    'grow': ('Закрыть щели между цветами до, мм', ''),
+    'max_connect': ('Соединять куски стежком ближе, мм', 'Дальше: прыжок с обрезкой'),
+    'seed': ('Вариант случайного узора', 'Другое число даёт другой рисунок неровностей'),
 }
 
 app = FastAPI(title='SVG → PES', docs_url='/api/docs', redoc_url=None)
@@ -121,7 +145,9 @@ def option_schema():
                         choices=list(a.choices) if a.choices else None,
                         choice_labels=CHOICE_LABELS.get(a.dest, {}),
                         integer=a.type is int, label=label, hint=hint or (a.help or ''),
-                        flag=a.option_strings[-1], primary=a.dest in PRIMARY))
+                        flag=a.option_strings[-1], primary=a.dest in PRIMARY,
+                        modes=None if a.dest in SHARED else
+                        (['handfill'] if a.dest in handfill.OPTION_DESTS else ['outlines'])))
     out.sort(key=lambda o: (not o['primary'],
                             PRIMARY.index(o['name']) if o['primary'] else 0))
     return out
@@ -133,8 +159,8 @@ def clean_options(raw):
     opts = {}
     for k, v in raw.items():
         o = schema.get(k)
-        if o is None:
-            continue                     # silently ignore UI-only fields (hoop, ...)
+        if o is None or v is None:
+            continue                     # UI-only fields (hoop, ...) / empty = default
         try:
             if o['kind'] == 'bool':
                 v = bool(v)
@@ -194,6 +220,15 @@ def _aspect(path, layer):
     return float(w / h) if h > 0 else 1.0
 
 
+def _rgb_png(rgb, ppmm, out_ppmm=8):
+    from PIL import Image
+    k = max(1, int(round(ppmm / out_ppmm)))
+    img = Image.fromarray(rgb[::k, ::k])
+    buf = io.BytesIO()
+    img.save(buf, 'PNG', optimize=True)
+    return 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()
+
+
 def _mask_png(mask, ppmm, out_ppmm=8):
     from PIL import Image
     h, w = mask.shape
@@ -237,19 +272,25 @@ def api_options():
 
 
 @app.post('/api/inspect')
-async def api_inspect(file: UploadFile = File(...), layer: str = Form('')):
+async def api_inspect(file: UploadFile = File(...), layer: str = Form(''),
+                      fills_layer: str = Form(''), mode: str = Form('outlines')):
     path = await _save_upload(file)
     try:
         layers = await run_in_threadpool(_run, _layers, path)
         ids = [l['id'] for l in layers]
-        default = svg2pes.default_options().get('layer', 'outlines')
-        chosen = layer if layer in ids else (default if default in ids else (ids[0] if ids else default))
+        defaults = svg2pes.default_options()
+
+        def pick(want, default):
+            return want if want in ids else (default if default in ids else (ids[0] if ids else default))
+        chosen = pick(layer, defaults.get('layer', 'outlines'))
+        chosen_fills = pick(fills_layer, defaults.get('fills_layer', 'fills'))
         aspect = None
         try:
-            aspect = await run_in_threadpool(_run, _aspect, path, chosen)
+            aspect = await run_in_threadpool(_run, _aspect, path,
+                                             chosen_fills if mode == 'handfill' else chosen)
         except HTTPException:
             pass
-        return {'layers': layers, 'layer': chosen, 'aspect': aspect}
+        return {'layers': layers, 'layer': chosen, 'fills_layer': chosen_fills, 'aspect': aspect}
     finally:
         os.unlink(path)
 
@@ -266,20 +307,24 @@ async def api_convert(file: UploadFile = File(...), options: str = Form('{}')):
     try:
         async with _jobs:
             res = await run_in_threadpool(_run, svg2pes.convert, path, **opts)
-        ppmm = opts.get('ppmm', svg2pes.default_options()['ppmm'])
+        ppmm = res.get('ppmm') or opts.get('ppmm', svg2pes.default_options()['ppmm'])
         kinds, idx, xs, ys = [], {}, [], []
         for x, y, k in res['stitch_pts']:
             if k not in idx:
                 idx[k] = len(kinds); kinds.append(k)
             xs.append(round(float(x), 2)); ys.append(round(float(y), 2))
         h, w = res['mask'].shape
+        path_json = {'x': xs, 'y': ys, 'k': [idx[k] for _, _, k in res['stitch_pts']], 'kinds': kinds}
+        if 'thread_idx' in res:                  # colour mode: thread per point + palette
+            path_json['c'] = [int(t) for t in res['thread_idx']]
+            path_json['palette'] = res['palette']
         return JSONResponse({
             'pes': base64.b64encode(res['pes']).decode(),
             'stats': _jsonable(res['stats']),
             'options': opts,
-            'path': {'x': xs, 'y': ys, 'k': [idx[k] for _, _, k in res['stitch_pts']], 'kinds': kinds},
+            'path': path_json,
             'canvas_mm': [w / ppmm, h / ppmm],
-            'mask': _mask_png(res['mask'], ppmm),
+            'mask': _rgb_png(res['rgb'], ppmm) if 'rgb' in res else _mask_png(res['mask'], ppmm),
         })
     finally:
         os.unlink(path)

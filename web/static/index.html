@@ -78,6 +78,7 @@ button.small { padding: 4px 9px; font-size: 13px; }
 .stat { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
 .stat span { color: var(--muted); font-size: 12.5px; }
+.stat i.sw { display: inline-block; width: 18px; height: 18px; border-radius: 4px; margin-right: 4px; vertical-align: -3px; border: 1px solid rgba(0,0,0,.25); }
 .msgs { margin: 0 0 10px; padding: 0; list-style: none; }
 .msgs li { padding: 8px 12px; border-radius: 8px; margin-bottom: 6px; font-size: 14px; border: 1px solid; }
 .msgs .warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
@@ -185,12 +186,18 @@ function store(k, v) { try { localStorage.setItem('svg2pes.' + k, JSON.stringify
 function load(k) { try { const v = localStorage.getItem('svg2pes.' + k); return v == null ? undefined : JSON.parse(v); } catch (e) { return undefined; } }
 
 function inputFor(o) {
+  const w = inputFor1(o);
+  if (o.modes) w.dataset.modes = o.modes.join(' ');
+  return w;
+}
+
+function inputFor1(o) {
   const wrap = document.createElement('div');
   wrap.className = 'field';
   const id = 'opt_' + o.name;
   let el;
   if (o.name === 'bridge') return bridgeField(o);
-  if (o.name === 'layer') {
+  if (o.name === 'layer' || o.name === 'fills_layer') {
     el = document.createElement('select'); el.id = id;
     el.innerHTML = `<option value="${o.default}">${o.default}</option>`;
   } else if (o.kind === 'bool') {
@@ -206,7 +213,8 @@ function inputFor(o) {
     el = document.createElement('input'); el.id = id;
     el.type = o.kind === 'number' ? 'number' : 'text';
     if (o.kind === 'number') { el.step = o.integer ? '1' : 'any'; el.min = '0'; }
-    el.value = o.default;
+    if (o.default === null) el.placeholder = 'по умолчанию';
+    el.value = o.default === null ? '' : o.default;
   }
   wrap.innerHTML = `<label for="${id}">${o.label}</label>`;
   wrap.appendChild(el);
@@ -234,7 +242,7 @@ function getValue(o) {
   const el = $('opt_' + o.name);
   if (!el) return o.default;
   if (o.kind === 'bool') return el.checked;
-  if (o.kind === 'number') return Number(el.value);
+  if (o.kind === 'number') return el.value === '' ? null : Number(el.value);
   return el.value;
 }
 
@@ -247,7 +255,15 @@ function setValue(o, v) {
   }
   const el = $('opt_' + o.name);
   if (!el || v === undefined) return;
-  if (o.kind === 'bool') el.checked = !!v; else el.value = v;
+  if (o.kind === 'bool') el.checked = !!v; else el.value = v === null ? '' : v;
+}
+
+function mode() { return $('opt_mode') ? $('opt_mode').value : 'outlines'; }
+function applyMode() {
+  const m = mode();
+  document.querySelectorAll('[data-modes]').forEach(el => {
+    el.style.display = el.dataset.modes.split(' ').includes(m) ? '' : 'none';
+  });
 }
 
 function collect() {
@@ -261,11 +277,14 @@ async function initOptions() {
   schema = (await r.json()).options;
   for (const o of schema) (o.primary ? $('primary') : $('advanced')).appendChild(inputFor(o));
   const saved = load('opts') || {};
-  for (const o of schema) if (o.name !== 'layer' && o.name !== 'size' && saved[o.name] !== undefined) setValue(o, saved[o.name]);
+  for (const o of schema) if (o.name !== 'layer' && o.name !== 'fills_layer' && o.name !== 'size' && saved[o.name] !== undefined) setValue(o, saved[o.name]);
   const hoop = load('hoop'); if (hoop) { $('hoop').value = hoop.sel; $('hoopW').value = hoop.w; $('hoopH').value = hoop.h; }
   $('hoopCustom').style.display = $('hoop').value === 'custom' ? 'flex' : 'none';
   $('opt_size').addEventListener('input', () => { sizeTouched = true; });
-  $('opt_layer').addEventListener('change', () => inspect($('opt_layer').value));
+  $('opt_layer').addEventListener('change', () => inspect());
+  if ($('opt_fills_layer')) $('opt_fills_layer').addEventListener('change', () => inspect());
+  if ($('opt_mode')) $('opt_mode').addEventListener('change', () => { applyMode(); inspect(); });
+  applyMode();
   fitSize();
 }
 
@@ -288,7 +307,7 @@ function fitSize() {
   store('hoop', { sel: $('hoop').value, w: $('hoopW').value, h: $('hoopH').value });
   fitSize(); draw();
 }));
-$('reset').onclick = () => { for (const o of schema) if (o.name !== 'layer') setValue(o, o.default); fitSize(); store('opts', {}); };
+$('reset').onclick = () => { for (const o of schema) if (o.name !== 'layer' && o.name !== 'fills_layer') setValue(o, o.default); applyMode(); fitSize(); store('opts', {}); };
 
 // ------------------------------------------------------------------ file
 const drop = $('drop');
@@ -305,12 +324,15 @@ function pick(f) {
   $('fsub').textContent = (f.size / 1024).toFixed(0) + ' КБ · нажмите, чтобы выбрать другой';
   $('go').disabled = false;
   setMsgs([]);
-  inspect('');
+  inspect(true);
 }
 
-async function inspect(layer) {
+async function inspect(fresh) {
   if (!file) return;
-  const fd = new FormData(); fd.append('file', file); fd.append('layer', layer || '');
+  const fd = new FormData(); fd.append('file', file);
+  fd.append('layer', fresh ? '' : $('opt_layer').value);
+  fd.append('fills_layer', fresh || !$('opt_fills_layer') ? '' : $('opt_fills_layer').value);
+  fd.append('mode', mode());
   try {
     const r = await fetch('api/inspect', { method: 'POST', body: fd });
     const j = await r.json();
@@ -320,8 +342,16 @@ async function inspect(layer) {
     for (const l of layers) sel.add(new Option(l.label === l.id ? l.id : `${l.label} (${l.id})`, l.id));
     if (!layers.some(l => l.id === j.layer)) sel.add(new Option(j.layer, j.layer));
     sel.value = j.layer;
+    const fsel = $('opt_fills_layer');
+    if (fsel) {
+      fsel.innerHTML = '';
+      for (const l of layers) fsel.add(new Option(l.label === l.id ? l.id : `${l.label} (${l.id})`, l.id));
+      if (!layers.some(l => l.id === j.fills_layer)) fsel.add(new Option(j.fills_layer, j.fills_layer));
+      fsel.value = j.fills_layer;
+    }
     if (!sizeTouched) fitSize();
-    if (aspect === null) setMsgs([['warn', `В слое «${j.layer}» не найдено контуров. Выберите другой слой.`]]);
+    const lname = mode() === 'handfill' ? j.fills_layer : j.layer;
+    if (aspect === null) setMsgs([['warn', `В слое «${lname}» ничего не найдено. Выберите другой слой.`]]);
     else setMsgs([]);
   } catch (e) { setMsgs([['err', 'Не удалось прочитать файл: ' + e.message]]); }
 }
@@ -362,8 +392,17 @@ function showStats() {
   const [bw, bh] = s.bbox_mm;
   const [W, H] = hoopField();
   const fits = (bw <= W && bh <= H);
-  const minutes = s.stitches / 600 + s.trims * 0.1;   // ~600 st/min + ~6 s per trim
-  const tiles = [
+  const minutes = s.stitches / 600 + s.trims * 0.1 + (s.colors > 1 ? (s.colors - 1) * 0.5 : 0);
+  const pal = result.path.palette;
+  const tiles = pal ? [
+    [int(s.stitches), 'стежков'],
+    [pal.map(h => `<i class="sw" style="background:${h}"></i>`).join(''), `${s.colors} цвета ниток, по порядку шитья`],
+    [int(s.jumps), 'обрезок внутри цветов'],
+    [`${fmt(bw)} × ${fmt(bh)}`, 'размер, мм'],
+    [fmt(s.travel_mm / 10, 0), 'переходов по краю, см'],
+    [`${fmt(s.min_len)} / ${fmt(s.median_len)} / ${fmt(s.max_len)}`, 'стежок мин / медиана / макс, мм'],
+    [`≈ ${Math.max(1, Math.round(minutes))} мин`, 'время вышивки (600 ст/мин)'],
+  ] : [
     [int(s.stitches), 'стежков'],
     [int(s.jumps), 'прыжков и обрезок'],
     [`${fmt(bw)} × ${fmt(bh)}`, 'размер, мм'],
@@ -377,7 +416,8 @@ function showStats() {
   $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('');
   const msgs = [];
   if (!fits) msgs.push(['err', `Дизайн ${fmt(bw)}×${fmt(bh)} мм не помещается в пяльцы ${W}×${H} мм. Уменьшите размер.`]);
-  if (s.jumps === 0) msgs.push(['ok', `Готово за ${fmt(result.secs, 0)} с. Ни одного прыжка: всё шьётся одной нитью.`]);
+  if (pal) msgs.push(['ok', `Готово за ${fmt(result.secs, 0)} с. ${s.colors} цвета, машина остановится для смены нитки ${s.colors - 1} раз. Обрезок внутри цветов: ${s.jumps}.`]);
+  else if (s.jumps === 0) msgs.push(['ok', `Готово за ${fmt(result.secs, 0)} с. Ни одного прыжка: всё шьётся одной нитью.`]);
   else msgs.push(['warn', `Готово за ${fmt(result.secs, 0)} с. Прыжков с обрезкой: ${s.jumps}. На маршруте они показаны красным пунктиром.`]);
   setMsgs(msgs);
 }
@@ -461,7 +501,16 @@ function draw() {
   }
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const KJ = kinds.indexOf('jump');
-  if (view === 'thread') {
+  if (view === 'thread' && P.c) {
+    ctx.lineWidth = 0.35;
+    let cur = -1;
+    for (let i = 1; i < n; i++) {
+      if (P.c[i] !== cur) { if (cur >= 0) ctx.stroke(); cur = P.c[i]; ctx.strokeStyle = P.palette[cur]; ctx.beginPath(); ctx.moveTo(P.x[i - 1], P.y[i - 1]); }
+      if (P.k[i] === KJ || kinds[P.k[i]] === 'start') { ctx.moveTo(P.x[i], P.y[i]); continue; }
+      ctx.lineTo(P.x[i], P.y[i]);
+    }
+    if (cur >= 0) ctx.stroke();
+  } else if (view === 'thread') {
     ctx.strokeStyle = '#1e1e1e'; ctx.lineWidth = 0.4;
     ctx.beginPath();
     for (let i = 1; i < n; i++) {
