@@ -1,0 +1,726 @@
+"""
+handfill.py - "hand-stitch" colour embroidery from the *fills* layer of an SVG.
+
+Only the colour areas are embroidered (no outlines). Every area is covered with
+sparse, slanted straight stitches that look like hand embroidery instead of a
+dense machine fill:
+
+  hatch      sparse parallel rows, short stitches (lightest, airy)
+  longshort  closer rows, long stitches with ragged ends (like hand long-and-short; default)
+  satin      close rows, long stitches spanning the shape (like hand satin, still soft)
+
+The slant is set by --angle (degrees from horizontal). Positive values lean the
+stitches right-to-left: the upper end of each stitch is on the left, like "\\".
+Negative values lean the other way ("/"), 0 is horizontal, 90 vertical.
+
+The many fill colours of the SVG are reduced to --colors thread colours
+(k-means in CIELAB, weighted by area). Each thread colour is one colour block in
+the PES; colours are sewn light to dark. Inside a colour the route is chained
+row by row; gaps are crossed by short travel stitches along the edge of the
+area, and a jump + trim is only used between separate pieces.
+
+    python handfill.py flower.svg                         # -> flower_hand.pes + preview
+    python handfill.py flower.svg out.pes --colors 4 --angle 60 --hand-style longshort
+    python svg2pes.py flower.svg --mode handfill          # same, through the main CLI
+
+Pure Python (numpy / scipy / scikit-image / opencv-headless / pyembroidery).
+"""
+import argparse
+import io
+import math
+import os
+import re
+import xml.etree.ElementTree as ET
+
+import numpy as np
+from scipy import ndimage as ndi
+
+import pyembroidery as pe
+
+import svg2pes
+
+STYLES = {
+    #            row spacing, stitch length, length jitter (fraction)
+    'hatch':     dict(spacing=1.0, stitch=3.0, jitter=0.30),
+    'longshort': dict(spacing=0.6, stitch=4.5, jitter=0.45),
+    'satin':     dict(spacing=0.45, stitch=6.0, jitter=0.15),
+}
+
+# options added to the svg2pes parser (dest names); the web UI shows them only in this mode
+OPTION_DESTS = ('fills_layer', 'colors', 'hand_style', 'angle', 'spacing', 'hand_stitch',
+                'jitter', 'min_area', 'grow', 'max_connect', 'seed')
+
+
+def add_arguments(ap):
+    g = ap.add_argument_group('hand-stitch fill mode (--mode handfill)')
+    g.add_argument('--fills-layer', default='fills', help='SVG layer with the colour areas (default fills)')
+    g.add_argument('--colors', type=int, default=4, help='number of thread colours (default 4)')
+    g.add_argument('--hand-style', choices=list(STYLES), default='longshort',
+                   help='stitch look: hatch (sparse rows), longshort, satin (default longshort)')
+    g.add_argument('--angle', type=float, default=60.0,
+                   help='stitch slant, degrees from horizontal; positive leans right-to-left '
+                        '(upper end on the left, like \\), negative like / (default 60)')
+    g.add_argument('--spacing', type=float, default=None,
+                   help='distance between stitch rows, mm (default from style: 1.0 / 0.6 / 0.45)')
+    g.add_argument('--hand-stitch', type=float, default=None,
+                   help='stitch length, mm (default from style: 3 / 4.5 / 6)')
+    g.add_argument('--jitter', type=float, default=None,
+                   help='random stitch length variation, 0..0.6 (default from style)')
+    g.add_argument('--min-area', type=float, default=3.0,
+                   help='colour specks smaller than this, mm2, merge into the neighbour colour (default 3)')
+    g.add_argument('--grow', type=float, default=0.3,
+                   help='close gaps between colour areas up to this width, mm (default 0.3)')
+    g.add_argument('--max-connect', type=float, default=2.0,
+                   help='pieces closer than this, mm, are joined by a stitch instead of a jump+trim (default 2)')
+    g.add_argument('--seed', type=int, default=1, help='random seed for the hand-made irregularity')
+    return ap
+
+
+# ----------------------------------------------------------------------------
+# 1. SVG: colour groups of the fills layer
+# ----------------------------------------------------------------------------
+_HEX = re.compile(r'#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b')
+
+
+def _color(el):
+    v = el.get('fill')
+    st = el.get('style') or ''
+    m = re.search(r'fill\s*:\s*([^;]+)', st)
+    if m:
+        v = m.group(1)
+    if not v:
+        return None
+    v = v.strip()
+    if v == 'none':
+        return 'none'
+    h = _HEX.match(v)
+    if not h:
+        return None
+    s = h.group(1)
+    if len(s) == 3:
+        s = ''.join(c * 2 for c in s)
+    return tuple(int(s[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def fill_groups(svg_path, layer='fills', tol=0.5):
+    """[(rgb, [polygon (N,2) array, ...]), ...] in painting order, one entry per
+    path inside <g id=layer>, coloured by the nearest fill attribute/style."""
+    from svgelements import Path, Matrix
+    root = ET.parse(svg_path).getroot()
+    out = []
+
+    def walk(el, m, inside, col):
+        t = el.get('transform')
+        if t:
+            m = Matrix(t) * m
+        c = _color(el)
+        if c is not None:
+            col = c
+        if svg2pes._local(el.tag) == 'g' and el.get('id') == layer:
+            inside = True
+        if inside and svg2pes._local(el.tag) == 'path' and el.get('d') and col not in (None, 'none'):
+            p = Path(el.get('d')) * m
+            polys = []
+            for sp in p.as_subpaths():
+                sp = Path(sp)
+                L = sp.length(error=1e-3)
+                if not L or L < 1e-6:
+                    continue
+                n = max(4, int(L / tol))
+                polys.append(np.asarray(sp.npoint(np.linspace(0, 1, n)), float).reshape(-1, 2))
+            if polys:
+                out.append((col, polys))
+        for ch in el:
+            walk(ch, m, inside, col)
+
+    walk(root, Matrix(), False, None)
+    if not out:
+        raise SystemExit(f'layer "{layer}" not found or empty')
+    return out
+
+
+# ----------------------------------------------------------------------------
+# 2. colour reduction
+# ----------------------------------------------------------------------------
+def _lab(rgb):
+    from skimage.color import rgb2lab
+    return rgb2lab(np.asarray(rgb, float).reshape(-1, 1, 3) / 255.0).reshape(-1, 3)
+
+
+def _rgb(lab):
+    from skimage.color import lab2rgb
+    return np.clip(lab2rgb(np.asarray(lab, float).reshape(-1, 1, 3)).reshape(-1, 3) * 255, 0, 255).round().astype(int)
+
+
+def reduce_palette(rgbs, weights, k, seed=1):
+    """weighted k-means in CIELAB. Returns (assignment per input colour, palette rgb (k,3))"""
+    X = _lab(rgbs); w = np.asarray(weights, float)
+    k = max(1, min(k, len(X)))
+    rng = np.random.default_rng(seed)
+    best = None
+    for _ in range(8):
+        # k-means++ init, weighted
+        C = [X[rng.choice(len(X), p=w / w.sum())]]
+        for _ in range(k - 1):
+            d = np.min(((X[:, None] - np.array(C)[None]) ** 2).sum(-1), 1) * w
+            C.append(X[rng.choice(len(X), p=d / d.sum())] if d.sum() > 0 else X[rng.integers(len(X))])
+        C = np.array(C)
+        for _ in range(100):
+            a = np.argmin(((X[:, None] - C[None]) ** 2).sum(-1), 1)
+            C2 = np.array([np.average(X[a == j], axis=0, weights=w[a == j]) if np.any(a == j) else C[j]
+                           for j in range(k)])
+            if np.allclose(C2, C):
+                break
+            C = C2
+        cost = (((X - C[a]) ** 2).sum(-1) * w).sum()
+        if best is None or cost < best[0]:
+            best = (cost, a, C)
+    _, a, C = best
+    used = sorted(set(a.tolist()))
+    remap = {j: i for i, j in enumerate(used)}
+    return np.array([remap[j] for j in a]), _rgb(C[used])
+
+
+# ----------------------------------------------------------------------------
+# 3. raster label map
+# ----------------------------------------------------------------------------
+def label_map(groups, size_mm, ppmm, k, min_area, grow, seed):
+    allp = np.vstack([p for _, ps in groups for p in ps])
+    x0, y0 = allp.min(0); x1, y1 = allp.max(0)
+    scale = size_mm / max(x1 - x0, y1 - y0)
+    pad = 1.0 / scale
+    s = scale * ppmm
+    w = int(round((x1 - x0 + 2 * pad) * s)); h = int(round((y1 - y0 + 2 * pad) * s))
+    lab = np.full((h, w), -1, np.int32)
+    rgbs = []
+    for gi, (col, polys) in enumerate(groups):
+        m = svg2pes.fill_nonzero(polys, x0 - pad, y0 - pad, s, w, h)
+        lab[m] = gi                       # later paths paint over earlier ones
+        rgbs.append(col)
+    gid, area = np.unique(lab[lab >= 0], return_counts=True)
+    if len(gid) == 0:
+        raise SystemExit('fills layer is empty')
+    assign, palette = reduce_palette([rgbs[g] for g in gid], area, k, seed)
+    lut = np.full(len(groups), -1, np.int32); lut[gid] = assign
+    cl = np.where(lab >= 0, lut[np.maximum(lab, 0)], -1)
+
+    # close thin gaps (under the old outlines) by growing the neighbours
+    if grow > 0:
+        empty = cl < 0
+        dist, (iy, ix) = ndi.distance_transform_edt(empty, return_indices=True)
+        fill = empty & (dist <= grow * ppmm)
+        cl[fill] = cl[iy[fill], ix[fill]]
+    # specks: merge into the surrounding colour, drop if isolated
+    minpx = min_area * ppmm * ppmm
+    for _ in range(2):
+        small = np.zeros_like(cl, bool)
+        for c in range(len(palette)):
+            cc, n = ndi.label(cl == c)
+            if n == 0:
+                continue
+            sizes = np.bincount(cc.ravel())
+            bad = sizes < minpx; bad[0] = False
+            small |= bad[cc]
+        if not small.any():
+            break
+        keep = (cl >= 0) & ~small
+        was = cl >= 0
+        dist, (iy, ix) = ndi.distance_transform_edt(~keep, return_indices=True)
+        near = small & (dist <= 3 * ppmm)
+        cl[small] = -1
+        cl[near] = cl[iy[near], ix[near]]
+        # pieces that were isolated specks: drop
+        cl[~was] = -1
+    # tiny holes inside one colour are too small to show with sparse rows: close them
+    empty = cl < 0
+    ec, n = ndi.label(empty)
+    if n:
+        sizes = np.bincount(ec.ravel())
+        for idx in np.flatnonzero(sizes < minpx):
+            if idx == 0:
+                continue
+            sl = ndi.find_objects((ec == idx).astype(np.int8))[0]
+            sl = tuple(slice(max(0, a.start - 1), a.stop + 1) for a in sl)
+            hole = ec[sl] == idx
+            ring = ndi.binary_dilation(hole) & ~hole
+            around = cl[sl][ring]
+            if len(around) and (around >= 0).all() and len(set(around.tolist())) == 1:
+                cl[sl][hole] = around[0]
+    return cl, palette, (x1 - x0) * scale, (y1 - y0) * scale
+
+
+# ----------------------------------------------------------------------------
+# 4. rows of slanted stitches + route
+# ----------------------------------------------------------------------------
+class Frame:
+    """rotated frame: u along the stitch direction, v across the rows (both mm)"""
+
+    def __init__(self, angle_deg, shape, ppmm):
+        a = math.radians(angle_deg)
+        # image coordinates have y down; a positive angle leans "\" (upper end left)
+        self.d = np.array([math.cos(a), math.sin(a)])
+        self.n = np.array([-math.sin(a), math.cos(a)])
+        h, w = shape
+        corners = np.array([[0, 0], [w, 0], [0, h], [w, h]], float) / ppmm
+        u = corners @ self.d; v = corners @ self.n
+        self.u0, self.v0 = u.min(), v.min()
+        self.h = 1.0 / ppmm
+        self.nu = int(math.ceil((u.max() - self.u0) / self.h)) + 1
+        self.nv = int(math.ceil((v.max() - self.v0) / self.h)) + 1
+        self.ppmm = ppmm
+
+    def to_xy(self, u, v):
+        return np.outer(u, self.d) + np.outer(v, self.n) if np.ndim(u) else u * self.d + v * self.n
+
+    def rotate(self, img):
+        """sample img (y,x pixels) on the (v,u) grid, nearest neighbour"""
+        jj, ii = np.mgrid[0:self.nv, 0:self.nu]
+        u = self.u0 + ii * self.h; v = self.v0 + jj * self.h
+        x = (u * self.d[0] + v * self.n[0]) * self.ppmm
+        y = (u * self.d[1] + v * self.n[1]) * self.ppmm
+        return ndi.map_coordinates(img, [y - 0.5, x - 0.5], order=0, mode='constant', cval=-1)
+
+
+def _runs(row):
+    """[(i0, i1)] index ranges of True runs in a boolean row (i1 exclusive)"""
+    r = np.diff(np.concatenate([[0], row.astype(np.int8), [0]]))
+    return list(zip(np.flatnonzero(r == 1), np.flatnonzero(r == -1)))
+
+
+def row_stitches(ua, ub, L, jitter, rng, phase=True):
+    """u positions of needle points from ua to ub (either direction)"""
+    total = abs(ub - ua)
+    sgn = 1 if ub >= ua else -1
+    if total <= L * 1.15:
+        return [ua, ub]
+    pts = [ua]; pos = 0.0
+    first = True
+    while True:
+        step = L * (1 + jitter * rng.uniform(-1, 1))
+        if first and phase:                        # stagger: random first stitch
+            step = L * rng.uniform(0.35, 1.0)
+            first = False
+        if total - (pos + step) < 0.45 * L:       # remainder too short: split the rest evenly
+            rest = total - pos
+            if rest > L * 1.15:
+                pts.append(ua + sgn * (pos + rest / 2))
+            break
+        pos += step
+        pts.append(ua + sgn * pos)
+    pts.append(ub)
+    return pts
+
+
+def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng):
+    """route one colour. mask: bool image (y,x). Returns list of runs; each run is a
+    list of (x_mm, y_mm, kind) with kind in run/conn/travel; runs are separated by
+    jump+trim."""
+    from skimage.graph import MCP_Geometric
+    R = fr.rotate(mask.astype(np.int8)) == 1
+    h = fr.h
+    inset = 0.15
+    ragged = min(0.6, 0.25 + jitter)
+    # rows
+    step = spacing / h
+    nrows = int(fr.nv / step)
+    off = rng.uniform(0, step)
+    segs = []               # (row, j, ua, ub)
+    for r in range(nrows):
+        j = int(round(off + r * step))
+        if j >= fr.nv:
+            break
+        for i0, i1 in _runs(R[j]):
+            ua = fr.u0 + i0 * h + inset; ub = fr.u0 + (i1 - 1) * h - inset
+            if ub - ua > 2.5:            # hand-made look: slightly ragged row ends
+                ua += rng.uniform(0, ragged); ub -= rng.uniform(0, ragged)
+            if ub - ua >= 0.5:
+                segs.append((r, j, ua, ub))
+    if not segs:
+        return []
+    byrow = {}
+    for si, s in enumerate(segs):
+        byrow.setdefault(s[0], []).append(si)
+    done = np.zeros(len(segs), bool)
+
+    # travel cost: inside only, cheaper close to the edge (travel hides along the border)
+    dt = ndi.distance_transform_edt(R) * h
+    cost = np.where(R, 1.0 + 3.0 * np.minimum(dt, 2.0), np.inf)
+    lbl, _ = ndi.label(R)
+    boxes = ndi.find_objects(lbl)
+
+    def vpos(j):
+        return fr.v0 + j * h
+
+    def uv_idx(u, v):
+        return (int(np.clip(round((v - fr.v0) / h), 0, fr.nv - 1)),
+                int(np.clip(round((u - fr.u0) / h), 0, fr.nu - 1)))
+
+    def snap_inside(p):
+        j, i = p
+        if R[j, i]:
+            return p
+        win = R[max(0, j - 4):j + 5, max(0, i - 4):i + 5]
+        ys, xs = np.nonzero(win)
+        if len(ys) == 0:
+            return p
+        k = np.argmin((ys + max(0, j - 4) - j) ** 2 + (xs + max(0, i - 4) - i) ** 2)
+        return (ys[k] + max(0, j - 4), xs[k] + max(0, i - 4))
+
+    def straight_ok(a, b):
+        n = max(2, int(np.hypot(*(np.subtract(a, b))) / h) + 1)
+        uu = np.linspace(a[0], b[0], n); vv = np.linspace(a[1], b[1], n)
+        jj = np.clip(np.round((vv - fr.v0) / h).astype(int), 0, fr.nv - 1)
+        ii = np.clip(np.round((uu - fr.u0) / h).astype(int), 0, fr.nu - 1)
+        return R[jj, ii].mean() >= 0.97
+
+    def has_open(si, d):
+        r, _, ua, ub = segs[si]
+        return any(not done[c] and segs[c][2] <= ub and segs[c][3] >= ua for c in byrow.get(r + d, []))
+
+    def ends(si):
+        r, j, ua, ub = segs[si]
+        return (ua, vpos(j)), (ub, vpos(j))
+
+    runs = []
+    cur = []                 # current run: list of (u, v, kind)
+
+    def emit_seg(si, from_left):
+        r, j, ua, ub = segs[si]
+        a, b = (ua, ub) if from_left else (ub, ua)
+        us = row_stitches(a, b, L, jitter, rng)
+        v = vpos(j)
+        for u in us[1:]:
+            cur.append((u, v, 'run'))
+        done[si] = True
+        return (b, v), (not from_left)
+
+    def add_line(a, b, kind, maxlen):
+        n = max(1, int(math.ceil(math.hypot(b[0] - a[0], b[1] - a[1]) / maxlen)))
+        for t in np.linspace(0, 1, n + 1)[1:]:
+            cur.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, kind))
+
+    def travel_path(a, targets):
+        """geodesic from a to the nearest of targets (dict idx->(u,v)); returns
+        (target key, [(u,v)...]) or (None, None) if unreachable"""
+        start = snap_inside(uv_idx(*a))
+        tgt = {}
+        for key, p in targets.items():
+            tgt.setdefault(snap_inside(uv_idx(*p)), key)
+        comp = lbl[start]
+        if comp == 0:
+            return None, None
+        sl = boxes[comp - 1]
+        oj, oi = sl[0].start, sl[1].start
+        sub = cost[sl]
+        tl = {(q[0] - oj, q[1] - oi): key for q, key in tgt.items()
+              if sl[0].start <= q[0] < sl[0].stop and sl[1].start <= q[1] < sl[1].stop}
+        if not tl:
+            return None, None
+        m = MCP_Geometric(sub)
+        costs, _ = m.find_costs([(start[0] - oj, start[1] - oi)], list(tl), find_all_ends=False)
+        best = min(tl, key=lambda q: costs[q])
+        if not np.isfinite(costs[best]):
+            return None, None
+        tgt = tl
+        path = np.array(m.traceback(best), float) + (oj, oi)
+        uv = np.c_[fr.u0 + path[:, 1] * h, fr.v0 + path[:, 0] * h]
+        uv = svg2pes.rdp(svg2pes.smooth(uv, 1.0) if len(uv) > 3 else uv, 0.12)
+        return tgt[best], uv
+
+    # start: top-most row, left end
+    si = 0
+    pos = ends(si)[0]
+    cur.append((pos[0], pos[1], 'start'))
+    left = True
+    direction = 1
+    while True:
+        pos, left_next = emit_seg(si, left)
+        r = segs[si][0]
+        ua, ub = segs[si][2], segs[si][3]
+        nxt = None
+        for d in (direction, -direction):
+            cands = [c for c in byrow.get(r + d, []) if not done[c]
+                     and segs[c][2] <= ub + spacing * 2 and segs[c][3] >= ua - spacing * 2]
+            best = None
+            for c in cands:
+                e = ends(c)
+                p = e[0] if left_next else e[1]          # the end on the side we are on
+                dd = math.hypot(p[0] - pos[0], p[1] - pos[1])
+                if best is None or dd < best[0]:
+                    best = (dd, c, p)
+            if best and best[0] <= max(3 * spacing, 2 * L, 6.0) and straight_ok(pos, best[2]):
+                nxt = best; direction = d
+                break
+        if nxt:
+            add_line(pos, nxt[2], 'conn', L)
+            si = nxt[1]; left = left_next
+            continue
+        if done.all():
+            break
+        # no direct continuation: travel along the inside to the nearest open row end
+        here = lbl[snap_inside(uv_idx(*pos))]
+        targets = {}; tdir = {}
+        open_ = np.flatnonzero(~done)
+        for c in open_:
+            # only rows at the top or bottom of an unsewn strip, so the strip is
+            # finished in one go instead of being entered in the middle
+            up, dn = has_open(c, -1), has_open(c, 1)
+            if up and dn:
+                continue
+            e = ends(c)
+            for side, p in ((True, e[0]), (False, e[1])):
+                if here == 0 or lbl[snap_inside(uv_idx(*p))] == here:
+                    targets[(c, side)] = p
+                    tdir[c] = 1 if not up else -1
+        if not targets:
+            for c in open_:
+                e = ends(c)
+                for side, p in ((True, e[0]), (False, e[1])):
+                    if here == 0 or lbl[snap_inside(uv_idx(*p))] == here:
+                        targets[(c, side)] = p; tdir[c] = 1
+        key = None
+        if targets:
+            key, path = travel_path(pos, targets)
+        if key is not None:
+            prev = pos
+            for q in list(path[1:]) + [ends(key[0])[0 if key[1] else 1]]:
+                add_line(prev, q, 'travel', 2.0)
+                prev = q
+            si, left = key[0], key[1]
+            direction = tdir[si]
+            continue
+        # different piece: nearest open end (euclidean); short gap -> stitch, else jump
+        best = None
+        for c in np.flatnonzero(~done):
+            e = ends(c)
+            for side, p in ((True, e[0]), (False, e[1])):
+                dd = math.hypot(p[0] - pos[0], p[1] - pos[1])
+                if best is None or dd < best[0]:
+                    best = (dd, c, side, p)
+        dd, c, side, p = best
+        if dd <= max_connect:
+            add_line(pos, p, 'conn', L)
+        else:
+            runs.append(cur)
+            cur = [(p[0], p[1], 'start')]
+        si, left = c, side
+        direction = 1
+    runs.append(cur)
+    # to x, y
+    out = []
+    for run in runs:
+        uv = np.array([(u, v) for u, v, _ in run])
+        xy = fr.to_xy(uv[:, 0], uv[:, 1])
+        out.append([(x, y, k) for (x, y), (_, _, k) in zip(xy, run)])
+    return out
+
+
+def order_runs(runs, start):
+    """nearest-neighbour order of the runs of one colour (runs can be reversed)"""
+    left = list(range(len(runs))); out = []; p = np.asarray(start)
+    while left:
+        best = None
+        for i in left:
+            for rev in (False, True):
+                q = runs[i][-1 if rev else 0]
+                d = math.hypot(q[0] - p[0], q[1] - p[1])
+                if best is None or d < best[0]:
+                    best = (d, i, rev)
+        _, i, rev = best
+        r = runs[i]
+        if rev:
+            r = r[::-1]
+            kinds = [k for _, _, k in r]
+            # kinds belong to the stitch ending at each point: shift by one when reversing
+            kinds = ['start'] + kinds[:-1]
+            kinds = [k if k != 'start' or j == 0 else 'run' for j, k in enumerate(kinds)]
+            r = [(x, y, k) for (x, y, _), k in zip(r, kinds)]
+        out.append(r); left.remove(i); p = np.asarray(r[-1][:2])
+    return out
+
+
+# ----------------------------------------------------------------------------
+# 5. build
+# ----------------------------------------------------------------------------
+def _hex(c):
+    return '#%02x%02x%02x' % tuple(int(v) for v in c)
+
+
+def build(args):
+    st = STYLES[args.hand_style]
+    spacing = args.spacing or st['spacing']
+    L = args.hand_stitch or st['stitch']
+    jitter = st['jitter'] if args.jitter is None else max(0.0, min(0.6, args.jitter))
+    ppmm = min(float(args.ppmm), 12.0)
+    if spacing < 0.2 or L < 0.8:
+        raise SystemExit('spacing must be >= 0.2 mm and stitch >= 0.8 mm')
+    groups = fill_groups(args.input, args.fills_layer)
+    cl, palette, w_mm, h_mm = label_map(groups, args.size, ppmm, max(1, args.colors),
+                                        args.min_area, args.grow, args.seed)
+    rng = np.random.default_rng(args.seed)
+    fr = Frame(args.angle, cl.shape, ppmm)
+    # light to dark (CIELAB L), so dark details end up on top
+    order = sorted(range(len(palette)), key=lambda c: -_lab(palette[c])[0][0])
+    cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
+    U = 10.0
+    pat = pe.EmbPattern()
+    stats = dict(total_mm=0.0, travel_mm=0.0, jumps=0, trims=0, colors=0, runs=0,
+                 width_mm=w_mm, height_mm=h_mm, palette=[], double_mm=0.0, bridges=0, bridge_mm=0.0)
+    stitch_pts = []; thread_idx = []
+    pos = (cx, cy)
+    first_block = True
+    for ti, c in enumerate(order):
+        m = cl == c
+        if not m.any():
+            continue
+        runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng)
+        runs = [r for r in runs if len(r) >= 2]
+        if not runs:
+            continue
+        runs = order_runs(runs, pos)
+        col = tuple(int(v) for v in palette[c])
+        if not first_block:
+            pat.add_command(pe.COLOR_CHANGE)
+        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'name': f'Thread {ti + 1}',
+                        'hex': _hex(col)})
+        area = float(m.sum()) / ppmm ** 2
+        stats['palette'].append(dict(hex=_hex(col), area_mm2=round(area, 1), runs=len(runs)))
+        stats['colors'] += 1
+        for ri, run in enumerate(runs):
+            # drop needle points closer than 0.3 mm to the previous one (thread breaks)
+            clean = [run[0]]
+            for q in run[1:]:
+                if math.hypot(q[0] - clean[-1][0], q[1] - clean[-1][1]) >= 0.3:
+                    clean.append(q)
+                elif q is run[-1] and len(clean) > 1:
+                    clean[-1] = (q[0], q[1], clean[-1][2])
+            run = clean
+            if len(run) < 2:
+                continue
+            pts = np.array([(x, y) for x, y, _ in run])
+            if ri > 0 or not first_block:
+                if ri > 0:
+                    for q in svg2pes.lock(prev, False):
+                        pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
+                    pat.add_command(pe.TRIM)
+                    stats['jumps'] += 1; stats['trims'] += 1
+                pat.add_stitch_absolute(pe.JUMP, (pts[0][0] - cx) * U, (pts[0][1] - cy) * U)
+                stitch_pts.append((pts[0][0], pts[0][1], 'jump')); thread_idx.append(len(stats['palette']) - 1)
+            pat.add_stitch_absolute(pe.STITCH, (pts[0][0] - cx) * U, (pts[0][1] - cy) * U)
+            stitch_pts.append((pts[0][0], pts[0][1], 'start')); thread_idx.append(len(stats['palette']) - 1)
+            for q in svg2pes.lock(pts, True):
+                pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
+            for (x, y, k), a in zip(run[1:], pts[:-1]):
+                pat.add_stitch_absolute(pe.STITCH, (x - cx) * U, (y - cy) * U)
+                stitch_pts.append((x, y, k)); thread_idx.append(len(stats['palette']) - 1)
+                d = math.hypot(x - a[0], y - a[1])
+                stats['total_mm'] += d
+                if k == 'travel':
+                    stats['travel_mm'] += d
+            prev = pts
+        stats['runs'] += len(runs)
+        for q in svg2pes.lock(prev, False):
+            pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
+        pat.add_command(pe.TRIM)
+        pos = tuple(prev[-1])
+        first_block = False
+    if first_block:
+        raise SystemExit('nothing to embroider in the fills layer')
+    pat.add_command(pe.END)
+    stats.update(style=args.hand_style, angle=args.angle, spacing=spacing, hand_stitch=L)
+    rgb = np.full(cl.shape + (3,), 255, np.uint8)
+    for c in range(len(palette)):
+        rgb[cl == c] = palette[c]
+    return pat, stitch_pts, thread_idx, stats, cl >= 0, rgb
+
+
+# ----------------------------------------------------------------------------
+# 6. preview
+# ----------------------------------------------------------------------------
+def preview(stitch_pts, thread_idx, palette_hex, shape, ppmm, path, scale=14, title=None,
+            fabric=(246, 243, 236)):
+    """thread-like preview: every stitch drawn as an antialiased 0.35 mm line"""
+    import cv2
+    from PIL import Image, ImageDraw
+    h, w = shape
+    s = scale
+    img = np.zeros((int(h / ppmm * s), int(w / ppmm * s), 3), np.uint8)
+    img[:] = fabric[::-1]
+    cols = [tuple(int(hx[i:i + 2], 16) for i in (5, 3, 1)) for hx in palette_hex]   # BGR
+    thick = max(1, int(round(0.3 * s)))
+    sh = 4
+    prev = None
+    for (x, y, k), t in zip(stitch_pts, thread_idx):
+        p = (int(round(x * s * 16)), int(round(y * s * 16)))
+        if prev is not None and k not in ('jump', 'start'):
+            c = cols[t]
+            dark = tuple(int(v * 0.72) for v in c)
+            cv2.line(img, prev, p, dark, thick, cv2.LINE_AA, sh)
+            cv2.line(img, prev, p, c, max(1, thick - 2), cv2.LINE_AA, sh)
+        prev = p
+    im = Image.fromarray(img[:, :, ::-1])
+    if title:
+        pad = 40
+        out = Image.new('RGB', (im.width, im.height + pad), fabric)
+        out.paste(im, (0, pad))
+        d = ImageDraw.Draw(out)
+        d.text((10, 8), title, fill=(60, 60, 60))
+        x = out.width - 10
+        for hx in reversed(palette_hex):
+            x -= 26
+            d.rectangle([x, 8, x + 20, 28], fill=hx, outline=(90, 90, 90))
+        im = out
+    im.save(path)
+
+
+def convert(svg_path, **options):
+    """library entry point (same shape as svg2pes.convert): returns dict(pes, stats,
+    stitch_pts, thread_idx, palette, mask, rgb)"""
+    opts = svg2pes.default_options()
+    opts.update(options)
+    args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
+    pat, sp, ti, stats, mask, rgb = build(args)
+    buf = io.BytesIO()
+    pe.write_pes(pat, buf, {'pes version': 6})
+    data = buf.getvalue()
+    stats.update(svg2pes.stitch_stats(pe.read_pes(io.BytesIO(data))))
+    return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti,
+                palette=[p['hex'] for p in stats['palette']], mask=mask, rgb=rgb,
+                ppmm=min(float(opts['ppmm']), 12.0))
+
+
+def run_cli(args):
+    if not args.output:
+        args.output = os.path.splitext(args.input)[0] + '_hand.pes'
+    if not args.preview and not args.no_preview:
+        args.preview = os.path.splitext(args.output)[0] + '_preview.png'
+    pat, sp, ti, stats, mask, rgb = build(args)
+    pe.write_pes(pat, args.output, {'pes version': 6})
+    stats.update(svg2pes.stitch_stats(pe.read_pes(args.output)))
+    pal = [p['hex'] for p in stats['palette']]
+    print(f"wrote {args.output}")
+    print(f"  size {stats['bbox_mm'][0]:.1f} x {stats['bbox_mm'][1]:.1f} mm, {stats['stitches']} stitches, "
+          f"{stats['colors']} colours {' '.join(pal)}")
+    print(f"  style {stats['style']}, angle {stats['angle']:g} deg, rows {stats['spacing']:g} mm, "
+          f"stitch {stats['hand_stitch']:g} mm; median {stats['median_len']:.2f} mm, max {stats['max_len']:.2f} mm")
+    print(f"  jumps+trims inside colours: {stats['jumps']}, travel stitches {stats['travel_mm'] / 10:.1f} cm")
+    for p in stats['palette']:
+        print(f"    {p['hex']}  {p['area_mm2'] / 100:.1f} cm2, pieces {p['runs']}")
+    if args.preview:
+        ppmm = min(float(args.ppmm), 12.0)
+        preview(sp, ti, pal, mask.shape, ppmm, args.preview,
+                title=f"{os.path.basename(args.output)}: {stats['stitches']} st, "
+                      f"{stats['colors']} colours, {stats['jumps']} trims")
+        print(f"preview {args.preview}")
+
+
+def main():
+    ap = svg2pes.build_parser()
+    ap.description = __doc__
+    args = ap.parse_args()
+    args.mode = 'handfill'
+    run_cli(args)
+
+
+if __name__ == '__main__':
+    main()
