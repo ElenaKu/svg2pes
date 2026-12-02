@@ -51,6 +51,11 @@ STATIC = Path(__file__).resolve().parent / 'static'
 HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview'}
 # shown at the top of the form, in this order; everything else goes to "advanced"
 PRIMARY = ['layer', 'size', 'fill', 'bridge', 'stitch']
+# Russian names for choice values
+CHOICE_LABELS = {
+    'fill': {'none': 'нет, только контуры', 'auto': 'авто: гладь или татами',
+             'satin': 'гладь (сатин)', 'tatami': 'татами'},
+}
 # Russian labels; options without a label here show their English --help text
 LABELS = {
     'layer': ('Слой SVG', 'Из какого слоя брать контуры'),
@@ -69,12 +74,13 @@ LABELS = {
     'smooth': ('Сглаживание линий', ''),
     'ppmm': ('Разрешение растра, пикс/мм', 'Больше означает точнее, но медленнее'),
     # fill mode (lands from a parallel branch; harmless if absent)
-    'fill': ('Заливка закрытых областей', 'none: только бегущий стежок; auto: гладь для узких, татами для широких'),
+    'fill': ('Заливка чёрных пятен', 'Авто: гладь для узких областей, татами для широких'),
     'satin_max': ('Гладь не шире, мм', 'Области шире заливаются татами'),
     'density': ('Плотность заливки, мм', 'Расстояние между рядами'),
     'tatami_stitch': ('Стежок татами, мм', ''),
     'pull_comp': ('Компенсация стяжки, мм', ''),
     'underlay': ('Подстилающий слой', 'Подкладка под гладь и татами'),
+    'no_underlay': ('Без подстилающего слоя', 'Не шить подкладку под гладь и татами'),
 }
 
 app = FastAPI(title='SVG → PES', docs_url='/api/docs', redoc_url=None)
@@ -113,6 +119,7 @@ def option_schema():
         label, hint = LABELS.get(a.dest, (a.dest.replace('_', ' '), ''))
         out.append(dict(name=a.dest, kind=kind, default=_jsonable(a.default),
                         choices=list(a.choices) if a.choices else None,
+                        choice_labels=CHOICE_LABELS.get(a.dest, {}),
                         integer=a.type is int, label=label, hint=hint or (a.help or ''),
                         flag=a.option_strings[-1], primary=a.dest in PRIMARY))
     out.sort(key=lambda o: (not o['primary'],

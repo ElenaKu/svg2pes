@@ -200,7 +200,7 @@ function inputFor(o) {
     return wrap;
   } else if (o.kind === 'choice') {
     el = document.createElement('select'); el.id = id;
-    for (const c of o.choices) el.add(new Option(c, c));
+    for (const c of o.choices) el.add(new Option((o.choice_labels || {})[c] || c, c));
     el.value = o.default;
   } else {
     el = document.createElement('input'); el.id = id;
@@ -475,7 +475,7 @@ function draw() {
       for (let i = 0; i < n; i++) { ctx.beginPath(); ctx.arc(P.x[i], P.y[i], 0.12, 0, 7); ctx.fill(); }
     }
   } else {
-    const thin = Math.max(0.15, 1.1 * dpr / k), fat = Math.max(0.3, 2.4 * dpr / k);
+    const thin = 1.2 * dpr / k, fat = 2.4 * dpr / k;   // constant on-screen width
     for (let i = 1; i < n; i++) {
       const kd = kinds[P.k[i]];
       ctx.beginPath(); ctx.moveTo(P.x[i - 1], P.y[i - 1]); ctx.lineTo(P.x[i], P.y[i]);

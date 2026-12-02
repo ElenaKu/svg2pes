@@ -9,7 +9,7 @@ COPY requirements.txt ./
 COPY web/requirements.txt web/
 RUN pip install --no-cache-dir -r web/requirements.txt
 
-COPY svg2pes.py ./
+COPY *.py ./
 COPY web/ web/
 
 RUN useradd --create-home --uid 1000 app
