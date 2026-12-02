@@ -48,6 +48,7 @@ def remove_small_holes(m, max_size):
         return _morph.remove_small_holes(m, area_threshold=max_size + 1)
 import networkx as nx
 import pyembroidery as pe
+import fills
 
 
 # ----------------------------------------------------------------------------
@@ -136,6 +137,7 @@ def centerline(mask, ppmm, blob_w_mm, speck_mm, thread_mm=0.4):
     thick = ndi.binary_opening(mask, structure=disk(r))
     thick = remove_small_objects(thick, max_size=int((blob_w_mm * ppmm) ** 2))
     loops = []
+    labels, n_labels = ndi.label(thick)
     if thick.any():
         # outline runs half a thread width inside the blob edge
         inner = ndi.binary_erosion(thick, structure=disk(max(1, int(round(thread_mm / 2 * ppmm)))))
@@ -144,12 +146,13 @@ def centerline(mask, ppmm, blob_w_mm, speck_mm, thread_mm=0.4):
             c = c[:, 0, ::-1].astype(float)          # (y, x)
             if len(c) < 8:
                 continue
-            loops.append(np.vstack([c, c[:1]]))
+            lab = int(labels[int(c[0][0]), int(c[0][1])])
+            loops.append((np.vstack([c, c[:1]]), lab))
         thin = mask & ~ndi.binary_dilation(thick, structure=disk(1))
     else:
         thin = mask
     thin = remove_small_objects(thin, max_size=int((speck_mm * ppmm) ** 2))
-    return skeletonize(thin), loops
+    return skeletonize(thin), loops, labels, n_labels
 
 
 # ----------------------------------------------------------------------------
@@ -376,18 +379,19 @@ def split_edge_at(G, u, v, k, idx):
     d = G.edges[u, v, k]
     p = d['pts']
     node = ('s', float(p[idx][0]), float(p[idx][1]))
+    blob = d.get('blob')
     if u == v:      # loop: becomes two edges u -> node -> u
         if not np.allclose(p[0], node_xy(u)):
             p = p[::-1]; idx = len(p) - 1 - idx
         G.remove_edge(u, v, k)
-        G.add_edge(u, node, pts=p[:idx + 1])
-        G.add_edge(node, u, pts=p[idx:])
+        G.add_edge(u, node, pts=p[:idx + 1], blob=blob)
+        G.add_edge(node, u, pts=p[idx:], blob=blob)
         return node
     if not np.allclose(p[0], node_xy(u)):
         p = p[::-1]; idx = len(p) - 1 - idx
     G.remove_edge(u, v, k)
-    G.add_edge(u, node, pts=p[:idx + 1])
-    G.add_edge(node, v, pts=p[idx:])
+    G.add_edge(u, node, pts=p[:idx + 1], blob=blob)
+    G.add_edge(node, v, pts=p[idx:], blob=blob)
     return node
 
 
@@ -562,7 +566,7 @@ def route(G, comps, start_xy):
             p = d['spts']
             if not np.allclose(p[0], node_xy(u)):
                 p = p[::-1]
-            segs.append((p, d.get('dup', False), d.get('bridge', False)))
+            segs.append((p, d.get('dup', False), d.get('bridge', False), d.get('blob')))
         runs.append(segs)
         last = segs[-1][0][-1]
         cur = last
@@ -619,11 +623,11 @@ def lock(points, at_start, n=2, l=0.7):
 def build(args):
     ppmm = args.ppmm
     mask, w_mm, h_mm = rasterize(args.input, args.layer, args.size, ppmm)
-    skel, loops = centerline(mask, ppmm, args.blob_width, args.speck)
+    skel, loops, labels, n_labels = centerline(mask, ppmm, args.blob_width, args.speck)
     G = skeleton_graph(skel)
-    for c in loops:
+    for c, lab in loops:
         n0 = tuple(c[0])
-        G.add_edge(n0, n0, pts=c, blob=True)
+        G.add_edge(n0, n0, pts=c, blob=lab)
     G = clean_graph(G, ppmm, args.spur, args.min_piece, 0.3)
     # pixel -> mm (y down is fine for embroidery: PES uses y down too)
     for u, v, k, d in G.edges(keys=True, data=True):
@@ -639,7 +643,7 @@ def build(args):
         if np.hypot(*(p[0] - pu)) > np.hypot(*(p[-1] - pu)):
             p = p[::-1]
         p[0] = mapping[u]; p[-1] = mapping[v]
-        G2.add_edge(mapping[u], mapping[v], pts=p)
+        G2.add_edge(mapping[u], mapping[v], pts=p, blob=d.get('blob'))
     G = G2
     # smooth + simplify edges (in mm)
     for u, v, k, d in G.edges(keys=True, data=True):
@@ -660,18 +664,41 @@ def build(args):
     stats = dict(total_mm=0.0, double_mm=0.0, bridge_mm=0.0, jumps=0, trims=0)
     stitch_pts = []   # for preview: (x, y, kind)
     prev_end = None
+    fill_on = args.fill != 'none'
+    regions = fills.mask_regions(labels, n_labels, ppmm) if fill_on else {}
+    filled = set()
     for ri, segs in enumerate(runs):
-        pts = [segs[0][0][0]]
-        kinds = []
-        for p, dup, br in segs:
+        chunks = []          # [(points, kinds, is_fill)]
+        pts = [segs[0][0][0]]; kinds = []
+        for p, dup, br, blob in segs:
+            if fill_on and blob in regions and blob not in filled:
+                filled.add(blob)
+                fp, fk = fills.region_fill(regions[blob], p[0], mode=args.fill, satin_max=args.satin_max,
+                                           density=args.density, tatami_stitch=args.tatami_stitch,
+                                           pull_comp=args.pull_comp, underlay=not args.no_underlay)
+                if fp:
+                    stats['fill_' + fk] = stats.get('fill_' + fk, 0) + 1
+                    chunks.append((np.array(pts), kinds, False))
+                    chunks.append((np.array([q[:2] for q in fp]), [q[2] for q in fp], True))
+                    pts = [np.asarray(p[0], float)]; kinds = []
             for q in p[1:]:
                 pts.append(q); kinds.append('bridge' if br else ('dup' if dup else 'run'))
             L = edge_len(p)
             stats['total_mm'] += L
             if dup: stats['double_mm'] += L
             if br: stats['bridge_mm'] += L
-        pts = np.array(pts)
-        pts, kinds = merge_short(pts, kinds, args.min_drop, args.stitch, args.tol + 0.05)
+        chunks.append((np.array(pts), kinds, False))
+        allp = [chunks[0][0][0]]; allk = []
+        for cp, ck, is_fill in chunks:
+            if len(cp) == 0:
+                continue
+            if not is_fill and len(cp) > 1:
+                cp, ck = merge_short(cp, ck, args.min_drop, args.stitch, args.tol + 0.05)
+                cp, ck = cp[1:], list(ck)
+            elif not is_fill:
+                continue
+            allp.extend(cp); allk.extend(ck)
+        pts = np.array(allp); kinds = allk
         if prev_end is not None:
             for q in lock(prev_pts, False):
                 pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
@@ -752,6 +779,12 @@ def preview(stitch_pts, mask, ppmm, path, title=''):
             C.append((0.85, 0.1, 0.6, 1)); LW.append(2.2)
         elif k == 'bridge':
             C.append((0.0, 0.7, 0.0, 1)); LW.append(2.6)
+        elif k in ('satin', 'tatami'):
+            C.append((0.25, 0.25, 0.3, 1)); LW.append(0.4)
+        elif k == 'underlay':
+            C.append((0.6, 0.75, 1.0, 1)); LW.append(0.4)
+        elif k == 'travel':
+            C.append((1.0, 0.55, 0.0, 1)); LW.append(0.6)
         else:
             C.append(cmap(0.1 + 0.8 * i / n)); LW.append(0.9)
     axs[1].add_collection(LineCollection(S, colors=C, linewidths=LW))
@@ -782,6 +815,13 @@ def main():
     ap.add_argument('--min-piece', type=float, default=1.5, help='drop separate pieces shorter than this, mm')
     ap.add_argument('--smooth', type=float, default=3.0, help='line smoothing strength')
     ap.add_argument('--ppmm', type=float, default=20.0, help='raster resolution, px per mm')
+    ap.add_argument('--fill', choices=['none', 'auto', 'satin', 'tatami'], default='none',
+                    help='solid ink areas: none = outline only (running stitch); auto = satin for areas up to --satin-max wide, tatami for wider; satin = satin where possible; tatami = tatami everywhere')
+    ap.add_argument('--satin-max', type=float, default=7.0, help='widest satin stitch, mm (wider areas get tatami)')
+    ap.add_argument('--density', type=float, default=0.4, help='fill density: spacing between satin zig-zags / tatami rows, mm')
+    ap.add_argument('--tatami-stitch', type=float, default=3.0, help='tatami stitch length, mm')
+    ap.add_argument('--pull-comp', type=float, default=0.2, help='pull compensation for fills, mm per side')
+    ap.add_argument('--no-underlay', action='store_true', help='no underlay under fills')
     ap.add_argument('--preview', help='preview PNG path (default: <output>_preview.png)')
     ap.add_argument('--no-preview', action='store_true')
     args = ap.parse_args()
