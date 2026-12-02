@@ -1,0 +1,10 @@
+# One-click deploy on Render: New > Blueprint > pick this repository
+services:
+  - type: web
+    name: svg2pes
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: MAX_JOBS
+        value: "1"

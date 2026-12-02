@@ -1,0 +1,6 @@
+.git
+**/__pycache__
+*.svg
+*.pes
+*.png
+!web/static/**

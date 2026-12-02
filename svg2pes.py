@@ -63,7 +63,8 @@ def outline_polygons(svg_path, layer, tol=0.5):
     import xml.etree.ElementTree as ET
     from svgelements import Path, Matrix
     root = ET.parse(svg_path).getroot()
-    vb = [float(v) for v in root.get('viewBox').replace(',', ' ').split()]
+    vb = root.get('viewBox')
+    vb = [float(v) for v in vb.replace(',', ' ').split()] if vb else None
     polys = []
 
     def walk(el, m, inside):
@@ -766,7 +767,8 @@ def preview(stitch_pts, mask, ppmm, path, title=''):
     plt.close(fig)
 
 
-def main():
+def build_parser():
+    """all converter options; the web UI builds its form from this parser"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('input'); ap.add_argument('output', nargs='?', help='default: same name as input, .pes')
     ap.add_argument('--layer', default='outlines', help='SVG layer id (default outlines)')
@@ -784,7 +786,37 @@ def main():
     ap.add_argument('--ppmm', type=float, default=20.0, help='raster resolution, px per mm')
     ap.add_argument('--preview', help='preview PNG path (default: <output>_preview.png)')
     ap.add_argument('--no-preview', action='store_true')
-    args = ap.parse_args()
+    return ap
+
+
+def default_options():
+    """{dest: default} for every converter option (no input/output)"""
+    ap = build_parser()
+    return {a.dest: a.default for a in ap._actions
+            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview')}
+
+
+def convert(svg_path, **options):
+    """library entry point: convert an SVG file, nothing is written to disk.
+    options: any build_parser() option by its dest name (size, bridge, stitch,
+    layer, ...); unknown names raise ValueError.
+    Returns dict(pes=bytes, stats=dict, stitch_pts=[(x_mm, y_mm, kind)], mask=ndarray)"""
+    opts = default_options()
+    unknown = set(options) - set(opts)
+    if unknown:
+        raise ValueError(f'unknown option(s): {", ".join(sorted(unknown))}')
+    opts.update(options)
+    args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
+    pat, sp, stats, mask = build(args)
+    buf = io.BytesIO()
+    pe.write_pes(pat, buf, {'pes version': 6})
+    data = buf.getvalue()
+    stats.update(stitch_stats(pe.read_pes(io.BytesIO(data))))
+    return dict(pes=data, stats=stats, stitch_pts=sp, mask=mask)
+
+
+def main():
+    args = build_parser().parse_args()
     if not args.output:
         args.output = os.path.splitext(args.input)[0] + '.pes'
     if not args.preview and not args.no_preview:
