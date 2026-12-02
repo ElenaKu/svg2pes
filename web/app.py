@@ -59,7 +59,8 @@ SHARED = {'mode', 'size', 'ppmm'}
 # Russian names for choice values
 CHOICE_LABELS = {
     'mode': {'outlines': 'контуры: бегущий стежок по слою outlines',
-             'handfill': 'цветная ручная заливка из слоя fills'},
+             'handfill': 'цветная ручная заливка из слоя fills',
+             'both': 'заливка и обводка: сначала цвета, потом контуры сверху'},
     'hand_style': {'hatch': 'штриховка: редкие ряды, лёгкая',
                    'longshort': '«длинный-короткий», как ручная',
                    'satin': 'ручная гладь, плотнее'},
@@ -73,7 +74,7 @@ CHOICE_LABELS = {
 }
 # Russian labels; options without a label here show their English --help text
 LABELS = {
-    'mode': ('Что вышивать', 'Цветная заливка шьётся без контуров, мягкими наклонными стежками'),
+    'mode': ('Что вышивать', 'Заливка шьётся мягкими наклонными стежками. В режиме «заливка и обводка» контуры ложатся сверху отдельной ниткой'),
     'layer': ('Слой SVG', 'Из какого слоя брать контуры'),
     'size': ('Размер, мм', 'Длинная сторона дизайна'),
     'bridge': ('Самый длинный мостик, мм',
@@ -114,6 +115,10 @@ LABELS = {
     'min_area': ('Убрать пятнышки меньше, мм²', 'Сливаются с соседним цветом'),
     'grow': ('Закрыть щели между цветами до, мм', ''),
     'max_connect': ('Соединять куски стежком ближе, мм', 'Дальше: прыжок с обрезкой'),
+    'outline_color': ('Цвет нитки обводки', 'В формате #rrggbb, например #000000 (чёрный) или #5a3b2e'),
+    'hidden_travel': ('Переходы под следующими цветами',
+                      'Куски одного цвета соединяются стежками, которые потом закроет другой цвет. '
+                      'Без этого будут прыжки с обрезкой'),
     'seed': ('Вариант случайного узора', 'Другое число даёт другой рисунок неровностей'),
 }
 
@@ -157,7 +162,9 @@ def option_schema():
                         integer=a.type is int, label=label, hint=hint or (a.help or ''),
                         flag=a.option_strings[-1], primary=a.dest in PRIMARY,
                         modes=None if a.dest in SHARED else
-                        (['handfill'] if a.dest in handfill.OPTION_DESTS else ['outlines'])))
+                        (['both'] if a.dest == 'outline_color' else
+                         ['handfill', 'both'] if a.dest in handfill.OPTION_DESTS else
+                         ['outlines', 'both'])))
     out.sort(key=lambda o: (not o['primary'],
                             PRIMARY.index(o['name']) if o['primary'] else 0))
     return out
@@ -223,8 +230,10 @@ def _layers(path):
     return layers or groups[:50]
 
 
-def _aspect(path, layer):
-    polys, _ = svg2pes.outline_polygons(path, layer, tol=5.0)
+def _aspect(path, *layers):
+    polys = []
+    for layer in layers:
+        polys += list(svg2pes.outline_polygons(path, layer, tol=5.0)[0])
     allp = np.vstack(polys)
     w, h = allp.max(0) - allp.min(0)
     return float(w / h) if h > 0 else 1.0
@@ -296,8 +305,8 @@ async def api_inspect(file: UploadFile = File(...), layer: str = Form(''),
         chosen_fills = pick(fills_layer, defaults.get('fills_layer', 'fills'))
         aspect = None
         try:
-            aspect = await run_in_threadpool(_run, _aspect, path,
-                                             chosen_fills if mode == 'handfill' else chosen)
+            lays = {'handfill': [chosen_fills], 'both': [chosen_fills, chosen]}.get(mode, [chosen])
+            aspect = await run_in_threadpool(_run, _aspect, path, *lays)
         except HTTPException:
             pass
         return {'layers': layers, 'layer': chosen, 'fills_layer': chosen_fills, 'aspect': aspect}

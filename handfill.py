@@ -46,9 +46,11 @@ STYLES = {
     'satin':     dict(spacing=0.45, stitch=6.0, jitter=0.15),
 }
 
+MAX_VISIBLE_TRAVEL = 3.0   # mm of travel on top of sewn colours / bare fabric before a trim is better
+
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('fills_layer', 'colors', 'hand_style', 'angle', 'spacing', 'hand_stitch',
-                'jitter', 'min_area', 'grow', 'max_connect', 'seed')
+                'jitter', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed', 'outline_color')
 
 
 def add_arguments(ap):
@@ -72,6 +74,10 @@ def add_arguments(ap):
                    help='close gaps between colour areas up to this width, mm (default 0.3)')
     g.add_argument('--max-connect', type=float, default=2.0,
                    help='pieces closer than this, mm, are joined by a stitch instead of a jump+trim (default 2)')
+    g.add_argument('--no-hidden-travel', dest='hidden_travel', action='store_false',
+                   help='do not run travel stitches under colours sewn later (more trims)')
+    g.add_argument('--outline-color', default='#000000',
+                   help='thread colour of the outlines in --mode both (default #000000)')
     g.add_argument('--seed', type=int, default=1, help='random seed for the hand-made irregularity')
     return ap
 
@@ -184,9 +190,14 @@ def reduce_palette(rgbs, weights, k, seed=1):
 # ----------------------------------------------------------------------------
 # 3. raster label map
 # ----------------------------------------------------------------------------
-def label_map(groups, size_mm, ppmm, k, min_area, grow, seed):
-    allp = np.vstack([p for _, ps in groups for p in ps])
-    x0, y0 = allp.min(0); x1, y1 = allp.max(0)
+def label_map(groups, size_mm, ppmm, k, min_area, grow, seed, bbox=None, under_polys=None):
+    """bbox: (x0, y0, x1, y1) in SVG units to share the frame with another layer;
+    under_polys: outline polygons sewn on top - the fills are grown under them"""
+    if bbox is None:
+        allp = np.vstack([p for _, ps in groups for p in ps])
+        x0, y0 = allp.min(0); x1, y1 = allp.max(0)
+    else:
+        x0, y0, x1, y1 = bbox
     scale = size_mm / max(x1 - x0, y1 - y0)
     pad = 1.0 / scale
     s = scale * ppmm
@@ -204,6 +215,16 @@ def label_map(groups, size_mm, ppmm, k, min_area, grow, seed):
     lut = np.full(len(groups), -1, np.int32); lut[gid] = assign
     cl = np.where(lab >= 0, lut[np.maximum(lab, 0)], -1)
 
+    under = None
+    if under_polys is not None:
+        # the outlines go on top: let the colours meet underneath them (underlap),
+        # so no bare fabric shows along the lines
+        under = svg2pes.fill_nonzero(under_polys, x0 - pad, y0 - pad, s, w, h)
+        reach = ndi.binary_dilation(under, iterations=max(1, int(round(0.25 * ppmm))))
+        empty = cl < 0
+        dist, (iy, ix) = ndi.distance_transform_edt(empty, return_indices=True)
+        fill = empty & reach & (dist <= 1.5 * ppmm)
+        cl[fill] = cl[iy[fill], ix[fill]]
     # close thin gaps (under the old outlines) by growing the neighbours
     if grow > 0:
         empty = cl < 0
@@ -246,7 +267,7 @@ def label_map(groups, size_mm, ppmm, k, min_area, grow, seed):
             around = cl[sl][ring]
             if len(around) and (around >= 0).all() and len(set(around.tolist())) == 1:
                 cl[sl][hole] = around[0]
-    return cl, palette, (x1 - x0) * scale, (y1 - y0) * scale
+    return cl, palette, (x1 - x0) * scale, (y1 - y0) * scale, under
 
 
 # ----------------------------------------------------------------------------
@@ -272,13 +293,13 @@ class Frame:
     def to_xy(self, u, v):
         return np.outer(u, self.d) + np.outer(v, self.n) if np.ndim(u) else u * self.d + v * self.n
 
-    def rotate(self, img):
+    def rotate(self, img, cval=-1):
         """sample img (y,x pixels) on the (v,u) grid, nearest neighbour"""
         jj, ii = np.mgrid[0:self.nv, 0:self.nu]
         u = self.u0 + ii * self.h; v = self.v0 + jj * self.h
         x = (u * self.d[0] + v * self.n[0]) * self.ppmm
         y = (u * self.d[1] + v * self.n[1]) * self.ppmm
-        return ndi.map_coordinates(img, [y - 0.5, x - 0.5], order=0, mode='constant', cval=-1)
+        return ndi.map_coordinates(img, [y - 0.5, x - 0.5], order=0, mode='constant', cval=cval)
 
 
 def _runs(row):
@@ -311,10 +332,13 @@ def row_stitches(ua, ub, L, jitter, rng, phase=True):
     return pts
 
 
-def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng):
+def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None):
     """route one colour. mask: bool image (y,x). Returns list of runs; each run is a
     list of (x_mm, y_mm, kind) with kind in run/conn/travel; runs are separated by
-    jump+trim."""
+    jump+trim.
+    tcost: optional travel cost per pixel (y,x) outside this colour (np.inf = never):
+    travel may then pass under areas sewn later or over narrow gaps, so separate
+    pieces of one colour are joined without a trim."""
     from skimage.graph import MCP_Geometric
     R = fr.rotate(mask.astype(np.int8)) == 1
     h = fr.h
@@ -344,8 +368,12 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng):
 
     # travel cost: inside only, cheaper close to the edge (travel hides along the border)
     dt = ndi.distance_transform_edt(R) * h
-    cost = np.where(R, 1.0 + 3.0 * np.minimum(dt, 2.0), np.inf)
-    lbl, _ = ndi.label(R)
+    if tcost is None:
+        cost = np.where(R, 1.0 + 3.0 * np.minimum(dt, 2.0), np.inf)
+    else:
+        cost = np.where(R, 1.0 + 3.0 * np.minimum(dt, 2.0), fr.rotate(tcost, cval=np.inf))
+    lbl, _ = ndi.label(np.isfinite(cost))
+    visible = ~R & (cost >= 5.0) & np.isfinite(cost)    # over sewn colours or bare fabric
     boxes = ndi.find_objects(lbl)
 
     def vpos(j):
@@ -423,6 +451,9 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng):
             return None, None
         tgt = tl
         path = np.array(m.traceback(best), float) + (oj, oi)
+        pi = path.astype(int)
+        if visible[pi[:, 0], pi[:, 1]].sum() * h > MAX_VISIBLE_TRAVEL:
+            return None, None             # would show as a long stray line: jump instead
         uv = np.c_[fr.u0 + path[:, 1] * h, fr.v0 + path[:, 0] * h]
         uv = svg2pes.rdp(svg2pes.smooth(uv, 1.0) if len(uv) > 3 else uv, 0.12)
         return tgt[best], uv
@@ -554,9 +585,11 @@ def build(args):
     ppmm = min(float(args.ppmm), 12.0)
     if spacing < 0.2 or L < 0.8:
         raise SystemExit('spacing must be >= 0.2 mm and stitch >= 0.8 mm')
-    groups = fill_groups(args.input, args.fills_layer)
-    cl, palette, w_mm, h_mm = label_map(groups, args.size, ppmm, max(1, args.colors),
-                                        args.min_area, args.grow, args.seed)
+    groups = getattr(args, 'groups', None) or fill_groups(args.input, args.fills_layer)
+    cl, palette, w_mm, h_mm, under = label_map(groups, args.size, ppmm, max(1, args.colors),
+                                               args.min_area, args.grow, args.seed,
+                                               getattr(args, 'bbox', None),
+                                               getattr(args, 'under_polys', None))
     rng = np.random.default_rng(args.seed)
     fr = Frame(args.angle, cl.shape, ppmm)
     # light to dark (CIELAB L), so dark details end up on top
@@ -564,16 +597,33 @@ def build(args):
     cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
     U = 10.0
     pat = pe.EmbPattern()
-    stats = dict(total_mm=0.0, travel_mm=0.0, jumps=0, trims=0, colors=0, runs=0,
+    stats = dict(total_mm=0.0, travel_mm=0.0, travel_hidden_mm=0.0, travel_bare_mm=0.0, jumps=0, trims=0, colors=0, runs=0,
                  width_mm=w_mm, height_mm=h_mm, palette=[], double_mm=0.0, bridges=0, bridge_mm=0.0)
     stitch_pts = []; thread_idx = []
     pos = (cx, cy)
     first_block = True
+    # narrow gaps of bare fabric that travel stitches may cross (closing of the design)
+    import cv2
+    r = max(1, int(round(args.max_connect / 2 * ppmm)))
+    ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    filled = (cl >= 0).astype(np.uint8)
+    gap = (cv2.morphologyEx(np.pad(filled, r), cv2.MORPH_CLOSE, ker)[r:-r, r:-r] > 0) & (cl < 0)
     for ti, c in enumerate(order):
         m = cl == c
         if not m.any():
             continue
-        runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng)
+        tcost = None
+        if args.hidden_travel:
+            later = np.isin(cl, order[ti + 1:])
+            earlier = np.isin(cl, order[:ti])
+            tcost = np.full(cl.shape, np.inf)
+            tcost[gap] = 40.0             # bare fabric: only narrow gaps, very expensive
+            tcost[earlier] = 6.0          # on top of colours already sewn: visible, avoid
+            tcost[later] = 1.5            # under colours sewn later: hidden, cheap
+            if under is not None:         # under the outlines sewn last: hidden too
+                tcost[under] = np.minimum(tcost[under], 1.5)
+        runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng, tcost)
+        later_set = set(order[ti + 1:])
         runs = [r for r in runs if len(r) >= 2]
         if not runs:
             continue
@@ -617,6 +667,13 @@ def build(args):
                 stats['total_mm'] += d
                 if k == 'travel':
                     stats['travel_mm'] += d
+                    py = min(cl.shape[0] - 1, max(0, int((y + a[1]) / 2 * ppmm)))
+                    px = min(cl.shape[1] - 1, max(0, int((x + a[0]) / 2 * ppmm)))
+                    under = cl[py, px]
+                    if under in later_set:
+                        stats['travel_hidden_mm'] += d
+                    elif under < 0:
+                        stats['travel_bare_mm'] += d
             prev = pts
         stats['runs'] += len(runs)
         for q in svg2pes.lock(prev, False):
@@ -673,13 +730,70 @@ def preview(stitch_pts, thread_idx, palette_hex, shape, ppmm, path, scale=14, ti
     im.save(path)
 
 
+def _hexrgb(h):
+    h = h.strip().lstrip('#')
+    if len(h) == 3:
+        h = ''.join(c * 2 for c in h)
+    if not re.fullmatch(r'[0-9a-fA-F]{6}', h):
+        raise SystemExit(f'bad colour "{h}", use #rrggbb')
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def build_both(args):
+    """colour areas (hand-stitch fill) first, then the outlines layer on top as the
+    last thread colour; both layers share one frame so they register exactly"""
+    import cv2
+    groups = fill_groups(args.input, args.fills_layer)
+    opolys, _ = svg2pes.outline_polygons(args.input, args.layer)
+    allp = np.vstack([p for _, ps in groups for p in ps] + list(opolys))
+    bbox = (*allp.min(0), *allp.max(0))
+    a1 = argparse.Namespace(**vars(args)); a1.bbox = bbox; a1.under_polys = opolys; a1.groups = groups
+    pat, sp, ti, stats, mask_f, rgb = build(a1)
+    a2 = argparse.Namespace(**vars(args)); a2.bbox = bbox
+    pat_o, sp_o, st_o, mask_o = svg2pes.build(a2)
+    col = _hexrgb(args.outline_color)
+    ival = (col[0] << 16) | (col[1] << 8) | col[2]
+    # append the outline pattern as the last colour block (same centre: same bbox)
+    while pat.stitches and (pat.stitches[-1][2] & pe.COMMAND_MASK) == pe.END:
+        pat.stitches.pop()
+    pat.add_command(pe.COLOR_CHANGE)
+    for th in pat_o.threadlist:
+        pat.add_thread({'color': ival, 'name': 'Outline', 'hex': _hex(col)})
+    body = [s_ for s_ in pat_o.stitches if (s_[2] & pe.COMMAND_MASK) != pe.END]
+    first = next(s_ for s_ in body if (s_[2] & pe.COMMAND_MASK) == pe.STITCH)
+    pat.add_stitch_absolute(pe.JUMP, first[0], first[1])
+    for x, y, c in body:
+        pat.stitches.append([x, y, c])
+    pat.add_command(pe.END)
+    k = len(stats['palette'])
+    if sp_o:
+        sp.append((sp_o[0][0], sp_o[0][1], 'jump')); ti.append(k)
+        sp.extend(sp_o); ti.extend([k] * len(sp_o))
+    lines = cv2.resize(mask_o.astype(np.uint8), (rgb.shape[1], rgb.shape[0]),
+                       interpolation=cv2.INTER_AREA) > 0
+    rgb[lines] = col
+    stats['palette'].append(dict(hex=_hex(col), area_mm2=0.0, runs=st_o['runs'], outline=True))
+    stats['colors'] += 1
+    stats['fill_jumps'] = stats['jumps']
+    stats['outline_jumps'] = st_o['jumps']
+    stats['jumps'] += st_o['jumps']; stats['trims'] += st_o['trims']
+    stats['outline_mm'] = st_o['total_mm']
+    stats['bridges'] = st_o.get('bridges', 0); stats['bridge_mm'] = st_o.get('bridge_mm', 0.0)
+    stats['double_mm'] = st_o.get('double_mm', 0.0)
+    return pat, sp, ti, stats, mask_f | (cv2.resize(mask_o.astype(np.uint8), (rgb.shape[1], rgb.shape[0])) > 0), rgb
+
+
+def _build_any(args):
+    return build_both(args) if getattr(args, 'mode', 'handfill') == 'both' else build(args)
+
+
 def convert(svg_path, **options):
     """library entry point (same shape as svg2pes.convert): returns dict(pes, stats,
     stitch_pts, thread_idx, palette, mask, rgb)"""
     opts = svg2pes.default_options()
     opts.update(options)
     args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
-    pat, sp, ti, stats, mask, rgb = build(args)
+    pat, sp, ti, stats, mask, rgb = _build_any(args)
     buf = io.BytesIO()
     pe.write_pes(pat, buf, {'pes version': 6})
     data = buf.getvalue()
@@ -691,10 +805,10 @@ def convert(svg_path, **options):
 
 def run_cli(args):
     if not args.output:
-        args.output = os.path.splitext(args.input)[0] + '_hand.pes'
+        args.output = os.path.splitext(args.input)[0] + ('_both.pes' if args.mode == 'both' else '_hand.pes')
     if not args.preview and not args.no_preview:
         args.preview = os.path.splitext(args.output)[0] + '_preview.png'
-    pat, sp, ti, stats, mask, rgb = build(args)
+    pat, sp, ti, stats, mask, rgb = _build_any(args)
     pe.write_pes(pat, args.output, {'pes version': 6})
     stats.update(svg2pes.stitch_stats(pe.read_pes(args.output)))
     pal = [p['hex'] for p in stats['palette']]
@@ -703,7 +817,11 @@ def run_cli(args):
           f"{stats['colors']} colours {' '.join(pal)}")
     print(f"  style {stats['style']}, angle {stats['angle']:g} deg, rows {stats['spacing']:g} mm, "
           f"stitch {stats['hand_stitch']:g} mm; median {stats['median_len']:.2f} mm, max {stats['max_len']:.2f} mm")
-    print(f"  jumps+trims inside colours: {stats['jumps']}, travel stitches {stats['travel_mm'] / 10:.1f} cm")
+    if 'outline_jumps' in stats:
+        print(f"  outlines on top ({args.line}): {stats['outline_mm'] / 10:.1f} cm, "
+              f"jumps+trims {stats['outline_jumps']}")
+    print(f"  jumps+trims inside colours: {stats['jumps']}, travel stitches {stats['travel_mm'] / 10:.1f} cm "
+          f"({stats['travel_hidden_mm'] / 10:.1f} cm hidden under later colours)")
     for p in stats['palette']:
         print(f"    {p['hex']}  {p['area_mm2'] / 100:.1f} cm2, pieces {p['runs']}")
     if args.preview:

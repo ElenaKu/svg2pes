@@ -350,7 +350,7 @@ async function inspect(fresh) {
       fsel.value = j.fills_layer;
     }
     if (!sizeTouched) fitSize();
-    const lname = mode() === 'handfill' ? j.fills_layer : j.layer;
+    const lname = mode() === 'handfill' ? j.fills_layer : mode() === 'both' ? `${j.fills_layer}» или «${j.layer}` : j.layer;
     if (aspect === null) setMsgs([['warn', `В слое «${lname}» ничего не найдено. Выберите другой слой.`]]);
     else setMsgs([]);
   } catch (e) { setMsgs([['err', 'Не удалось прочитать файл: ' + e.message]]); }
@@ -385,6 +385,7 @@ $('go').onclick = async () => {
   }
 };
 
+function colWord(n) { const m = n % 100, k = n % 10; return (m > 10 && m < 20) || k > 4 || k === 0 ? 'цветов' : k === 1 ? 'цвет' : 'цвета'; }
 function setMsgs(list) { $('msgs').innerHTML = list.map(([c, t]) => `<li class="${c}">${t}</li>`).join(''); }
 
 function showStats() {
@@ -396,10 +397,10 @@ function showStats() {
   const pal = result.path.palette;
   const tiles = pal ? [
     [int(s.stitches), 'стежков'],
-    [pal.map(h => `<i class="sw" style="background:${h}"></i>`).join(''), `${s.colors} цвета ниток, по порядку шитья`],
-    [int(s.jumps), 'обрезок внутри цветов'],
+    [pal.map(h => `<i class="sw" style="background:${h}"></i>`).join(''), `${s.colors} ${colWord(s.colors)} ниток, по порядку шитья`],
+    [int(s.jumps), 'прыжков с обрезкой'],
     [`${fmt(bw)} × ${fmt(bh)}`, 'размер, мм'],
-    [fmt(s.travel_mm / 10, 0), 'переходов по краю, см'],
+    [fmt(s.travel_mm / 10, 0), `переходов, см (из них ${fmt((s.travel_hidden_mm || 0) / 10, 0)} под следующими цветами)`],
     [`${fmt(s.min_len)} / ${fmt(s.median_len)} / ${fmt(s.max_len)}`, 'стежок мин / медиана / макс, мм'],
     [`≈ ${Math.max(1, Math.round(minutes))} мин`, 'время вышивки (600 ст/мин)'],
   ] : [
@@ -417,7 +418,7 @@ function showStats() {
   $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('');
   const msgs = [];
   if (!fits) msgs.push(['err', `Дизайн ${fmt(bw)}×${fmt(bh)} мм не помещается в пяльцы ${W}×${H} мм. Уменьшите размер.`]);
-  if (pal) msgs.push(['ok', `Готово за ${fmt(result.secs, 0)} с. ${s.colors} цвета, машина остановится для смены нитки ${s.colors - 1} раз. Обрезок внутри цветов: ${s.jumps}.`]);
+  if (pal) msgs.push(['ok', `Готово за ${fmt(result.secs, 0)} с. ${s.colors} ${colWord(s.colors)}, машина остановится для смены нитки ${s.colors - 1} раз. Прыжков с обрезкой: ${s.jumps}.`]);
   else if (s.jumps === 0) msgs.push(['ok', `Готово за ${fmt(result.secs, 0)} с. Ни одного прыжка: всё шьётся одной нитью.`]);
   else msgs.push(['warn', `Готово за ${fmt(result.secs, 0)} с. Прыжков с обрезкой: ${s.jumps}. На маршруте они показаны красным пунктиром.`]);
   if (s.stops) msgs.push(['warn', `Аппликация: машина остановится ${s.stops} раз(а), чтобы положить и обрезать ткань. Остановки отмечены на маршруте фиолетовыми квадратами.`]);
