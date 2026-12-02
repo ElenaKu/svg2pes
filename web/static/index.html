@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SVG → PES</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 26 L12 8 L18 22 L28 6' fill='none' stroke='%23c2185b' stroke-width='3' stroke-dasharray='4 2' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f6f4f1; --panel: #ffffff; --ink: #1d1b19; --muted: #6b665f; --line: #e3ded7;
+  --accent: #c2185b; --accent-ink: #ffffff; --ok: #2e7d32; --warn: #b26a00; --err: #c62828;
+  --canvas: #fbfaf8; --field: #ffffff;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161514; --panel: #201f1d; --ink: #ece8e2; --muted: #a39d94; --line: #34312d;
+    --accent: #f06292; --accent-ink: #1a0b11; --ok: #81c784; --warn: #ffb74d; --err: #ef9a9a;
+    --canvas: #fbfaf8; --field: #2a2826;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { padding: 18px 24px 6px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+header h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
+header p { margin: 0; color: var(--muted); }
+main { display: grid; grid-template-columns: 340px 1fr; gap: 18px; padding: 12px 24px 32px; align-items: start; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px 16px 24px; } header { padding: 16px 16px 4px; } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.panel + .panel { margin-top: 14px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+#drop { border: 2px dashed var(--line); border-radius: 10px; padding: 22px 12px; text-align: center; cursor: pointer;
+  color: var(--muted); transition: border-color .15s, background .15s; }
+#drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+#drop strong { color: var(--ink); display: block; word-break: break-all; }
+#file { display: none; }
+.field { margin: 12px 0 0; }
+.field > label, .field > .lbl { display: block; font-weight: 550; margin-bottom: 4px; }
+.hint { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+input[type=number], input[type=text], select {
+  width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--field); color: var(--ink); font: inherit; }
+input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row > * { flex: 1; }
+.radios label { display: flex; gap: 8px; align-items: baseline; font-weight: 400; margin: 4px 0; cursor: pointer; }
+.radios input { flex: none; }
+details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+summary { cursor: pointer; font-weight: 550; }
+button { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--field); color: var(--ink);
+  padding: 8px 12px; cursor: pointer; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; width: 100%;
+  padding: 11px; margin-top: 16px; font-size: 16px; }
+button:disabled { opacity: .5; cursor: default; }
+button.small { padding: 4px 9px; font-size: 13px; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.tabs button[aria-pressed=true] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.toolbar label { display: flex; gap: 5px; align-items: center; font-size: 14px; cursor: pointer; }
+.spacer { flex: 1; }
+#stage { position: relative; background: var(--canvas); border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+  aspect-ratio: 1 / 1; max-height: 78vh; width: 100%; touch-action: none; }
+#cv { width: 100%; height: 100%; display: block; cursor: grab; }
+#cv.drag { cursor: grabbing; }
+#empty { position: absolute; inset: 0; display: grid; place-items: center; color: #8a847b; text-align: center; padding: 20px; pointer-events: none; }
+#busy { position: absolute; inset: 0; display: none; place-items: center; background: rgba(251,250,248,.75); color: #1d1b19; font-weight: 550; }
+#busy.on { display: grid; }
+.spin { width: 34px; height: 34px; border: 3px solid #ddd; border-top-color: #c2185b; border-radius: 50%; animation: s 0.9s linear infinite; margin: 0 auto 10px; }
+@keyframes s { to { transform: rotate(360deg); } }
+.player { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+.player input[type=range] { flex: 1; accent-color: var(--accent); }
+.player .num { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; min-width: 120px; text-align: right; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 8px; }
+.legend i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.stat { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.stat span { color: var(--muted); font-size: 12.5px; }
+.msgs { margin: 0 0 10px; padding: 0; list-style: none; }
+.msgs li { padding: 8px 12px; border-radius: 8px; margin-bottom: 6px; font-size: 14px; border: 1px solid; }
+.msgs .warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.msgs .err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
+.msgs .ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.dl { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.dl button.go { background: var(--ok); border-color: var(--ok); color: #fff; font-weight: 600; }
+footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SVG → PES</h1>
+  <p>Контуры из SVG в вышивку бегущим стежком, без прыжков</p>
+</header>
+<main>
+  <section>
+    <div class="panel">
+      <h2>1. Файл</h2>
+      <div id="drop" tabindex="0" role="button" aria-label="Выбрать SVG-файл">
+        <strong id="fname">Перетащите SVG сюда</strong>
+        <span id="fsub">или нажмите, чтобы выбрать</span>
+      </div>
+      <input type="file" id="file" accept=".svg,image/svg+xml">
+    </div>
+    <div class="panel">
+      <h2>2. Параметры</h2>
+      <div class="field">
+        <label for="hoop">Пяльцы</label>
+        <select id="hoop">
+          <option value="100x100">4×4″ (100×100 мм)</option>
+          <option value="130x180">5×7″ (130×180 мм)</option>
+          <option value="160x260">6×10″ (160×260 мм)</option>
+          <option value="200x200">8×8″ (200×200 мм)</option>
+          <option value="200x300">8×12″ (200×300 мм)</option>
+          <option value="custom">Свои размеры…</option>
+        </select>
+        <div class="row" id="hoopCustom" style="display:none;margin-top:6px">
+          <input type="number" id="hoopW" value="100" min="20" step="1" aria-label="Ширина поля, мм">
+          <span style="flex:none">×</span>
+          <input type="number" id="hoopH" value="100" min="20" step="1" aria-label="Высота поля, мм">
+        </div>
+        <div class="hint">Размер дизайна подбирается так, чтобы он помещался с запасом 2,5 мм с каждой стороны</div>
+      </div>
+      <div id="primary"></div>
+      <details>
+        <summary>Дополнительно</summary>
+        <div id="advanced"></div>
+        <button class="small" id="reset" type="button" style="margin-top:12px">Сбросить к значениям по умолчанию</button>
+      </details>
+      <button class="primary" id="go" disabled>Конвертировать</button>
+    </div>
+  </section>
+
+  <section>
+    <div class="panel">
+      <div class="toolbar">
+        <div class="tabs" role="group" aria-label="Вид">
+          <button id="vThread" aria-pressed="true">Вышивка</button>
+          <button id="vRoute" aria-pressed="false">Маршрут</button>
+        </div>
+        <label><input type="checkbox" id="showHoop" checked> пяльцы</label>
+        <label><input type="checkbox" id="showSrc"> исходник</label>
+        <span class="spacer"></span>
+        <button class="small" id="fit" title="Колесо мыши: масштаб, перетаскивание: сдвиг">Вписать</button>
+      </div>
+      <div id="stage">
+        <canvas id="cv"></canvas>
+        <div id="empty">Загрузите SVG и нажмите «Конвертировать».<br>Здесь появится превью вышивки.</div>
+        <div id="busy"><div><div class="spin"></div><span id="busyText">Конвертирую…</span></div></div>
+      </div>
+      <div class="player">
+        <button class="small" id="play" disabled aria-label="Проиграть">▶</button>
+        <input type="range" id="prog" min="0" max="0" value="0" disabled aria-label="Сколько стежков показать">
+        <span class="num" id="progNum"></span>
+      </div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="panel">
+      <h2>3. Результат</h2>
+      <ul class="msgs" id="msgs"></ul>
+      <div class="stats" id="stats"><div class="hint">Пока ничего не сконвертировано.</div></div>
+      <div class="dl">
+        <button class="go" id="dlPes" disabled>Скачать PES</button>
+        <button id="dlPng" disabled>Скачать превью PNG</button>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>Файлы обрабатываются только на время конвертации и нигде не сохраняются.</footer>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const fmt = (v, d = 1) => Number(v).toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
+const int = v => Number(v).toLocaleString('ru-RU');
+const MARGIN = 2.5;           // mm free on each side of the hoop field
+const BRIDGE_NONE = 1000;     // "no jumps" value of --bridge
+
+let schema = [], file = null, aspect = null, layers = [], result = null;
+let view = 'thread', sizeTouched = false;
+
+// ------------------------------------------------------------------ options
+function store(k, v) { try { localStorage.setItem('svg2pes.' + k, JSON.stringify(v)); } catch (e) {} }
+function load(k) { try { const v = localStorage.getItem('svg2pes.' + k); return v == null ? undefined : JSON.parse(v); } catch (e) { return undefined; } }
+
+function inputFor(o) {
+  const wrap = document.createElement('div');
+  wrap.className = 'field';
+  const id = 'opt_' + o.name;
+  let el;
+  if (o.name === 'bridge') return bridgeField(o);
+  if (o.name === 'layer') {
+    el = document.createElement('select'); el.id = id;
+    el.innerHTML = `<option value="${o.default}">${o.default}</option>`;
+  } else if (o.kind === 'bool') {
+    wrap.innerHTML = `<label class="radios"><span style="display:flex;gap:8px"><input type="checkbox" id="${id}"> ${o.label}</span></label>`;
+    const cb = wrap.querySelector('input'); cb.checked = !!o.default;
+    if (o.hint) wrap.insertAdjacentHTML('beforeend', `<div class="hint">${o.hint}</div>`);
+    return wrap;
+  } else if (o.kind === 'choice') {
+    el = document.createElement('select'); el.id = id;
+    for (const c of o.choices) el.add(new Option((o.choice_labels || {})[c] || c, c));
+    el.value = o.default;
+  } else {
+    el = document.createElement('input'); el.id = id;
+    el.type = o.kind === 'number' ? 'number' : 'text';
+    if (o.kind === 'number') { el.step = o.integer ? '1' : 'any'; el.min = '0'; }
+    el.value = o.default;
+  }
+  wrap.innerHTML = `<label for="${id}">${o.label}</label>`;
+  wrap.appendChild(el);
+  if (o.hint) wrap.insertAdjacentHTML('beforeend', `<div class="hint">${o.hint}</div>`);
+  return wrap;
+}
+
+function bridgeField(o) {
+  const wrap = document.createElement('div');
+  wrap.className = 'field';
+  wrap.innerHTML = `<span class="lbl">Разрозненные куски</span>
+    <div class="radios">
+      <label><input type="radio" name="bridgeMode" value="none" checked> Соединять стежками, без прыжков</label>
+      <label><input type="radio" name="bridgeMode" value="1.5"> Только невидимые мостики до 1,5 мм, остальное прыжком с обрезкой</label>
+      <label><input type="radio" name="bridgeMode" value="custom"> Мостики до <input type="number" id="opt_bridge" value="3" min="0" step="any" style="width:80px;display:inline-block;margin:0 4px"> мм</label>
+    </div>`;
+  return wrap;
+}
+
+function getValue(o) {
+  if (o.name === 'bridge') {
+    const m = document.querySelector('input[name=bridgeMode]:checked').value;
+    return m === 'none' ? BRIDGE_NONE : m === 'custom' ? Number($('opt_bridge').value) : Number(m);
+  }
+  const el = $('opt_' + o.name);
+  if (!el) return o.default;
+  if (o.kind === 'bool') return el.checked;
+  if (o.kind === 'number') return Number(el.value);
+  return el.value;
+}
+
+function setValue(o, v) {
+  if (o.name === 'bridge') {
+    const mode = v >= 100 ? 'none' : v === 1.5 ? '1.5' : 'custom';
+    document.querySelector(`input[name=bridgeMode][value="${mode}"]`).checked = true;
+    if (mode === 'custom') $('opt_bridge').value = v;
+    return;
+  }
+  const el = $('opt_' + o.name);
+  if (!el || v === undefined) return;
+  if (o.kind === 'bool') el.checked = !!v; else el.value = v;
+}
+
+function collect() {
+  const out = {};
+  for (const o of schema) out[o.name] = getValue(o);
+  return out;
+}
+
+async function initOptions() {
+  const r = await fetch('api/options');
+  schema = (await r.json()).options;
+  for (const o of schema) (o.primary ? $('primary') : $('advanced')).appendChild(inputFor(o));
+  const saved = load('opts') || {};
+  for (const o of schema) if (o.name !== 'layer' && o.name !== 'size' && saved[o.name] !== undefined) setValue(o, saved[o.name]);
+  const hoop = load('hoop'); if (hoop) { $('hoop').value = hoop.sel; $('hoopW').value = hoop.w; $('hoopH').value = hoop.h; }
+  $('hoopCustom').style.display = $('hoop').value === 'custom' ? 'flex' : 'none';
+  $('opt_size').addEventListener('input', () => { sizeTouched = true; });
+  $('opt_layer').addEventListener('change', () => inspect($('opt_layer').value));
+  fitSize();
+}
+
+function hoopField() {
+  if ($('hoop').value === 'custom') return [Number($('hoopW').value) || 100, Number($('hoopH').value) || 100];
+  return $('hoop').value.split('x').map(Number);
+}
+
+function fitSize() {
+  const [W, H] = hoopField();
+  const w = W - 2 * MARGIN, h = H - 2 * MARGIN;
+  let s;
+  if (aspect) s = aspect >= 1 ? Math.min(w, h * aspect) : Math.min(h, w / aspect);
+  else s = Math.min(w, h);
+  if ($('opt_size')) { $('opt_size').value = Math.floor(s * 10) / 10; sizeTouched = false; }
+}
+
+['hoop', 'hoopW', 'hoopH'].forEach(id => $(id).addEventListener('input', () => {
+  $('hoopCustom').style.display = $('hoop').value === 'custom' ? 'flex' : 'none';
+  store('hoop', { sel: $('hoop').value, w: $('hoopW').value, h: $('hoopH').value });
+  fitSize(); draw();
+}));
+$('reset').onclick = () => { for (const o of schema) if (o.name !== 'layer') setValue(o, o.default); fitSize(); store('opts', {}); };
+
+// ------------------------------------------------------------------ file
+const drop = $('drop');
+drop.onclick = () => $('file').click();
+drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } };
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) pick(e.dataTransfer.files[0]); };
+$('file').onchange = e => { if (e.target.files[0]) pick(e.target.files[0]); };
+
+function pick(f) {
+  file = f; result = null;
+  $('fname').textContent = f.name;
+  $('fsub').textContent = (f.size / 1024).toFixed(0) + ' КБ · нажмите, чтобы выбрать другой';
+  $('go').disabled = false;
+  setMsgs([]);
+  inspect('');
+}
+
+async function inspect(layer) {
+  if (!file) return;
+  const fd = new FormData(); fd.append('file', file); fd.append('layer', layer || '');
+  try {
+    const r = await fetch('api/inspect', { method: 'POST', body: fd });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || r.statusText);
+    layers = j.layers; aspect = j.aspect;
+    const sel = $('opt_layer'); sel.innerHTML = '';
+    for (const l of layers) sel.add(new Option(l.label === l.id ? l.id : `${l.label} (${l.id})`, l.id));
+    if (!layers.some(l => l.id === j.layer)) sel.add(new Option(j.layer, j.layer));
+    sel.value = j.layer;
+    if (!sizeTouched) fitSize();
+    if (aspect === null) setMsgs([['warn', `В слое «${j.layer}» не найдено контуров. Выберите другой слой.`]]);
+    else setMsgs([]);
+  } catch (e) { setMsgs([['err', 'Не удалось прочитать файл: ' + e.message]]); }
+}
+
+// ------------------------------------------------------------------ convert
+$('go').onclick = async () => {
+  if (!file) return;
+  const opts = collect();
+  store('opts', opts);
+  const fd = new FormData(); fd.append('file', file); fd.append('options', JSON.stringify(opts));
+  $('go').disabled = true; $('busy').classList.add('on');
+  const t0 = Date.now();
+  const tick = setInterval(() => { $('busyText').textContent = `Конвертирую… ${Math.round((Date.now() - t0) / 1000)} с`; }, 500);
+  try {
+    const r = await fetch('api/convert', { method: 'POST', body: fd });
+    const j = await r.json().catch(() => ({ detail: r.statusText }));
+    if (!r.ok) throw new Error(j.detail || r.statusText);
+    result = j; result.secs = (Date.now() - t0) / 1000;
+    $('empty').style.display = 'none';
+    const n = j.path.x.length;
+    $('prog').max = n; $('prog').value = n; $('prog').disabled = false; $('play').disabled = false;
+    $('dlPes').disabled = false; $('dlPng').disabled = false;
+    maskImg = null;
+    if (j.mask) { maskImg = new Image(); maskImg.onload = draw; maskImg.src = j.mask; }
+    showStats(); resetView(); draw();
+  } catch (e) {
+    setMsgs([['err', e.message]]);
+  } finally {
+    clearInterval(tick); $('busyText').textContent = 'Конвертирую…';
+    $('busy').classList.remove('on'); $('go').disabled = false;
+  }
+};
+
+function setMsgs(list) { $('msgs').innerHTML = list.map(([c, t]) => `<li class="${c}">${t}</li>`).join(''); }
+
+function showStats() {
+  const s = result.stats;
+  const [bw, bh] = s.bbox_mm;
+  const [W, H] = hoopField();
+  const fits = (bw <= W && bh <= H);
+  const minutes = s.stitches / 600 + s.trims * 0.1;   // ~600 st/min + ~6 s per trim
+  const tiles = [
+    [int(s.stitches), 'стежков'],
+    [int(s.jumps), 'прыжков и обрезок'],
+    [`${fmt(bw)} × ${fmt(bh)}`, 'размер, мм'],
+    [fmt(s.total_mm / 1000, 2), 'длина линии, м'],
+    [fmt(s.double_mm / 1000, 2), 'из них двойной проход, м'],
+    [`${int(s.bridges)}`, `мостиков (${fmt(s.bridge_mm / 10, 0)} см)`],
+    [`${fmt(s.min_len)} / ${fmt(s.median_len)} / ${fmt(s.max_len)}`, 'стежок мин / медиана / макс, мм'],
+    [int(s.short_lt_1mm), 'стежков короче 1 мм'],
+    [`≈ ${Math.max(1, Math.round(minutes))} мин`, 'время вышивки (600 ст/мин)'],
+  ];
+  if (s.stops) tiles.push([int(s.stops), 'остановок машины (аппликация)']);
+  $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('');
+  const msgs = [];
+  if (!fits) msgs.push(['err', `Дизайн ${fmt(bw)}×${fmt(bh)} мм не помещается в пяльцы ${W}×${H} мм. Уменьшите размер.`]);
+  if (s.jumps === 0) msgs.push(['ok', `Готово за ${fmt(result.secs, 0)} с. Ни одного прыжка: всё шьётся одной нитью.`]);
+  else msgs.push(['warn', `Готово за ${fmt(result.secs, 0)} с. Прыжков с обрезкой: ${s.jumps}. На маршруте они показаны красным пунктиром.`]);
+  if (s.stops) msgs.push(['warn', `Аппликация: машина остановится ${s.stops} раз(а), чтобы положить и обрезать ткань. Остановки отмечены на маршруте фиолетовыми квадратами.`]);
+  setMsgs(msgs);
+}
+
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const baseName = () => (file ? file.name.replace(/\.svg$/i, '') : 'design');
+$('dlPes').onclick = () => {
+  const bin = atob(result.pes), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  download(new Blob([u8], { type: 'application/octet-stream' }), baseName() + '.pes');
+};
+$('dlPng').onclick = () => cv.toBlob(b => download(b, baseName() + (view === 'route' ? '_route' : '') + '.png'));
+
+// ------------------------------------------------------------------ preview
+const cv = $('cv'), ctx = cv.getContext('2d');
+let maskImg = null, zoom = 1, panX = 0, panY = 0, base = 1;
+const COLORS = {
+  dup: '#d81b9a', bridge: '#00a83a', jump: '#e53935', travel: '#fb8c00',
+  underlay: '#b0aaa2', satin: '#262626', tatami: '#3a3a3a',
+  deco: '#262626', fill: '#3a3a3a', applique: '#00897b',
+};
+const LEGEND_TEXT = {
+  run: 'порядок прошивки (синий → красный)', dup: 'двойной проход', bridge: 'мостик', jump: 'прыжок',
+  travel: 'переход', underlay: 'подстилка', satin: 'гладь', tatami: 'татами',
+  deco: 'декоративная линия', fill: 'узорная заливка', applique: 'аппликация',
+};
+
+function turbo(t) {   // compact rainbow for stitch order
+  const h = 250 - 250 * t;
+  return `hsl(${h} 85% 45%)`;
+}
+
+function resize() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  draw();
+}
+new ResizeObserver(resize).observe($('stage'));
+
+function worldBox() {
+  const [cw, ch] = result.canvas_mm;
+  const [W, H] = hoopField();
+  const w = $('showHoop').checked ? Math.max(cw, W) : cw, h = $('showHoop').checked ? Math.max(ch, H) : ch;
+  return { cx: cw / 2, cy: ch / 2, w: w + 6, h: h + 6 };
+}
+function resetView() { zoom = 1; panX = 0; panY = 0; }
+
+function transform() {
+  const b = worldBox();
+  base = Math.min(cv.width / b.w, cv.height / b.h);
+  const k = base * zoom;
+  return { k, ox: cv.width / 2 + panX - b.cx * k, oy: cv.height / 2 + panY - b.cy * k };
+}
+
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#fbfaf8'; ctx.fillRect(0, 0, cv.width, cv.height);
+  if (!result) return;
+  const { k, ox, oy } = transform();
+  ctx.setTransform(k, 0, 0, k, ox, oy);
+  const [cw, ch] = result.canvas_mm;
+  const P = result.path, n = Number($('prog').value), kinds = P.kinds;
+  const dpr = window.devicePixelRatio || 1;
+  if ($('showHoop').checked) {
+    const [W, H] = hoopField();
+    ctx.strokeStyle = '#9e9890'; ctx.lineWidth = 1.2 * dpr / k; ctx.setLineDash([6 / k * dpr, 4 / k * dpr]);
+    roundRect(cw / 2 - W / 2, ch / 2 - H / 2, W, H, 8);
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#d6d0c8'; ctx.lineWidth = 0.6 * dpr / k;
+    ctx.beginPath(); ctx.moveTo(cw / 2 - 4, ch / 2); ctx.lineTo(cw / 2 + 4, ch / 2);
+    ctx.moveTo(cw / 2, ch / 2 - 4); ctx.lineTo(cw / 2, ch / 2 + 4); ctx.stroke();
+  }
+  if (maskImg && ($('showSrc').checked || view === 'route')) {
+    ctx.globalAlpha = view === 'route' ? 0.13 : 0.35;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(maskImg, 0, 0, cw, ch);
+    ctx.globalAlpha = 1;
+  }
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const KJ = kinds.indexOf('jump'), KSTOP = kinds.indexOf('stop');
+  if (view === 'thread') {
+    ctx.strokeStyle = '#1e1e1e'; ctx.lineWidth = 0.4;
+    ctx.beginPath();
+    for (let i = 1; i < n; i++) {
+      if (P.k[i] === KJ || P.k[i] === KSTOP) { ctx.moveTo(P.x[i], P.y[i]); continue; }
+      if (i === 1 || P.k[i - 1] === KJ) ctx.moveTo(P.x[i - 1], P.y[i - 1]);
+      ctx.lineTo(P.x[i], P.y[i]);
+    }
+    ctx.stroke();
+    if (k > 14) {  // needle holes when zoomed in
+      ctx.fillStyle = '#c2185b';
+      for (let i = 0; i < n; i++) { ctx.beginPath(); ctx.arc(P.x[i], P.y[i], 0.12, 0, 7); ctx.fill(); }
+    }
+  } else {
+    const thin = 1.2 * dpr / k, fat = 2.4 * dpr / k;   // constant on-screen width
+    for (let i = 1; i < n; i++) {
+      const kd = kinds[P.k[i]];
+      if (kd === 'stop') continue;
+      ctx.beginPath(); ctx.moveTo(P.x[i - 1], P.y[i - 1]); ctx.lineTo(P.x[i], P.y[i]);
+      if (kd === 'jump') { ctx.setLineDash([3 * dpr / k, 2 * dpr / k]); ctx.strokeStyle = COLORS.jump; ctx.lineWidth = thin; }
+      else if (COLORS[kd]) { ctx.setLineDash([]); ctx.strokeStyle = COLORS[kd]; ctx.lineWidth = (kd === 'dup' || kd === 'bridge') ? fat : thin; }
+      else { ctx.setLineDash([]); ctx.strokeStyle = turbo(i / P.x.length); ctx.lineWidth = thin; }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#e53935';
+    const KS = kinds.indexOf('start');
+    for (let i = 0; i < n; i++) if (P.k[i] === KS) { ctx.beginPath(); ctx.arc(P.x[i], P.y[i], 3 * dpr / k, 0, 7); ctx.fill(); }
+    ctx.fillStyle = '#6a1b9a';
+    const m = 4.5 * dpr / k;
+    for (let i = 0; i < n; i++) if (P.k[i] === KSTOP) ctx.fillRect(P.x[i] - m, P.y[i] - m, 2 * m, 2 * m);
+  }
+  // current needle position while playing
+  if (n > 0 && n < P.x.length) {
+    ctx.fillStyle = '#c2185b';
+    ctx.beginPath(); ctx.arc(P.x[n - 1], P.y[n - 1], 4 * dpr / k, 0, 7); ctx.fill();
+  }
+  $('progNum').textContent = `${int(n)} / ${int(P.x.length)}`;
+  legend();
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); ctx.stroke();
+}
+
+function legend() {
+  if (view !== 'route' || !result) { $('legend').innerHTML = ''; return; }
+  const ks = result.path.kinds.filter(k => LEGEND_TEXT[k]);
+  $('legend').innerHTML = ks.map(k => {
+    const bg = k === 'run' ? 'linear-gradient(90deg,hsl(250 85% 45%),hsl(125 85% 45%),hsl(0 85% 45%))' : COLORS[k];
+    return `<span><i style="background:${bg}"></i>${LEGEND_TEXT[k]}</span>`;
+  }).join('') + (result.path.kinds.includes('start') ? '<span><i style="background:#e53935;width:8px;height:8px;border-radius:50%"></i>старт</span>' : '')
+    + (result.path.kinds.includes('stop') ? '<span><i style="background:#6a1b9a;width:9px;height:9px;border-radius:1px"></i>остановка машины</span>' : '');
+}
+
+function setView(v) {
+  view = v; $('vThread').setAttribute('aria-pressed', v === 'thread'); $('vRoute').setAttribute('aria-pressed', v === 'route'); draw();
+}
+$('vThread').onclick = () => setView('thread');
+$('vRoute').onclick = () => setView('route');
+$('showHoop').onchange = () => { resetView(); draw(); };
+$('showSrc').onchange = draw;
+$('fit').onclick = () => { resetView(); draw(); };
+$('prog').oninput = draw;
+
+let playing = null;
+$('play').onclick = () => {
+  if (playing) { cancelAnimationFrame(playing); playing = null; $('play').textContent = '▶'; return; }
+  const max = Number($('prog').max);
+  if (Number($('prog').value) >= max) $('prog').value = 0;
+  const step = Math.max(1, Math.round(max / 600));   // ~10 s for the whole design
+  $('play').textContent = '❚❚';
+  const f = () => {
+    const v = Math.min(max, Number($('prog').value) + step);
+    $('prog').value = v; draw();
+    if (v < max) playing = requestAnimationFrame(f); else { playing = null; $('play').textContent = '▶'; }
+  };
+  playing = requestAnimationFrame(f);
+};
+
+// zoom / pan
+cv.addEventListener('wheel', e => {
+  if (!result) return;
+  e.preventDefault();
+  const dpr = window.devicePixelRatio || 1;
+  const r = cv.getBoundingClientRect();
+  const mx = (e.clientX - r.left) * dpr - cv.width / 2, my = (e.clientY - r.top) * dpr - cv.height / 2;
+  const f = Math.exp(-e.deltaY * 0.0015), nz = Math.min(60, Math.max(0.5, zoom * f)), g = nz / zoom;
+  panX = mx - (mx - panX) * g; panY = my - (my - panY) * g; zoom = nz; draw();
+}, { passive: false });
+const ptrs = new Map(); let pinch = null;
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); cv.classList.add('drag'); });
+cv.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) return;
+  const dpr = window.devicePixelRatio || 1;
+  const [px, py] = ptrs.get(e.pointerId);
+  ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (pinch) { const nz = Math.min(60, Math.max(0.5, zoom * d / pinch)); panX *= nz / zoom; panY *= nz / zoom; zoom = nz; }
+    pinch = d;
+  } else { panX += (e.clientX - px) * dpr; panY += (e.clientY - py) * dpr; }
+  draw();
+});
+const up = e => { ptrs.delete(e.pointerId); pinch = null; if (!ptrs.size) cv.classList.remove('drag'); };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('dblclick', () => { resetView(); draw(); });
+
+initOptions().catch(e => setMsgs([['err', 'Сервер недоступен: ' + e.message]]));
+</script>
+</body>
+</html>
