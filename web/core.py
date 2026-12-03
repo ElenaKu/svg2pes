@@ -164,8 +164,11 @@ def clean_options(raw):
                 if not np.isfinite(v) or v < 0:
                     raise ValueError
             elif o['kind'] == 'choice':
-                if v not in o['choices']:
+                # the form sends select values as strings; match int choices too
+                c = [c for c in o['choices'] if str(c) == str(v)]
+                if not c:
                     raise ValueError
+                v = c[0]
             else:
                 v = str(v)[:200]
         except (TypeError, ValueError):
