@@ -1,0 +1,47 @@
+# SVG to PES to-do
+
+Repo: ElenaKu/svg2pes. Input: an SVG from Kagu / Line Art with the layers `outlines` and `fills`.
+New ideas are dictated by voice and written here; the shared priorities are in the task queue doc
+(https://claude.ai/artifact/HbcVm8wQpjEbRcd1N7RvUo).
+
+## 1. Waiting for Elena
+
+- [ ] Sew the current files on the machine (planned 2026-12-03) and report what is wrong. Look at: fabric pulled
+      together on fills, spots where the needle hits one point many times, the number of jumps between areas.
+- [ ] Check `--mode handfill` (never checked on the machine or closely on screen yet).
+
+## 2. Crewel mode: hand long-and-short like Jacobean crewel work (Elena 2026-12-03)
+
+Goal: the look of hand embroidery where stitches of different length lie along the form and run into each other
+like fur. `handfill.py --hand-style longshort` is not this yet: its rows go at ONE angle for the whole area
+(`--angle`), only the stitch ends are ragged.
+
+Reference: Fitzwilliam and Hands, "Jacobean Embroidery" (public domain),
+https://www.gutenberg.org/files/18971/18971-h/18971-h.htm. Read it first and take the stitch plans from its
+plates; check the list of filling patterns below against the book.
+
+Mapping from the SVG:
+
+- [ ] Outlines layer: stem stitch or back stitch (the outline of flowers and leaves in this style).
+- [ ] Large fills: long-and-short stitch that follows the form.
+      - Direction field inside every shape instead of one angle: stitches run along the shape (from the base of
+        a petal or leaf to its tip, along a stem), computed from the shape itself, no setting.
+      - Random stitch length inside limits; rows shifted so that the ends go into each other.
+      - Shade shapes that lie on a base fill become tone bands of the same area: the border between two bands
+        is ragged (stitches of both colours go into each other), not a clean edge. This gives the fur effect.
+      - Machine limit: no stitch longer than about 10 mm (set the real limit of the Brother machine); a longer
+        one is split, and no needle hole is used too many times.
+- [ ] Middle-sized fills with no shade shapes: a patterned filling (trellis, seeding, brick, burden, cloud,
+      honeycomb as named in this tradition). Start with trellis and seeding.
+- [ ] Small areas: imitation French knots (already in `crossstitch.py`; reuse).
+- [ ] Preview that shows stitch direction clearly, so the result can be judged before sewing.
+
+Rules: plain math, no AI models. A minimum of settings: the program picks the stitch type by the size and kind
+of the area. Analysis and a small test on 2-3 Kagu SVGs first, judged by eye, then the full code.
+
+## 3. Open from the task queue
+
+- [ ] Cross-stitch mode: first version in pull request #8 (branch `cross-stitch`, `crossstitch.py`); check whether
+      it is fully in main, run it with the real libraries, sew it.
+- [ ] Take apart the reference file with the filigree Christmas tree (stitch density, direction, how the pearls
+      are built) and compare with svg2pes output. Needs the file from Elena.
