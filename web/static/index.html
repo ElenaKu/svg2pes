@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -98,48 +98,48 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
 <body>
 <header>
   <h1>SVG → PES</h1>
-  <p>Контуры из SVG в вышивку бегущим стежком, без прыжков</p>
+  <p>SVG outlines to running-stitch embroidery, with no jumps</p>
 </header>
 <main>
   <section>
     <div class="panel">
-      <h2>1. Файл</h2>
-      <div id="drop" tabindex="0" role="button" aria-label="Выбрать SVG-файл">
-        <strong id="fname">Перетащите SVG сюда</strong>
-        <span id="fsub">или нажмите, чтобы выбрать</span>
+      <h2>1. File</h2>
+      <div id="drop" tabindex="0" role="button" aria-label="Choose an SVG file">
+        <strong id="fname">Drop an SVG here</strong>
+        <span id="fsub">or tap to choose one</span>
       </div>
       <input type="file" id="file" accept=".svg,image/svg+xml">
       <div id="thumbWrap">
-        <img id="thumb" alt="Предпросмотр выбранного SVG">
-        <div id="thumbLayers" role="group" aria-label="Показать слой"></div>
+        <img id="thumb" alt="Preview of the chosen SVG">
+        <div id="thumbLayers" role="group" aria-label="Show layer"></div>
       </div>
     </div>
     <div class="panel">
-      <h2>2. Параметры</h2>
+      <h2>2. Settings</h2>
       <div class="field">
-        <label for="hoop">Пяльцы</label>
+        <label for="hoop">Hoop</label>
         <select id="hoop">
-          <option value="100x100">4×4″ (100×100 мм)</option>
-          <option value="130x180">5×7″ (130×180 мм)</option>
-          <option value="160x260">6×10″ (160×260 мм)</option>
-          <option value="200x200">8×8″ (200×200 мм)</option>
-          <option value="200x300">8×12″ (200×300 мм)</option>
-          <option value="custom">Свои размеры…</option>
+          <option value="100x100">4×4″ (100×100 mm)</option>
+          <option value="130x180">5×7″ (130×180 mm)</option>
+          <option value="160x260">6×10″ (160×260 mm)</option>
+          <option value="200x200">8×8″ (200×200 mm)</option>
+          <option value="200x300">8×12″ (200×300 mm)</option>
+          <option value="custom">Custom size…</option>
         </select>
         <div class="row" id="hoopCustom" style="display:none;margin-top:6px">
-          <input type="number" id="hoopW" value="100" min="20" step="1" aria-label="Ширина поля, мм">
+          <input type="number" id="hoopW" value="100" min="20" step="1" aria-label="Field width, mm">
           <span style="flex:none">×</span>
-          <input type="number" id="hoopH" value="100" min="20" step="1" aria-label="Высота поля, мм">
+          <input type="number" id="hoopH" value="100" min="20" step="1" aria-label="Field height, mm">
         </div>
-        <div class="hint">Размер дизайна подбирается так, чтобы он помещался с запасом 2,5 мм с каждой стороны</div>
+        <div class="hint">The design is sized to fit with a 2.5 mm margin on every side</div>
       </div>
       <div id="primary"></div>
       <details>
-        <summary>Дополнительно</summary>
+        <summary>Advanced</summary>
         <div id="advanced"></div>
-        <button class="small" id="reset" type="button" style="margin-top:12px">Сбросить к значениям по умолчанию</button>
+        <button class="small" id="reset" type="button" style="margin-top:12px">Reset to defaults</button>
       </details>
-      <button class="primary" id="go" disabled>Конвертировать</button>
+      <button class="primary" id="go" disabled>Convert</button>
       <div class="hint" id="loadState" style="display:none" role="status"></div>
     </div>
   </section>
@@ -147,46 +147,46 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
   <section>
     <div class="panel">
       <div class="toolbar">
-        <div class="tabs" role="group" aria-label="Вид">
-          <button id="vThread" aria-pressed="true">Вышивка</button>
-          <button id="vRoute" aria-pressed="false">Маршрут</button>
+        <div class="tabs" role="group" aria-label="View">
+          <button id="vThread" aria-pressed="true">Embroidery</button>
+          <button id="vRoute" aria-pressed="false">Route</button>
         </div>
-        <label><input type="checkbox" id="showHoop" checked> пяльцы</label>
-        <label><input type="checkbox" id="showSrc"> исходник</label>
+        <label><input type="checkbox" id="showHoop" checked> hoop</label>
+        <label><input type="checkbox" id="showSrc"> source</label>
         <span class="spacer"></span>
-        <button class="small" id="fit" title="Колесо мыши: масштаб, перетаскивание: сдвиг">Вписать</button>
+        <button class="small" id="fit" title="Mouse wheel: zoom, drag: pan">Fit</button>
       </div>
       <div id="stage">
         <canvas id="cv"></canvas>
-        <div id="empty">Загрузите SVG и нажмите «Конвертировать».<br>Здесь появится превью вышивки.</div>
-        <div id="busy"><div><div class="spin"></div><span id="busyText">Конвертирую…</span></div></div>
+        <div id="empty">Load an SVG and press “Convert”.<br>The embroidery preview will appear here.</div>
+        <div id="busy"><div><div class="spin"></div><span id="busyText">Converting…</span></div></div>
       </div>
       <div class="player">
-        <button class="small" id="play" disabled aria-label="Проиграть">▶</button>
-        <input type="range" id="prog" min="0" max="0" value="0" disabled aria-label="Сколько стежков показать">
+        <button class="small" id="play" disabled aria-label="Play">▶</button>
+        <input type="range" id="prog" min="0" max="0" value="0" disabled aria-label="How many stitches to show">
         <span class="num" id="progNum"></span>
       </div>
       <div class="legend" id="legend"></div>
     </div>
     <div class="panel">
-      <h2>3. Результат</h2>
+      <h2>3. Result</h2>
       <ul class="msgs" id="msgs"></ul>
-      <div class="stats" id="stats"><div class="hint">Пока ничего не сконвертировано.</div></div>
+      <div class="stats" id="stats"><div class="hint">Nothing converted yet.</div></div>
       <div class="dl">
-        <button class="go" id="dlPes" disabled>Скачать PES</button>
-        <button id="dlPng" disabled>Скачать превью PNG</button>
+        <button class="go" id="dlPes" disabled>Download PES</button>
+        <button id="dlPng" disabled>Download preview PNG</button>
       </div>
     </div>
   </section>
 </main>
-<footer id="foot">Файлы обрабатываются только на время конвертации и нигде не сохраняются.</footer>
+<footer id="foot">Files are processed only during conversion and are never stored.</footer>
 
 <script src="static/config.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const fmt = (v, d = 1) => Number(v).toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
-const int = v => Number(v).toLocaleString('ru-RU');
+const fmt = (v, d = 1) => Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const int = v => Number(v).toLocaleString('en-US');
 const MARGIN = 2.5;           // mm free on each side of the hoop field
 const BRIDGE_NONE = 1000;     // "no jumps" value of --bridge
 
@@ -214,7 +214,7 @@ function startWorker() {
     const w = wwait[m.id]; delete wwait[m.id];
     if (w) m.ok ? w.resolve(m.result) : w.reject(new Error(m.error));
   };
-  worker.onerror = e => { pyLoad = ''; showLoad('Не удалось запустить программу: ' + (e.message || 'ошибка')); };
+  worker.onerror = e => { pyLoad = ''; showLoad('Could not start the program: ' + (e.message || 'error')); };
   wcall('init', { pyBase: new URL(CFG.py, location.href).href })
     .then(() => { pyReady = true; showLoad(); })
     .catch(e => showLoad(e.message));
@@ -228,7 +228,7 @@ function wcall(cmd, args = {}) {
 function showLoad(err) {
   const el = $('loadState');
   if (!el) return;
-  const t = err || (pyLoad ? `${pyLoad}. Первый раз это занимает до минуты, потом программа берётся из кэша.` : '');
+  const t = err || (pyLoad ? `${pyLoad}. The first time takes up to a minute; after that the program loads from the cache.` : '');
   el.textContent = t; el.style.display = t ? '' : 'none';
   el.style.color = err ? 'var(--err)' : '';
 }
@@ -266,8 +266,8 @@ async function post(url, fd) {
   return j;
 }
 if (BROWSER) {
-  $('foot').textContent = 'Всё считается прямо в браузере, файлы никуда не отправляются. '
-    + 'Первый запуск загружает программу (около 60 МБ), дальше она берётся из кэша.';
+  $('foot').textContent = 'Everything runs right in your browser; files are never uploaded anywhere. '
+    + 'The first visit downloads the program (about 60 MB), after that it loads from the cache.';
   startWorker();
 }
 
@@ -303,7 +303,7 @@ function inputFor1(o) {
     el = document.createElement('input'); el.id = id;
     el.type = o.kind === 'number' ? 'number' : 'text';
     if (o.kind === 'number') { el.step = o.integer ? '1' : 'any'; el.min = '0'; }
-    if (o.default === null) el.placeholder = 'по умолчанию';
+    if (o.default === null) el.placeholder = 'default';
     el.value = o.default === null ? '' : o.default;
   }
   wrap.innerHTML = `<label for="${id}">${o.label}</label>`;
@@ -315,11 +315,11 @@ function inputFor1(o) {
 function bridgeField(o) {
   const wrap = document.createElement('div');
   wrap.className = 'field';
-  wrap.innerHTML = `<span class="lbl">Разрозненные куски</span>
+  wrap.innerHTML = `<span class="lbl">Separate pieces</span>
     <div class="radios">
-      <label><input type="radio" name="bridgeMode" value="none" checked> Соединять стежками, без прыжков</label>
-      <label><input type="radio" name="bridgeMode" value="1.5"> Только невидимые мостики до 1,5 мм, остальное прыжком с обрезкой</label>
-      <label><input type="radio" name="bridgeMode" value="custom"> Мостики до <input type="number" id="opt_bridge" value="3" min="0" step="any" style="width:80px;display:inline-block;margin:0 4px"> мм</label>
+      <label><input type="radio" name="bridgeMode" value="none" checked> Join with stitches, no jumps</label>
+      <label><input type="radio" name="bridgeMode" value="1.5"> Only invisible bridges up to 1.5 mm, the rest as jumps with trims</label>
+      <label><input type="radio" name="bridgeMode" value="custom"> Bridges up to <input type="number" id="opt_bridge" value="3" min="0" step="any" style="width:80px;display:inline-block;margin:0 4px"> mm</label>
     </div>`;
   return wrap;
 }
@@ -410,7 +410,7 @@ $('file').onchange = e => { if (e.target.files[0]) pick(e.target.files[0]); };
 function pick(f) {
   file = f; result = null;
   $('fname').textContent = f.name;
-  $('fsub').textContent = (f.size / 1024).toFixed(0) + ' КБ · нажмите, чтобы выбрать другой';
+  $('fsub').textContent = (f.size / 1024).toFixed(0) + ' KB · tap to choose another';
   $('go').disabled = false;
   setMsgs([]);
   showThumb(f);
@@ -434,7 +434,7 @@ async function showThumb(f) {
         b.onclick = () => renderThumb(id);
         $('thumbLayers').appendChild(b);
       };
-      add('Все слои', '');
+      add('All layers', '');
       for (const g of ls) add(g.getAttributeNS(INK, 'label') || g.id, g.id);
     }
     renderThumb('');
@@ -473,10 +473,10 @@ async function inspect(fresh) {
       fsel.value = j.fills_layer;
     }
     if (!sizeTouched) fitSize();
-    const lname = mode() === 'handfill' ? j.fills_layer : mode() === 'both' ? `${j.fills_layer}» или «${j.layer}` : j.layer;
-    if (aspect === null) setMsgs([['warn', `В слое «${lname}» ничего не найдено. Выберите другой слой.`]]);
+    const lname = mode() === 'handfill' ? j.fills_layer : mode() === 'both' ? `${j.fills_layer}" or "${j.layer}` : j.layer;
+    if (aspect === null) setMsgs([['warn', `Nothing found in layer "${lname}". Choose another layer.`]]);
     else setMsgs([]);
-  } catch (e) { setMsgs([['err', 'Не удалось прочитать файл: ' + e.message]]); }
+  } catch (e) { setMsgs([['err', 'Could not read the file: ' + e.message]]); }
 }
 
 // ------------------------------------------------------------------ convert
@@ -489,8 +489,8 @@ $('go').onclick = async () => {
   let t1 = BROWSER && !pyReady ? 0 : t0;     // conversion time excludes loading the program
   const tick = setInterval(() => {
     if (!t1 && pyReady) t1 = Date.now();
-    $('busyText').textContent = !t1 ? (pyLoad || 'Загружаю программу…')
-      : `Конвертирую… ${Math.round((Date.now() - t1) / 1000)} с`;
+    $('busyText').textContent = !t1 ? (pyLoad || 'Loading the program…')
+      : `Converting… ${Math.round((Date.now() - t1) / 1000)} s`;
   }, 500);
   try {
     const j = await api.convert(file, opts);
@@ -505,12 +505,12 @@ $('go').onclick = async () => {
   } catch (e) {
     setMsgs([['err', e.message]]);
   } finally {
-    clearInterval(tick); $('busyText').textContent = 'Конвертирую…';
+    clearInterval(tick); $('busyText').textContent = 'Converting…';
     $('busy').classList.remove('on'); $('go').disabled = false;
   }
 };
 
-function colWord(n) { const m = n % 100, k = n % 10; return (m > 10 && m < 20) || k > 4 || k === 0 ? 'цветов' : k === 1 ? 'цвет' : 'цвета'; }
+function colWord(n) { return n === 1 ? 'colour' : 'colours'; }
 function setMsgs(list) { $('msgs').innerHTML = list.map(([c, t]) => `<li class="${c}">${t}</li>`).join(''); }
 
 function showStats() {
@@ -521,32 +521,32 @@ function showStats() {
   const minutes = s.stitches / 600 + s.trims * 0.1 + (s.colors > 1 ? (s.colors - 1) * 0.5 : 0);
   const pal = result.path.palette;
   const tiles = pal ? [
-    [int(s.stitches), 'стежков'],
-    [pal.map(h => `<i class="sw" style="background:${h}"></i>`).join(''), `${s.colors} ${colWord(s.colors)} ниток, по порядку шитья`],
-    [int(s.jumps), 'прыжков с обрезкой'],
-    [`${fmt(bw)} × ${fmt(bh)}`, 'размер, мм'],
-    [fmt(s.travel_mm / 10, 0), `переходов, см (из них ${fmt((s.travel_hidden_mm || 0) / 10, 0)} под следующими цветами)`],
-    [`${fmt(s.min_len)} / ${fmt(s.median_len)} / ${fmt(s.max_len)}`, 'стежок мин / медиана / макс, мм'],
-    [`≈ ${Math.max(1, Math.round(minutes))} мин`, 'время вышивки (600 ст/мин)'],
+    [int(s.stitches), 'stitches'],
+    [pal.map(h => `<i class="sw" style="background:${h}"></i>`).join(''), `${s.colors} thread ${colWord(s.colors)}, in sewing order`],
+    [int(s.jumps), 'jumps with trims'],
+    [`${fmt(bw)} × ${fmt(bh)}`, 'size, mm'],
+    [fmt(s.travel_mm / 10, 0), `travel, cm (${fmt((s.travel_hidden_mm || 0) / 10, 0)} of it under later colours)`],
+    [`${fmt(s.min_len)} / ${fmt(s.median_len)} / ${fmt(s.max_len)}`, 'stitch min / median / max, mm'],
+    [`≈ ${Math.max(1, Math.round(minutes))} min`, 'sewing time (600 st/min)'],
   ] : [
-    [int(s.stitches), 'стежков'],
-    [int(s.jumps), 'прыжков и обрезок'],
-    [`${fmt(bw)} × ${fmt(bh)}`, 'размер, мм'],
-    [fmt(s.total_mm / 1000, 2), 'длина линии, м'],
-    [fmt(s.double_mm / 1000, 2), 'из них двойной проход, м'],
-    [`${int(s.bridges)}`, `мостиков (${fmt(s.bridge_mm / 10, 0)} см)`],
-    [`${fmt(s.min_len)} / ${fmt(s.median_len)} / ${fmt(s.max_len)}`, 'стежок мин / медиана / макс, мм'],
-    [int(s.short_lt_1mm), 'стежков короче 1 мм'],
-    [`≈ ${Math.max(1, Math.round(minutes))} мин`, 'время вышивки (600 ст/мин)'],
+    [int(s.stitches), 'stitches'],
+    [int(s.jumps), 'jumps and trims'],
+    [`${fmt(bw)} × ${fmt(bh)}`, 'size, mm'],
+    [fmt(s.total_mm / 1000, 2), 'line length, m'],
+    [fmt(s.double_mm / 1000, 2), 'of it double pass, m'],
+    [`${int(s.bridges)}`, `bridges (${fmt(s.bridge_mm / 10, 0)} cm)`],
+    [`${fmt(s.min_len)} / ${fmt(s.median_len)} / ${fmt(s.max_len)}`, 'stitch min / median / max, mm'],
+    [int(s.short_lt_1mm), 'stitches shorter than 1 mm'],
+    [`≈ ${Math.max(1, Math.round(minutes))} min`, 'sewing time (600 st/min)'],
   ];
-  if (s.stops) tiles.push([int(s.stops), 'остановок машины (аппликация)']);
+  if (s.stops) tiles.push([int(s.stops), 'machine stops (appliqué)']);
   $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('');
   const msgs = [];
-  if (!fits) msgs.push(['err', `Дизайн ${fmt(bw)}×${fmt(bh)} мм не помещается в пяльцы ${W}×${H} мм. Уменьшите размер.`]);
-  if (pal) msgs.push(['ok', `Готово за ${fmt(result.secs, 0)} с. ${s.colors} ${colWord(s.colors)}, машина остановится для смены нитки ${s.colors - 1} раз. Прыжков с обрезкой: ${s.jumps}.`]);
-  else if (s.jumps === 0) msgs.push(['ok', `Готово за ${fmt(result.secs, 0)} с. Ни одного прыжка: всё шьётся одной нитью.`]);
-  else msgs.push(['warn', `Готово за ${fmt(result.secs, 0)} с. Прыжков с обрезкой: ${s.jumps}. На маршруте они показаны красным пунктиром.`]);
-  if (s.stops) msgs.push(['warn', `Аппликация: машина остановится ${s.stops} раз(а), чтобы положить и обрезать ткань. Остановки отмечены на маршруте фиолетовыми квадратами.`]);
+  if (!fits) msgs.push(['err', `The ${fmt(bw)}×${fmt(bh)} mm design does not fit the ${W}×${H} mm hoop. Reduce the size.`]);
+  if (pal) msgs.push(['ok', `Done in ${fmt(result.secs, 0)} s. ${s.colors} ${colWord(s.colors)}; the machine will stop ${s.colors - 1} time(s) for a thread change. Jumps with trims: ${s.jumps}.`]);
+  else if (s.jumps === 0) msgs.push(['ok', `Done in ${fmt(result.secs, 0)} s. No jumps: everything is sewn in one continuous thread.`]);
+  else msgs.push(['warn', `Done in ${fmt(result.secs, 0)} s. Jumps with trims: ${s.jumps}. They are shown as red dashes on the route.`]);
+  if (s.stops) msgs.push(['warn', `Appliqué: the machine will stop ${s.stops} time(s) so you can place and trim the fabric. Stops are marked on the route with purple squares.`]);
   setMsgs(msgs);
 }
 
@@ -573,9 +573,9 @@ const COLORS = {
   deco: '#262626', fill: '#3a3a3a', applique: '#00897b',
 };
 const LEGEND_TEXT = {
-  run: 'порядок прошивки (синий → красный)', dup: 'двойной проход', bridge: 'мостик', jump: 'прыжок',
-  travel: 'переход', underlay: 'подстилка', satin: 'гладь', tatami: 'татами',
-  deco: 'декоративная линия', fill: 'узорная заливка', applique: 'аппликация',
+  run: 'sewing order (blue → red)', dup: 'double pass', bridge: 'bridge', jump: 'jump',
+  travel: 'travel', underlay: 'underlay', satin: 'satin', tatami: 'tatami',
+  deco: 'decorative line', fill: 'pattern fill', applique: 'appliqué',
 };
 
 function turbo(t) {   // compact rainbow for stitch order
@@ -692,8 +692,8 @@ function legend() {
   $('legend').innerHTML = ks.map(k => {
     const bg = k === 'run' ? 'linear-gradient(90deg,hsl(250 85% 45%),hsl(125 85% 45%),hsl(0 85% 45%))' : COLORS[k];
     return `<span><i style="background:${bg}"></i>${LEGEND_TEXT[k]}</span>`;
-  }).join('') + (result.path.kinds.includes('start') ? '<span><i style="background:#e53935;width:8px;height:8px;border-radius:50%"></i>старт</span>' : '')
-    + (result.path.kinds.includes('stop') ? '<span><i style="background:#6a1b9a;width:9px;height:9px;border-radius:1px"></i>остановка машины</span>' : '');
+  }).join('') + (result.path.kinds.includes('start') ? '<span><i style="background:#e53935;width:8px;height:8px;border-radius:50%"></i>start</span>' : '')
+    + (result.path.kinds.includes('stop') ? '<span><i style="background:#6a1b9a;width:9px;height:9px;border-radius:1px"></i>machine stop</span>' : '');
 }
 
 function setView(v) {
@@ -749,7 +749,7 @@ const up = e => { ptrs.delete(e.pointerId); pinch = null; if (!ptrs.size) cv.cla
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('dblclick', () => { resetView(); draw(); });
 
-initOptions().catch(e => setMsgs([['err', (BROWSER ? 'Не удалось загрузить программу: ' : 'Сервер недоступен: ') + e.message]]));
+initOptions().catch(e => setMsgs([['err', (BROWSER ? 'Could not load the program: ' : 'Server unavailable: ') + e.message]]));
 </script>
 </body>
 </html>

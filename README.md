@@ -1,171 +1,176 @@
-# SVG → PES: контуры бегущим стежком
+# SVG → PES: outlines in running stitch
 
-## Критерии качества, которые заложены в программу
+**Online, no install:** https://elenaku.github.io/svg2pes/ (runs entirely in your browser, works on a phone too).
 
-| Параметр | Норма в индустрии | Что сделано |
+## Quality criteria built into the program
+
+| Parameter | Industry norm | What the program does |
 |---|---|---|
-| Поле пялец 4×4" | Brother: 100×100 мм | Дизайн масштабируется до 95 мм по длинной стороне, с запасом |
-| Длина бегущего стежка | 2–3 мм на прямых, 1–1,5 мм на мелких деталях и кривых | До 3 мм. Длина подбирается отдельно для каждого стежка: на плавных участках длинные, укорачиваются только на крутых изгибах, чтобы нить отходила от линии не больше чем на 0,15 мм |
-| Минимальная длина стежка | Короче примерно 1 мм: риск обрыва нити и узелков; короче 0,3–0,5 мм: дефект | Короткие стежки сливаются, если это не портит форму; ни одного стежка короче 0,2 мм. 0,6–1 мм остаются только на очень тугих изгибах мелких пятен |
-| Углы | Прокол иглы ровно в вершине угла, иначе угол «срезается» | Углы определяются автоматически, в каждом стоит прокол |
-| Прыжки и обрезки | Чем меньше, тем лучше: каждая обрезка добавляет время, хвосты и закрепки | Маршрут строится как эйлеров путь: по графу линий, с повторным проходом по уже прошитым линиям. Разрозненные куски соединяются кратчайшими мостиками. Результат: 0 прыжков |
-| Повторный проход (double run) | Должен идти по тем же проколам, тогда линия выглядит аккуратно | Повторный проход попадает точно в те же проколы |
-| Закрепки | В начале и в конце каждого непрерывного участка | По 2 крошечных стежка вперёд-назад (0,7 мм) в начале и в конце |
-| Порядок | Начинать ближе к центру, чтобы ткань меньше смещалась | Старт в узле, ближайшем к центру |
-| Плотность | Слишком близкие линии стягивают ткань | Мелкие крапинки меньше 0,35 мм и «усики» скелета короче 1 мм отбрасываются |
-| Заливки | Бегущий стежок не может закрыть площадь | Чёрные пятна шире 0,9 мм прошиваются по контуру, на 0,2 мм внутрь от края (половина толщины нити) |
-| Компенсация стяжки | Нужна для глади и заливок | Для бегущего стежка не требуется |
-| Количество стежков | Для 4×4 обычно до 10–20 тыс. | Около 2–2,5 тыс., вышивка займёт примерно 4–6 минут |
-| Формат | PES (Brother) | PES версии 6 (можно открыть в PE-Design, Embrilliance, Ink/Stitch). Файл прочитан обратно для проверки |
+| 4×4" hoop field | Brother: 100×100 mm | The design is scaled to 95 mm on its long side, with a margin |
+| Running stitch length | 2–3 mm on straights, 1–1.5 mm on small details and curves | Up to 3 mm. The length is chosen per stitch: long on smooth runs, shorter only on sharp bends, so the thread never strays more than 0.15 mm from the line |
+| Minimum stitch length | Under about 1 mm: risk of thread breaks and knots; under 0.3–0.5 mm: a defect | Short stitches are merged when this does not spoil the shape; no stitch is shorter than 0.2 mm. 0.6–1 mm remain only on very tight bends of small blobs |
+| Corners | The needle must pierce exactly at the corner, otherwise the corner gets "cut" | Corners are detected automatically and each gets a needle point |
+| Jumps and trims | The fewer the better: every trim adds time, tails and tie-offs | The route is an Euler path over the line graph, re-running lines that are already stitched. Separate pieces are joined by the shortest bridges. Result: 0 jumps |
+| Double run | Must go through the same holes so the line looks neat | The second pass hits exactly the same holes |
+| Tie-in / tie-off | At the start and end of every continuous run | 2 tiny back-and-forth stitches (0.7 mm) at the start and the end |
+| Order | Start near the centre so the fabric shifts less | Starts at the node closest to the centre |
+| Density | Lines that are too close pull the fabric | Specks under 0.35 mm and skeleton spurs under 1 mm are dropped |
+| Filled areas | A running stitch cannot cover an area | Black blobs wider than 0.9 mm are stitched around their outline, 0.2 mm inside the edge (half the thread width) |
+| Pull compensation | Needed for satin and fills | Not needed for running stitch |
+| Stitch count | Usually up to 10–20k for 4×4 | About 2–2.5k; sewing takes about 4–6 minutes |
+| Format | PES (Brother) | PES version 6 (opens in PE-Design, Embrilliance, Ink/Stitch). The file is read back to verify it |
 
-## Результаты на двух тестовых рисунках
+## Results on two test drawings
 
-
-| Файл | Стежков | Прыжков/обрезок | Размер, мм |
+| File | Stitches | Jumps/trims | Size, mm |
 |---|---|---|---|
-| flower1_no_jumps.pes | 2417 | 0 | 80,6 × 94,7 |
-| flower2_no_jumps.pes | 2006 | 0 | 69,7 × 94,3 |
-| flower1_bridges1.5mm.pes | 2464 | 12 | 80,6 × 94,7 |
-| flower2_bridges1.5mm.pes | 1930 | 13 | 69,7 × 94,3 |
-| flower1 с `--fill auto` | 4732 | 0 | 80,6 × 94,7 |
-| flower2 с `--fill auto` | 3101 | 0 | 69,7 × 94,3 |
+| flower1_no_jumps.pes | 2417 | 0 | 80.6 × 94.7 |
+| flower2_no_jumps.pes | 2006 | 0 | 69.7 × 94.3 |
+| flower1_bridges1.5mm.pes | 2464 | 12 | 80.6 × 94.7 |
+| flower2_bridges1.5mm.pes | 1930 | 13 | 69.7 × 94.3 |
+| flower1 with `--fill auto` | 4732 | 0 | 80.6 × 94.7 |
+| flower2 with `--fill auto` | 3101 | 0 | 69.7 × 94.3 |
 
-Варианты `_no_jumps` не содержат ни одного прыжка: все куски связаны стежками. Цена этого в том, что несколько мостиков длиннее 1,5 мм видны как короткие лишние чёрточки между пятнами.
-Варианты `_bridges1.5mm` соединяют только зазоры до 1,5 мм, которые глазом не видны. Остальное идёт прыжком с обрезкой.
+The `_no_jumps` variants have no jumps at all: every piece is connected by stitches. The price is that a few bridges longer than 1.5 mm show as short extra dashes between blobs.
+The `_bridges1.5mm` variants only bridge gaps up to 1.5 mm, which the eye does not see. Everything else is a jump with a trim.
 
-На превью: слева вид вышивки нитью 0,4 мм, справа маршрут. Цвет показывает порядок прошивки, розовый означает повторный проход, зелёный — мостик, красный — прыжок.
+In the preview: on the left, the embroidery drawn with a 0.4 mm thread; on the right, the route. Colour shows the sewing order, pink is a double pass, green is a bridge, red is a jump.
 
-## Цветная ручная заливка из слоя fills (`--mode handfill`)
+## Colour hand-style fill from the fills layer (`--mode handfill`)
 
-Отдельный режим: вышиваются только цветные области слоя `fills`, без контуров. Вместо плотной машинной заливки области покрываются редкими наклонными прямыми стежками, похожими на ручную вышивку.
+A separate mode: only the coloured areas of the `fills` layer are embroidered, without outlines. Instead of a dense machine fill, the areas are covered with sparse slanted straight stitches that look like hand embroidery.
 
 ```
-py svg2pes.py flower.svg --mode handfill                 # -> flower_hand.pes и flower_hand_preview.png
+py svg2pes.py flower.svg --mode handfill                 # -> flower_hand.pes and flower_hand_preview.png
 py svg2pes.py flower.svg --mode handfill --hand-style hatch --angle 60 --colors 4
-py handfill.py flower.svg                                # то же самое напрямую
+py handfill.py flower.svg                                # the same, directly
 ```
 
-| Параметр | По умолчанию | Что делает |
+| Option | Default | What it does |
 |---|---|---|
-| `--colors` | 4 | Сколько цветов ниток. Похожие оттенки слоя fills объединяются (k-means в CIELAB с учётом площади) |
-| `--hand-style` | `longshort` | `longshort`: «длинный-короткий», ряды 0,6 мм, стежок около 4,5 мм с неровными концами. `hatch`: штриховка, ряды 1 мм, стежок 3 мм, самая лёгкая. `satin`: ручная гладь, ряды 0,45 мм, стежок до 6 мм |
-| `--angle` | 60 | Наклон стежков от горизонтали. Плюс: справа налево, верхний конец стежка слева (как `\`). Минус: в другую сторону (`/`) |
-| `--spacing`, `--hand-stitch`, `--jitter` | по стилю | Расстояние между рядами, длина стежка, случайная неровность длины (0–0,6) |
-| `--min-area` | 3 мм² | Пятнышки цвета меньше этого сливаются с соседним цветом; такие же мелкие дырки внутри цвета закрываются |
-| `--grow` | 0,3 мм | Узкие щели между цветами (там, где были контуры) закрываются |
-| `--max-connect` | 2 мм | Отдельные куски ближе этого соединяются стежком, дальше: прыжок с обрезкой |
-| `--seed` | 1 | Другое число даёт другой рисунок неровностей |
+| `--colors` | 4 | Number of thread colours. Similar shades of the fills layer are merged (area-weighted k-means in CIELAB) |
+| `--hand-style` | `longshort` | `longshort`: long-and-short, 0.6 mm rows, stitch about 4.5 mm with uneven ends. `hatch`: hatching, 1 mm rows, 3 mm stitch, the lightest. `satin`: hand satin, 0.45 mm rows, stitch up to 6 mm |
+| `--angle` | 60 | Stitch angle from horizontal. Plus: right to left, the top end of the stitch on the left (like `\`). Minus: the other way (`/`) |
+| `--spacing`, `--hand-stitch`, `--jitter` | by style | Row spacing, stitch length, random length irregularity (0–0.6) |
+| `--min-area` | 3 mm² | Colour specks smaller than this merge into the neighbouring colour; holes that small inside a colour are closed |
+| `--grow` | 0.3 mm | Narrow gaps between colours (where the outlines were) are closed |
+| `--max-connect` | 2 mm | Separate pieces closer than this are joined by a stitch; further apart: a jump with a trim |
+| `--seed` | 1 | A different number gives a different pattern of irregularities |
 
-Как шьётся:
-- Каждый цвет ниток идёт отдельным блоком PES, машина останавливается для смены нитки. Порядок: от светлых к тёмным, чтобы тёмные детали ложились сверху.
-- Внутри цвета ряды шьются змейкой, без прыжков. Где ряд нельзя продолжить, нить переходит к следующему ряду короткими стежками вдоль края области, а не через середину.
-- Отдельные куски одного цвета соединяются переходами, которые идут под областями следующих цветов (их потом закроет вышивка) или через узкие щели до `--max-connect`. Поверх уже вышитых цветов переход идёт только если иначе никак. Так на тестовых цветках обрезок внутри цветов 0–2 вместо 19–35. Отключить: `--no-hidden-travel`.
-- Без подстилки и без компенсации стяжки: заливка редкая, ткань просвечивает и остаётся мягкой.
-- Закрепки в начале и конце каждого куска, проколы ближе 0,3 мм друг к другу убираются.
-## Заливка пятен (опция `--fill`)
+How it is sewn:
+- Each thread colour is a separate PES block; the machine stops for a thread change. Order: light to dark, so dark details go on top.
+- Within a colour, rows are sewn back and forth with no jumps. Where a row cannot continue, the thread moves to the next row with short stitches along the edge of the area, not across the middle.
+- Separate pieces of one colour are joined by travel stitches that run under areas of later colours (the embroidery covers them later) or through narrow gaps up to `--max-connect`. Travel goes over already sewn colours only when there is no other way. On the test flowers this gives 0–2 trims within colours instead of 19–35. Turn off with `--no-hidden-travel`.
+- No underlay and no pull compensation: the fill is sparse, the fabric shows through and stays soft.
+- Tie-in and tie-off at the start and end of each piece; needle points closer than 0.3 mm are removed.
 
-По умолчанию (`--fill none`) всё шьётся бегущим стежком, а чёрные пятна только обводятся по контуру.
-С опцией `--fill` сплошные чёрные области заливаются:
+## Filling blobs (`--fill` option)
 
-- **сатин** (гладь) для узких областей, до `--satin-max` мм (по умолчанию 7). Стежки идут поперёк узкой стороны. Плотность 0,4 мм, компенсация стяжки 0,2 мм с каждой стороны;
-- **татами** для широких областей: ряды стежков по 3 мм со смещением на 1/3 в каждом ряду, чтобы проколы не выстраивались в линии.
+By default (`--fill none`) everything is sewn in running stitch, and black blobs are only outlined.
+With `--fill`, solid black areas are filled:
 
-Под заливкой кладётся подложка: сначала обводка на 0,3 мм внутрь от края, потом редкий зигзаг (под сатин) или редкие ряды поперёк (под татами).
-Каждая область шьётся целиком и возвращается в ту же точку контура, где начала. Поэтому прыжков по-прежнему нет. Переходы внутри области идут до заливки (их закрывает гладь) или по краю (их закрывает обводка).
+- **satin** for narrow areas, up to `--satin-max` mm (7 by default). Stitches run across the narrow side. Density 0.4 mm, pull compensation 0.2 mm on each side;
+- **tatami** for wide areas: rows of 3 mm stitches offset by 1/3 in every row so the needle points do not line up.
+
+Underlay goes below the fill: first an outline 0.3 mm inside the edge, then a sparse zigzag (under satin) or sparse cross rows (under tatami).
+Each area is sewn completely and returns to the same point of the outline where it started, so there are still no jumps. Travel inside an area runs before the fill (the satin covers it) or along the edge (the outline covers it).
 
 ```
-py svg2pes.py рисунок.svg --fill auto            # сатин где узко, татами где широко
-py svg2pes.py рисунок.svg --fill satin           # сатин везде, где он возможен
-py svg2pes.py рисунок.svg --fill tatami          # только татами
+py svg2pes.py drawing.svg --fill auto            # satin where narrow, tatami where wide
+py svg2pes.py drawing.svg --fill satin           # satin wherever possible
+py svg2pes.py drawing.svg --fill tatami          # tatami only
 ```
 
-Параметры заливки: `--satin-max 7`, `--density 0.4`, `--tatami-stitch 3`, `--pull-comp 0.2`, `--no-underlay`.
+Fill options: `--satin-max 7`, `--density 0.4`, `--tatami-stitch 3`, `--pull-comp 0.2`, `--no-underlay`.
 
-Ограничение: сатин кладётся под одним углом на всю область. Для пятен это подходит. Длинная изогнутая полоса шире `--satin-max` в этом направлении получит татами.
+Limitation: satin is laid at one angle for the whole area. That suits blobs. A long curved band wider than `--satin-max` in that direction gets tatami.
 
-## Одинаковая толщина линий (опция `--passes`)
+## Even line thickness (`--passes` option)
 
-По умолчанию (`--passes 1`) каждая линия шьётся один раз, а повторный проход появляется только там, где он нужен маршруту без прыжков. Из-за этого часть линий получается в одну нить, часть в две, и на ткани это заметно.
+By default (`--passes 1`) each line is sewn once, and a second pass appears only where the jump-free route needs it. So some lines end up one thread thick and some two, which is visible on fabric.
 
-`--passes 2` шьёт каждую линию ровно дважды, туда и обратно в те же проколы, как в редворке. Все линии выходят одинаково жирными, а ниток уходит примерно на 15–35% больше. Маршрут идёт как в ручном редворке: игла уходит по линии, доделывает всё, что за ней, и только потом возвращается по той же линии. Так каждая область заканчивается целиком, прежде чем игла перейдёт к соседней. Мостики тоже шьются дважды.
+`--passes 2` sews every line exactly twice, there and back through the same holes, as in redwork. All lines come out equally bold, using about 15–35% more thread. The route works like hand redwork: the needle goes out along a line, finishes everything beyond it, and only then comes back along the same line. So each region is finished completely before the needle moves on to the next one. Bridges are sewn twice too.
 
-## Жемчужины (опция `--pearl`)
+## Pearls (`--pearl` option)
 
-Маленькие круглые точки (по умолчанию до 3,5 мм в диаметре) шьются звёздочкой: стежки идут крест-накрест через центр, как жемчужины в филигранных дизайнах. Крупные и неровные пятна по-прежнему обводятся по контуру. `--pearl 0` выключает. С заливкой (`--fill`) точки заливаются, как раньше.
+Small round dots (up to 3.5 mm in diameter by default) are sewn as a star: stitches cross through the centre, like the pearls in filigree designs. Large and irregular blobs are still outlined. `--pearl 0` turns this off. With a fill (`--fill`) the dots are filled as before.
 
-Пример: `py svg2pes.py рисунок.svg --passes 2`
+Example: `py svg2pes.py drawing.svg --passes 2`
 
-## Виды строчек для линий (опция `--line`)
+## Line styles (`--line` option)
 
-| Значение | Что получается |
+| Value | Result |
 |---|---|
-| `run` (по умолчанию) | бегущий стежок |
-| `triple` | тройной стежок (bean): каждый стежок вперёд-назад-вперёд, толстая чёткая линия |
-| `filigree` | филигрань: редкая гладь (стежки через 0,45 мм, без подкладки), ширина следует толщине линии, примерно 2,5 × `--line-width`, концы сужаются. Лучше всего с `--passes 2`: первый проход бегущим стежком прячется под гладью |
-| `satin` | узкая гладь шириной `--line-width` (по умолчанию 1 мм), концы сужаются |
-| `satin-var` | гладь переменной ширины, как в исходном рисунке: толстые места толще, тонкие тоньше, свободные концы сужаются (каллиграфия) |
-| `zigzag` | открытый зигзаг |
-| `feather` | ёлочка: веточки поочерёдно влево и вправо |
-| `blanket` | петельный (обмёточный) стежок: зубчики в одну сторону |
-| `wave` | волна вокруг линии |
+| `run` (default) | running stitch |
+| `triple` | triple (bean) stitch: each stitch forward-back-forward, a thick crisp line |
+| `filigree` | filigree: sparse satin (stitches every 0.45 mm, no underlay); the width follows the line thickness, about 2.5 × `--line-width`, with tapered ends. Best with `--passes 2`: the first running-stitch pass hides under the satin |
+| `satin` | narrow satin `--line-width` wide (1 mm by default), tapered ends |
+| `satin-var` | variable-width satin, like the source drawing: thick parts thicker, thin parts thinner, free ends tapered (calligraphy) |
+| `zigzag` | open zigzag |
+| `feather` | feather stitch: branches alternately left and right |
+| `blanket` | blanket stitch: teeth on one side |
+| `wave` | a wave around the line |
 
-`--line-width` задаёт ширину, `--deco-step` шаг узора.
-Линии, по которым маршрут проходит дважды, при первом проходе шьются простым бегущим стежком. Он работает подкладкой, а узор кладётся последним проходом. Поэтому прыжков не появляется.
-Контуры чёрных пятен остаются бегущим стежком (или тройным), а сами пятна заливаются опцией `--fill`.
+`--line-width` sets the width, `--deco-step` the pattern step.
+Lines that the route passes twice are sewn in plain running stitch on the first pass. It acts as underlay, and the pattern goes on the last pass. That is why no jumps appear.
+Outlines of black blobs stay in running (or triple) stitch; the blobs themselves are filled with `--fill`.
 
-## Другие заливки (опция `--fill`)
+## Other fills (`--fill` option)
 
-Кроме `auto`, `satin` и `tatami` есть:
-- `contour`: концентрические линии повторяют форму пятна;
-- `spiral`: одна непрерывная спираль; где форма распадается, дальше идут контурные кольца;
-- `waves`, `grid`, `circles`: узорные заливки волнами, сеткой или кругами. Шаг задаёт `--pattern-spacing` (1,5 мм);
-- `light`: лёгкая редкая заливка татами, мягче на ткани;
-- `applique`: аппликация. Порядок такой: линия разметки → **остановка** (положить ткань) → закрепляющая строчка → **остановка** (обрезать лишнюю ткань) → гладь по краю. Остановки записаны в PES как смена нити, машина сама встанет. Только для областей от `--applique-min` мм² (25), меньшие шьются гладью.
+Besides `auto`, `satin` and `tatami` there are:
+- `contour`: concentric lines follow the shape of the blob;
+- `spiral`: one continuous spiral; where the shape splits, contour rings continue;
+- `waves`, `grid`, `circles`: pattern fills with waves, a grid or circles. `--pattern-spacing` sets the step (1.5 mm);
+- `light`: a light sparse tatami fill, softer on fabric;
+- `applique`: appliqué. The order is: placement line → **stop** (place the fabric) → tack-down → **stop** (trim the excess fabric) → satin edge. The stops are written to the PES as colour changes, so the machine stops by itself. Only for areas from `--applique-min` mm² (25); smaller ones are sewn in satin.
 
-Пример: `py svg2pes.py рисунок.svg --line satin-var --fill contour`
+Example: `py svg2pes.py drawing.svg --line satin-var --fill contour`
 
-### Заливка и обводка вместе (`--mode both`)
+### Fill and outline together (`--mode both`)
 
-Сначала вышиваются цветные области (как в `handfill`), потом сверху слой контуров отдельной ниткой `--outline-color` (по умолчанию чёрной). Для контуров действуют все обычные параметры: `--line` (бегущий, тройной, гладь…), `--stitch`, `--bridge` и т.д.
+First the coloured areas are embroidered (as in `handfill`), then the outlines layer on top in a separate `--outline-color` thread (black by default). All the usual options apply to the outlines: `--line` (running, triple, satin…), `--stitch`, `--bridge` and so on.
 
 ```
 py svg2pes.py flower.svg --mode both                       # -> flower_both.pes
 py svg2pes.py flower.svg --mode both --line triple --outline-color #4a2f27
 ```
 
-- Оба слоя масштабируются по общей рамке, поэтому совпадают точно.
-- Цвета заливки доращиваются под контуры (до 1,5 мм), чтобы вдоль линий не просвечивала ткань.
-- Переходы заливки могут прятаться и под будущими контурами. Длинный видимый переход (больше 3 мм поверх уже вышитого или голой ткани) заменяется прыжком с обрезкой.
+- Both layers are scaled by a common bounding box, so they match exactly.
+- Fill colours are grown under the outlines (up to 1.5 mm) so the fabric does not show along the lines.
+- Fill travel can also hide under the future outlines. A long visible travel stitch (over 3 mm across sewn areas or bare fabric) is replaced by a jump with a trim.
 
-## Веб-интерфейс
+## Web interface
 
-В браузере: загрузить SVG, выбрать пяльцы и параметры, посмотреть превью и маршрут, скачать PES. Запуск на своём компьютере:
+In the browser: load an SVG, choose the hoop and settings, view the preview and the route, download the PES.
+
+- **Online:** https://elenaku.github.io/svg2pes/ — the converter runs right in the browser (Pyodide), nothing is uploaded. Republished automatically on every push to `main`.
+- **On your own computer** (server version):
 
 ```
 py -m pip install -r web\requirements.txt
 py -m uvicorn web.app:app --port 8000
 ```
 
-и открыть http://localhost:8000. Как выложить сайт на хостинг: [DEPLOY.md](DEPLOY.md).
+then open http://localhost:8000. Hosting options: [DEPLOY.md](DEPLOY.md).
 
-## Запуск из командной строки
+## Command line
 
-Windows (одна команда установки, никаких внешних библиотек вроде cairo не нужно):
+Windows (one install command, no external libraries such as cairo needed):
 
 ```
 py -m pip install -r requirements.txt
 py svg2pes.py 019_2.svg
 ```
 
-Рядом появятся `019_2.pes` и `019_2_preview.png`. Можно указать имя явно: `py svg2pes.py 019_2.svg мой.pes`.
-Вариант с невидимыми мостиками: `py svg2pes.py 019_2.svg 019_2_b15.pes --bridge 1.5`.
+`019_2.pes` and `019_2_preview.png` appear next to it. You can name the output explicitly: `py svg2pes.py 019_2.svg my.pes`.
+Variant with invisible bridges: `py svg2pes.py 019_2.svg 019_2_b15.pes --bridge 1.5`.
 
-Linux/macOS: то же самое с `python3` вместо `py`.
+Linux/macOS: the same with `python3` instead of `py`.
 
-Полезные параметры:
-- `--size 95`: длинная сторона, мм
-- `--bridge 1000`: самый длинный стежковый мостик, мм. По умолчанию без ограничения, то есть без прыжков. `--bridge 1.5` оставляет только невидимые мостики
-- `--stitch 3`, `--min-stitch 1.0`, `--tol 0.15`: длина стежка и точность на кривых
-- `--blob-width 0.9`: пятна шире этого значения прошиваются по контуру
-- `--speck 0.35`, `--spur 1.0`, `--min-piece 1.5`: фильтры мусора
-- `--layer outlines`: какой слой SVG брать
+Useful options:
+- `--size 95`: long side, mm
+- `--bridge 1000`: longest stitched bridge, mm. Unlimited by default, i.e. no jumps. `--bridge 1.5` keeps only invisible bridges
+- `--stitch 3`, `--min-stitch 1.0`, `--tol 0.15`: stitch length and accuracy on curves
+- `--blob-width 0.9`: blobs wider than this are stitched around their outline
+- `--speck 0.35`, `--spur 1.0`, `--min-piece 1.5`: junk filters
+- `--layer outlines`: which SVG layer to use

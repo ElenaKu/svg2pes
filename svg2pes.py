@@ -974,7 +974,7 @@ def preview(stitch_pts, mask, ppmm, path, title=''):
         cv2.line(canvas, (int(x0 * R * 16), int(y0 * R * 16)), (int(x1 * R * 16), int(y1 * R * 16)),
                  (25, 25, 25), max(1, int(round(0.4 * R))), cv2.LINE_AA, shift=4)
     axs[0].imshow(canvas, extent=ext)
-    axs[0].set_title('Вид вышивки (чёрная нить)')
+    axs[0].set_title('Embroidery view (black thread)')
     # right: route diagram
     axs[1].imshow(mask, cmap='Greys', alpha=0.18, extent=ext)
     cmap = plt.get_cmap('turbo')
@@ -1008,7 +1008,7 @@ def preview(stitch_pts, mask, ppmm, path, title=''):
         axs[1].add_collection(LineCollection(J, colors='red', linewidths=1.2, linestyles='dashed'))
     sx = [p for p in stitch_pts if p[2] == 'start']
     axs[1].scatter([p[0] for p in sx], [p[1] for p in sx], c='red', s=30, zorder=5)
-    axs[1].set_title('Маршрут: цвет = порядок, розовый = двойной проход, зелёный = мостик, красный = прыжок')
+    axs[1].set_title('Route: colour = order, pink = double pass, green = bridge, red = jump')
     fig.suptitle(title)
     fig.tight_layout()
     fig.savefig(path)
@@ -1108,8 +1108,8 @@ def main():
     stats.update(ss)
     if args.preview:
         preview(sp, mask, args.ppmm, args.preview,
-                f"{args.input.split('/')[-1]}: {ss['stitches']} стежков, прыжков {stats['jumps']}, "
-                f"{ss['bbox_mm'][0]:.1f}×{ss['bbox_mm'][1]:.1f} мм")
+                f"{args.input.split('/')[-1]}: {ss['stitches']} stitches, {stats['jumps']} jumps, "
+                f"{ss['bbox_mm'][0]:.1f}×{ss['bbox_mm'][1]:.1f} mm")
     print(f'PES: {args.output}')
     if args.preview:
         print(f'preview: {args.preview}')

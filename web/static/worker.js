@@ -22,22 +22,22 @@ let py = null, loading = null;
 function progress(text, pct) { postMessage({ progress: text, pct }); }
 
 async function load(pyBase) {
-  progress('Загружаю Python…', 2);
+  progress('Loading Python…', 2);
   importScripts(PYODIDE_URL + 'pyodide.js');
   const p = await loadPyodide({ indexURL: PYODIDE_URL });
   // loadPackage reports all wheels in one message, so show time-based progress
   const t0 = Date.now();
-  const tick = setInterval(() => progress('Загружаю библиотеки…',
+  const tick = setInterval(() => progress('Loading libraries…',
     10 + Math.round(75 * (1 - Math.exp(-(Date.now() - t0) / 15000)))), 700);
   try {
     await p.loadPackage(PACKAGES, { messageCallback: () => {}, errorCallback: m => console.warn(m) });
   } finally {
     clearInterval(tick);
   }
-  progress('Загружаю библиотеки вышивки…', 88);
+  progress('Loading embroidery libraries…', 88);
   const micropip = p.pyimport('micropip');
   await micropip.install(PYPI);
-  progress('Загружаю конвертер…', 94);
+  progress('Loading the converter…', 94);
   p.FS.mkdirTree('/app/web');
   await Promise.all(SOURCES.map(async f => {
     const r = await fetch(new URL(f, pyBase), { cache: 'no-cache' });
@@ -60,7 +60,7 @@ _inspect = core.inspect
 def _clean_and_convert(path, raw):
     return core.convert(path, core.clean_options(json.loads(raw)))
 `);
-  progress('Готово', 100);
+  progress('Ready', 100);
   py = p;
 }
 
@@ -73,8 +73,8 @@ function call(fn, ...args) {
 }
 
 function writeSvg(svg) {
-  if (svg.length > 15 * 1024 * 1024) throw new Error('Файл больше 15 МБ');
-  if (!svg.slice(0, 65536).includes('<svg')) throw new Error('Это не похоже на SVG-файл');
+  if (svg.length > 15 * 1024 * 1024) throw new Error('File is larger than 15 MB');
+  if (!svg.slice(0, 65536).includes('<svg')) throw new Error('This does not look like an SVG file');
   py.FS.writeFile('/tmp/in.svg', svg);
   return '/tmp/in.svg';
 }
@@ -103,7 +103,7 @@ onmessage = async ({ data: m }) => {
   } catch (e) {
     let msg = String(e && e.message || e);
     if (/Failed to fetch|NetworkError|importScripts/.test(msg))
-      msg = 'Не удалось загрузить программу. Проверьте интернет и обновите страницу.';
+      msg = 'Could not load the program. Check your internet connection and reload the page.';
     postMessage({ id: m.id, ok: false, error: msg });
   }
 };

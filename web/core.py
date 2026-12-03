@@ -38,73 +38,74 @@ PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'line', 'fill', 'colors', 'ha
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
 SHARED = {'mode', 'size', 'ppmm'}
-# Russian names for choice values
+# display names for choice values
 CHOICE_LABELS = {
-    'mode': {'outlines': 'контуры: бегущий стежок по слою outlines',
-             'handfill': 'цветная ручная заливка из слоя fills',
-             'both': 'заливка и обводка: сначала цвета, потом контуры сверху'},
-    'hand_style': {'hatch': 'штриховка: редкие ряды, лёгкая',
-                   'longshort': '«длинный-короткий», как ручная',
-                   'satin': 'ручная гладь, плотнее'},
-    'fill': {'none': 'нет, только контуры', 'auto': 'авто: гладь или татами',
-             'satin': 'гладь (сатин)', 'tatami': 'татами',
-             'contour': 'контурная (повторяет форму)', 'spiral': 'спираль', 'waves': 'волны',
-             'grid': 'сетка', 'circles': 'круги', 'light': 'лёгкая редкая', 'applique': 'аппликация'},
-    'line': {'run': 'бегущий стежок', 'triple': 'тройной стежок', 'satin': 'узкая гладь',
-             'satin-var': 'гладь переменной ширины', 'filigree': 'филигрань: редкая гладь, как в завитках','zigzag': 'зигзаг', 'feather': 'ёлочка',
-             'blanket': 'петельный (обмёточный)', 'wave': 'волна'},
+    'mode': {'outlines': 'outlines: running stitch along the outlines layer',
+             'handfill': 'colour hand-style fill from the fills layer',
+             'both': 'fill and outline: colours first, then outlines on top'},
+    'hand_style': {'hatch': 'hatching: sparse light rows',
+                   'longshort': 'long-and-short, like hand embroidery',
+                   'satin': 'hand satin, denser'},
+    'fill': {'none': 'none, outlines only', 'auto': 'auto: satin or tatami',
+             'satin': 'satin', 'tatami': 'tatami',
+             'contour': 'contour (follows the shape)', 'spiral': 'spiral', 'waves': 'waves',
+             'grid': 'grid', 'circles': 'circles', 'light': 'light sparse', 'applique': 'appliqué'},
+    'line': {'run': 'running stitch', 'triple': 'triple stitch', 'satin': 'narrow satin',
+             'satin-var': 'variable-width satin', 'filigree': 'filigree: sparse satin, like in scrolls',
+             'zigzag': 'zigzag', 'feather': 'feather stitch',
+             'blanket': 'blanket stitch', 'wave': 'wave'},
 }
-# Russian labels; options without a label here show their English --help text
+# form labels and hints; options without a label here show their --help text
 LABELS = {
-    'mode': ('Что вышивать', 'Заливка шьётся мягкими наклонными стежками. В режиме «заливка и обводка» контуры ложатся сверху отдельной ниткой'),
-    'layer': ('Слой SVG', 'Из какого слоя брать контуры'),
-    'size': ('Размер, мм', 'Длинная сторона дизайна'),
-    'bridge': ('Самый длинный мостик, мм',
-               'Разрозненные куски соединяются стежками не длиннее этого. '
-               'Больше 100 означает без прыжков совсем; 1,5 оставляет только невидимые мостики'),
-    'stitch': ('Длина стежка, мм', 'Самый длинный бегущий стежок'),
-    'min_stitch': ('Мин. стежок на кривых, мм', 'На изгибах стежок укорачивается до этой длины'),
-    'min_drop': ('Сливать стежки короче, мм', 'Короткие стежки объединяются, если это не портит форму'),
-    'tol': ('Точность на кривых, мм', 'Насколько стежок может отходить от линии'),
-    'blob_width': ('Пятна шире, мм', 'Чёрные пятна шире этого прошиваются по контуру'),
-    'speck': ('Отбросить крапинки меньше, мм', ''),
-    'spur': ('Отбросить «усики» короче, мм', ''),
-    'min_piece': ('Отбросить куски короче, мм', ''),
-    'smooth': ('Сглаживание линий', ''),
-    'ppmm': ('Разрешение растра, пикс/мм', 'Больше означает точнее, но медленнее'),
-    # fill mode (lands from a parallel branch; harmless if absent)
-    'fill': ('Заливка чёрных пятен', 'Авто: гладь для узких областей, татами для широких; аппликация с остановками машины'),
-    'satin_max': ('Гладь не шире, мм', 'Области шире заливаются татами'),
-    'density': ('Плотность заливки, мм', 'Расстояние между рядами'),
-    'tatami_stitch': ('Стежок татами, мм', ''),
-    'pull_comp': ('Компенсация стяжки, мм', ''),
-    'underlay': ('Подстилающий слой', 'Подкладка под гладь и татами'),
-    'line': ('Вид линии', 'Как шить линии рисунка'),
-    'pearl': ('Жемчужины до, мм', 'Маленькие круглые точки до этого диаметра шьются звёздочкой, а не обводкой. 0: выключить'),
-    'passes': ('Проходов по линии', '1: по возможности один раз, повтор только где нужен для маршрута. '
-               '2: как редворк, каждая линия ровно дважды в те же проколы, все линии одинаково жирные'),
-    'line_width': ('Ширина линии, мм', 'Для глади, зигзага и декоративных строчек'),
-    'deco_step': ('Шаг узора, мм', 'Для зигзага, ёлочки, петельного и волны'),
-    'pattern_spacing': ('Шаг узорной заливки, мм', 'Расстояние между линиями волн, сетки, кругов и лёгкой заливки'),
-    'applique_min': ('Аппликация от, мм²', 'Меньшие области шьются гладью'),
-    'no_underlay': ('Без подстилающего слоя', 'Не шить подкладку под гладь и татами'),
+    'mode': ('What to embroider', 'The fill is sewn with soft slanted stitches. In "fill and outline" mode the outlines go on top in a separate thread'),
+    'layer': ('SVG layer', 'Which layer to take the outlines from'),
+    'size': ('Size, mm', 'Long side of the design'),
+    'bridge': ('Longest bridge, mm',
+               'Separate pieces are joined by stitches no longer than this. '
+               'Over 100 means no jumps at all; 1.5 keeps only invisible bridges'),
+    'stitch': ('Stitch length, mm', 'Longest running stitch'),
+    'min_stitch': ('Min. stitch on curves, mm', 'On bends the stitch gets shorter, down to this length'),
+    'min_drop': ('Merge stitches shorter than, mm', 'Short stitches are merged when this does not spoil the shape'),
+    'tol': ('Accuracy on curves, mm', 'How far a stitch may stray from the line'),
+    'blob_width': ('Blobs wider than, mm', 'Black blobs wider than this are stitched around their outline'),
+    'speck': ('Drop specks smaller than, mm', ''),
+    'spur': ('Drop spurs shorter than, mm', ''),
+    'min_piece': ('Drop pieces shorter than, mm', ''),
+    'smooth': ('Line smoothing', ''),
+    'ppmm': ('Raster resolution, px/mm', 'Higher is more accurate but slower'),
+    # fill mode
+    'fill': ('Fill for black blobs', 'Auto: satin for narrow areas, tatami for wide ones; appliqué with machine stops'),
+    'satin_max': ('Satin no wider than, mm', 'Wider areas get tatami'),
+    'density': ('Fill density, mm', 'Distance between rows'),
+    'tatami_stitch': ('Tatami stitch, mm', ''),
+    'pull_comp': ('Pull compensation, mm', ''),
+    'underlay': ('Underlay', 'Underlay below satin and tatami'),
+    'line': ('Line style', 'How to sew the lines of the drawing'),
+    'pearl': ('Pearls up to, mm', 'Small round dots up to this diameter are sewn as a star, not outlined. 0: off'),
+    'passes': ('Passes per line', '1: once where possible, repeated only where the route needs it. '
+               '2: like redwork, every line exactly twice in the same holes, all lines equally bold'),
+    'line_width': ('Line width, mm', 'For satin, zigzag and decorative stitches'),
+    'deco_step': ('Pattern step, mm', 'For zigzag, feather, blanket and wave'),
+    'pattern_spacing': ('Pattern fill spacing, mm', 'Distance between lines of waves, grid, circles and light fill'),
+    'applique_min': ('Appliqué from, mm²', 'Smaller areas are sewn in satin'),
+    'no_underlay': ('No underlay', 'Do not sew underlay below satin and tatami'),
     # hand-stitch fill mode (handfill.py)
-    'fills_layer': ('Слой с заливками', 'Цветные области, обычно fills'),
-    'colors': ('Цветов ниток', 'Похожие оттенки объединяются в столько цветов'),
-    'hand_style': ('Вид стежков', 'Все варианты мягкие, не плотная машинная заливка'),
-    'angle': ('Наклон стежков, °', 'От горизонтали. Плюс: наклон справа налево (верх стежка слева, как \\), '
-              'минус: в другую сторону (/)'),
-    'spacing': ('Расстояние между рядами, мм', 'Пусто: по виду стежков (1 / 0,6 / 0,45)'),
-    'hand_stitch': ('Длина стежка, мм', 'Пусто: по виду стежков (3 / 4,5 / 6)'),
-    'jitter': ('Неровность стежков', 'От 0 до 0,6. Пусто: по виду стежков'),
-    'min_area': ('Убрать пятнышки меньше, мм²', 'Сливаются с соседним цветом'),
-    'grow': ('Закрыть щели между цветами до, мм', ''),
-    'max_connect': ('Соединять куски стежком ближе, мм', 'Дальше: прыжок с обрезкой'),
-    'outline_color': ('Цвет нитки обводки', 'В формате #rrggbb, например #000000 (чёрный) или #5a3b2e'),
-    'hidden_travel': ('Переходы под следующими цветами',
-                      'Куски одного цвета соединяются стежками, которые потом закроет другой цвет. '
-                      'Без этого будут прыжки с обрезкой'),
-    'seed': ('Вариант случайного узора', 'Другое число даёт другой рисунок неровностей'),
+    'fills_layer': ('Fills layer', 'Coloured areas, usually "fills"'),
+    'colors': ('Thread colours', 'Similar shades are merged into this many colours'),
+    'hand_style': ('Stitch style', 'All styles are soft, not a dense machine fill'),
+    'angle': ('Stitch angle, °', 'From horizontal. Plus: slanting right to left (top of the stitch on the left, like \\), '
+              'minus: the other way (/)'),
+    'spacing': ('Row spacing, mm', 'Empty: by stitch style (1 / 0.6 / 0.45)'),
+    'hand_stitch': ('Stitch length, mm', 'Empty: by stitch style (3 / 4.5 / 6)'),
+    'jitter': ('Stitch irregularity', 'From 0 to 0.6. Empty: by stitch style'),
+    'min_area': ('Remove specks smaller than, mm²', 'They merge into the neighbouring colour'),
+    'grow': ('Close gaps between colours up to, mm', ''),
+    'max_connect': ('Join pieces with a stitch when closer than, mm', 'Further apart: jump with trim'),
+    'outline_color': ('Outline thread colour', 'As #rrggbb, e.g. #000000 (black) or #5a3b2e'),
+    'hidden_travel': ('Travel under later colours',
+                      'Pieces of one colour are joined by stitches that a later colour covers. '
+                      'Without this there will be jumps with trims'),
+    'seed': ('Random pattern variant', 'A different number gives a different pattern of irregularities'),
 }
 
 def _jsonable(v):
@@ -172,14 +173,14 @@ def clean_options(raw):
             else:
                 v = str(v)[:200]
         except (TypeError, ValueError):
-            raise UserError(400, f'Неверное значение параметра «{o["label"]}»: {v!r}')
+            raise UserError(400, f'Invalid value for "{o["label"]}": {v!r}')
         opts[k] = v
     if 'size' in opts and not 5 <= opts['size'] <= LIMITS['size_mm']:
-        raise UserError(400, f'Размер должен быть от 5 до {LIMITS['size_mm']:g} мм')
+        raise UserError(400, f'Size must be between 5 and {LIMITS['size_mm']:g} mm')
     if 'ppmm' in opts and not 5 <= opts['ppmm'] <= LIMITS['ppmm']:
-        raise UserError(400, f'Разрешение должно быть от 5 до {LIMITS['ppmm']:g} пикс/мм')
+        raise UserError(400, f'Resolution must be between 5 and {LIMITS['ppmm']:g} px/mm')
     if 'stitch' in opts and opts['stitch'] < 0.5:
-        raise UserError(400, 'Стежок не может быть короче 0,5 мм')
+        raise UserError(400, 'Stitch cannot be shorter than 0.5 mm')
     return opts
 
 
@@ -235,16 +236,16 @@ def run(func, *a, **kw):
     except SystemExit as e:              # svg2pes reports bad input with SystemExit
         msg = str(e)
         if 'not found or empty' in msg:
-            msg = f'Слой «{msg.split(chr(34))[1]}» не найден или пуст. Выберите другой слой.'
-        raise UserError(422, msg or 'Не удалось прочитать SVG')
+            msg = f'Layer "{msg.split(chr(34))[1]}" not found or empty. Choose another layer.'
+        raise UserError(422, msg or 'Could not read the SVG')
     except ET.ParseError as e:
-        raise UserError(422, f'SVG повреждён: {e}')
+        raise UserError(422, f'The SVG is damaged: {e}')
     except UserError:
         raise
     except MemoryError:
-        raise UserError(422, 'Слишком большой размер или разрешение')
+        raise UserError(422, 'Size or resolution is too large')
     except Exception as e:  # noqa: BLE001 - show the reason to the user
-        raise UserError(422, f'Ошибка конвертации: {type(e).__name__}: {e}')
+        raise UserError(422, f'Conversion error: {type(e).__name__}: {e}')
 
 
 def inspect(path, layer='', fills_layer='', mode='outlines'):
