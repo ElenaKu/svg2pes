@@ -1,7 +1,7 @@
 """
 crewel.py - Jacobean crewel look: long-and-short stitches that follow the form.
 
-FIRST VERSION (test). Standalone command; not yet in svg2pes.py --mode or the website.
+Also available as `svg2pes.py --mode crewel` and on the website ("crewel").
 
 What it does with an SVG that has a `fills` layer (and optionally `outlines`):
 
@@ -25,13 +25,15 @@ What it does with an SVG that has a `fills` layer (and optionally `outlines`):
                    as one extra colour block, so their travel hides too.
 
     python crewel.py flower.svg                    # -> flower_crewel.pes + previews
-    python crewel.py flower.svg out.pes --colors 8 --no-outline
+    python crewel.py flower.svg out.pes --crewel-colors 6 --no-crewel-outline
+    python svg2pes.py flower.svg --mode crewel     # same, through the main CLI
 
 Writes <out>_preview.png (thread look) and <out>_directions.png (stitch
 direction field). Pure Python (numpy / scipy / scikit-image / opencv-headless /
 pyembroidery). Plain geometry, no AI models.
 """
 import argparse
+import io
 import math
 import os
 import time
@@ -49,6 +51,20 @@ ROW_SPACING = 0.42      # mm between rows of long-and-short
 STITCH_MIN, STITCH_MAX = 2.0, 5.5   # mm; Brother machines take far longer, but long floats snag
 OVERSHOOT = 1.2         # mm a row may reach into the neighbour colour (ragged tone border)
 MAX_VISIBLE_TRAVEL = 3.0  # mm of travel on top of sewn work / bare fabric before a trim
+
+# options added to the svg2pes parser (dest names); the web UI shows them only in this mode
+OPTION_DESTS = ('crewel_colors', 'crewel_outline')
+# options of other modes that this mode uses too
+SHARED_DESTS = ('fills_layer', 'layer', 'seed', 'outline_color')
+
+
+def add_arguments(ap):
+    g = ap.add_argument_group('crewel mode (--mode crewel)')
+    g.add_argument('--crewel-colors', type=int, default=8,
+                   help='number of fill thread colours in crewel mode (default 8)')
+    g.add_argument('--no-crewel-outline', dest='crewel_outline', action='store_false',
+                   help='crewel mode: do not sew the outlines layer in stem stitch on top')
+    return ap
 
 
 # ----------------------------------------------------------------------------
@@ -395,11 +411,11 @@ def build(args):
     svg = args.input
     groups = handfill.fill_groups(svg, args.fills_layer)
     opolys = None
-    if args.outline and layers.has_layer(svg, args.layer):
+    if args.crewel_outline and layers.has_layer(svg, args.layer):
         opolys, _ = svg2pes.outline_polygons(svg, args.layer)
     allp = np.vstack([p for _, ps in groups for p in ps] + (list(opolys) if opolys else []))
     bbox = (*allp.min(0), *allp.max(0))
-    cl, palette, w_mm, h_mm, under = handfill.label_map(groups, args.size, ppmm, args.colors, 6.0, 0.3,
+    cl, palette, w_mm, h_mm, under = handfill.label_map(groups, args.size, ppmm, max(1, args.crewel_colors), 6.0, 0.3,
                                                         args.seed, bbox, opolys)
     if under is None:
         under = np.zeros(cl.shape, bool)
@@ -422,7 +438,8 @@ def build(args):
     pat = pe.EmbPattern()
     sp, ti_, pal_hex = [], [], []
     stats = dict(stitches_planned=0, trims=0, travel_stitches=0, knot_mm2=0, blocks=0,
-                 spot_block=any(b[2] for b in blocks), width_mm=w_mm, height_mm=h_mm)
+                 spot_block=any(b[2] for b in blocks), width_mm=w_mm, height_mm=h_mm,
+                 travel_mm=0.0, travel_hidden_mm=0.0, palette=[])
     pos = (cx, cy)
     for bi, (c, m, is_spot) in enumerate(blocks):
         later = np.zeros(cl.shape, bool); earlier = np.zeros(cl.shape, bool)
@@ -481,6 +498,17 @@ def build(args):
             for x, y, k in clean:
                 pat.add_stitch_absolute(pe.STITCH, (x - cx) * U, (y - cy) * U)
                 sp.append((x, y, k)); ti_.append(idx)
+        for rr in runs:
+            for a, b in zip(rr[:-1], rr[1:]):
+                if b[2] == 'travel':
+                    d = math.hypot(b[0] - a[0], b[1] - a[1])
+                    stats['travel_mm'] += d
+                    py_ = min(cl.shape[0] - 1, int((a[1] + b[1]) / 2 * ppmm))
+                    px_ = min(cl.shape[1] - 1, int((a[0] + b[0]) / 2 * ppmm))
+                    if later[py_, px_] or under[py_, px_] or m[py_, px_]:
+                        stats['travel_hidden_mm'] += d
+        stats['palette'].append(dict(hex=handfill._hex(col), area_mm2=round(float(m.sum()) / ppmm ** 2, 1),
+                                     runs=len(runs), spots=bool(is_spot)))
         stats['stitches_planned'] += sum(len(x) - 1 for x in st)
         stats['travel_stitches'] += sum(1 for rr in runs for q in rr if q[2] == 'travel')
         stats['trims'] += len(runs) - 1
@@ -506,11 +534,57 @@ def build(args):
         sp.append((sp_o[0][0], sp_o[0][1], 'jump')); ti_.append(k)
         sp.extend(sp_o); ti_.extend([k] * len(sp_o))
         stats['outline_trims'] = st_o['trims']
+        stats['palette'].append(dict(hex=handfill._hex(col), area_mm2=0.0, runs=st_o['runs'], outline=True))
         stats['trims'] += st_o['trims']
         stats['blocks'] += 1
     pat.add_command(pe.END)
     stats['seconds'] = round(time.time() - t0, 1)
+    stats['jumps'] = stats['trims']          # same keys as the other colour modes
+    stats['colors'] = stats['blocks']
     return pat, sp, ti_, pal_hex, stats, cl, palette, T
+
+
+def _rgb(cl, palette):
+    rgb = np.full(cl.shape + (3,), 255, np.uint8)
+    for c in range(len(palette)):
+        rgb[cl == c] = palette[c]
+    return rgb
+
+
+def convert(svg_path, **options):
+    """library entry point (same shape as handfill.convert)"""
+    opts = svg2pes.default_options()
+    opts.update(options)
+    args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
+    pat, sp, ti_, pal_hex, stats, cl, palette, T = build(args)
+    buf = io.BytesIO()
+    pe.write_pes(pat, buf, {'pes version': 6})
+    data = buf.getvalue()
+    stats.update(svg2pes.stitch_stats(pe.read_pes(io.BytesIO(data))))
+    return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti_, palette=pal_hex,
+                mask=cl >= 0, rgb=_rgb(cl, palette), ppmm=8)
+
+
+def run_cli(args):
+    """svg2pes.py --mode crewel and crewel.py: write the PES and the two previews"""
+    out = args.output or os.path.splitext(args.input)[0] + '_crewel.pes'
+    pat, sp, ti_, pal_hex, stats, cl, palette, T = build(args)
+    pe.write_pes(pat, out, {'pes version': 6})
+    stats.update(svg2pes.stitch_stats(pe.read_pes(out)))
+    print(f'wrote {out}')
+    print(f"  size {stats['bbox_mm'][0]:.1f} x {stats['bbox_mm'][1]:.1f} mm, {stats['stitches']} stitches, "
+          f"{stats['blocks']} colour blocks {' '.join(pal_hex)}")
+    print(f"  trims (besides colour changes): {stats['trims']}, knots {stats['knot_mm2']} mm2, "
+          f"max stitch {stats['max_len']:.1f} mm, {stats['seconds']} s")
+    if not args.no_preview:
+        base = os.path.splitext(args.preview or out)[0]
+        if base.endswith('_preview'):
+            base = base[:-8]
+        handfill.preview(sp, ti_, pal_hex, cl.shape, 8, base + '_preview.png',
+                         title=f"{os.path.basename(out)}: {stats['stitches']} st, {stats['blocks']} colour blocks, "
+                               f"{stats['trims']} trims")
+        directions_png(cl, palette, T, 8, base + '_directions.png')
+        print(f'previews {base}_preview.png, {base}_directions.png')
 
 
 def directions_png(cl, palette, T, ppmm, path, step_mm=1.6, scale=10):
@@ -534,44 +608,16 @@ def directions_png(cl, palette, T, ppmm, path, step_mm=1.6, scale=10):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('input', help='SVG file')
-    ap.add_argument('output', nargs='?', help='PES file (default <input>_crewel.pes)')
-    ap.add_argument('--size', type=float, default=95.0, help='longest side, mm (default 95, hoop 4x4")')
-    ap.add_argument('--colors', type=int, default=8, help='number of fill thread colours (default 8)')
-    ap.add_argument('--fills-layer', default='fills', help='layer with the colour areas (default fills)')
-    ap.add_argument('--layer', default='outlines', help='layer with the outlines (default outlines)')
-    ap.add_argument('--no-outline', dest='outline', action='store_false', help='do not sew the outlines')
-    ap.add_argument('--outline-color', default='#3a2a20', help='outline thread colour (default #3a2a20)')
-    ap.add_argument('--seed', type=int, default=1, help='random seed (default 1)')
-    ap.add_argument('--no-preview', action='store_true', help='do not write the preview images')
+    ap = svg2pes.build_parser()
+    ap.description = __doc__
     args = ap.parse_args()
-    # only a missing fills layer is made automatically; a drawing without an outlines
-    # layer is sewn without outlines (its dark lines are a fill colour then)
-    src, notes, tmp = layers.prepare(args.input, [args.fills_layer])
-    for n in notes:
-        print('note:', n)
-    out = args.output or os.path.splitext(args.input)[0] + '_crewel.pes'
+    args.mode = 'crewel'
+    tmp = svg2pes.prepare_layers(args)
     try:
-        a = argparse.Namespace(**vars(args)); a.input = src
-        pat, sp, ti_, pal_hex, stats, cl, palette, T = build(a)
+        run_cli(args)
     finally:
         if tmp:
             os.remove(tmp)
-    pe.write_pes(pat, out, {'pes version': 6})
-    stats.update(svg2pes.stitch_stats(pe.read_pes(out)))
-    print(f'wrote {out}')
-    print(f"  size {stats['bbox_mm'][0]:.1f} x {stats['bbox_mm'][1]:.1f} mm, {stats['stitches']} stitches, "
-          f"{stats['blocks']} colour blocks {' '.join(pal_hex)}")
-    print(f"  trims (besides colour changes): {stats['trims']}, knots {stats['knot_mm2']} mm2, "
-          f"max stitch {stats['max_len']:.1f} mm, {stats['seconds']} s")
-    if not args.no_preview:
-        base = os.path.splitext(out)[0]
-        handfill.preview(sp, ti_, pal_hex, cl.shape, 8, base + '_preview.png',
-                         title=f"{os.path.basename(out)}: {stats['stitches']} st, {stats['blocks']} colour blocks, "
-                               f"{stats['trims']} trims")
-        directions_png(cl, palette, T, 8, base + '_directions.png')
-        print(f'previews {base}_preview.png, {base}_directions.png')
 
 
 if __name__ == '__main__':

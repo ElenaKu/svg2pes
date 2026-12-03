@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import svg2pes  # noqa: E402
 import handfill  # noqa: E402
 import crossstitch  # noqa: E402
+import crewel  # noqa: E402
 import layers as layerfix  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'ppmm': 30.0}
@@ -36,7 +37,7 @@ class UserError(Exception):
 HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers'}
 # shown at the top of the form, in this order; everything else goes to "advanced"
 PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'line', 'fill', 'colors', 'hand_style', 'angle',
-           'cross', 'cross_passes', 'bridge', 'stitch']
+           'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'bridge', 'stitch']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
 SHARED = {'mode', 'size', 'ppmm'}
@@ -46,7 +47,8 @@ CHOICE_LABELS = {
              'handfill': 'colour hand-style fill from the fills layer',
              'both': 'fill and outline: colours first, then outlines on top',
              'cross': 'machine cross-stitch from the fills layer',
-             'cross-outline': 'cross-stitch and outline: crosses first, then outlines on top'},
+             'cross-outline': 'cross-stitch and outline: crosses first, then outlines on top',
+             'crewel': 'crewel: long-and-short along the form, knots, stem-stitch outlines'},
     'cross_passes': {4: 'bold: each arm sewn 3 times, like floss', 2: 'light: each arm once'},
     'hand_style': {'hatch': 'hatching: sparse light rows',
                    'longshort': 'long-and-short, like hand embroidery',
@@ -57,7 +59,7 @@ CHOICE_LABELS = {
              'satin': 'satin', 'tatami': 'tatami',
              'contour': 'contour (follows the shape)', 'spiral': 'spiral', 'waves': 'waves',
              'grid': 'grid', 'circles': 'circles', 'light': 'light sparse', 'applique': 'appliqué'},
-    'line': {'run': 'running stitch', 'triple': 'triple stitch', 'satin': 'narrow satin',
+    'line': {'run': 'running stitch', 'triple': 'triple stitch', 'stem': 'stem stitch, like a twisted cord', 'satin': 'narrow satin',
              'satin-var': 'variable-width satin', 'filigree': 'filigree: sparse satin, like in scrolls',
              'zigzag': 'zigzag', 'feather': 'feather stitch',
              'blanket': 'blanket stitch', 'wave': 'wave'},
@@ -65,7 +67,9 @@ CHOICE_LABELS = {
 # form labels and hints; options without a label here show their --help text
 LABELS = {
     'mode': ('What to embroider', 'The colour fill is sewn with soft slanted stitches; in "fill and outline" mode the outlines go '
-             'on top in a separate thread. Cross-stitch turns the fills layer into a grid of crosses'),
+             'on top in a separate thread. Cross-stitch turns the fills layer into a grid of crosses. '
+             'Crewel lays long-and-short stitches along the shapes (petals towards the centre, leaves '
+             'lengthwise), knots in round centres, outlines in stem stitch. Crewel takes a minute or two'),
     'layer': ('SVG layer', 'Which layer to take the outlines from'),
     'outline_source': ('Make missing outlines from',
                        'Only used when the SVG has no "outlines" layer. Auto: stroked lines if there are any, '
@@ -125,6 +129,10 @@ LABELS = {
                      'sewn later. Farther apart: jump with trim. 0: always trim'),
     'cross_min_piece': ('Merge pieces smaller than, crosses', 'Tiny pieces take the colour around them, '
                         'so they need no trim. 1: keep everything'),
+    # crewel mode (crewel.py)
+    'crewel_colors': ('Thread colours', 'Similar shades are merged into this many fill colours'),
+    'crewel_outline': ('Sew the outlines in stem stitch', 'Only when the SVG has an "outlines" layer; '
+                       'without one the dark lines are sewn as a fill colour'),
     'seed': ('Random pattern variant', 'A different number gives a different pattern of irregularities'),
 }
 
@@ -144,13 +152,16 @@ def _modes(dest):
     """modes in which the form shows an option (None = all)"""
     if dest in SHARED:
         return None
+    if dest in crewel.OPTION_DESTS:
+        return ['crewel']
+    extra = ['crewel'] if dest in crewel.SHARED_DESTS else []
     if dest == 'outline_color':
-        return ['both', 'cross-outline']
+        return ['both', 'cross-outline'] + extra
     if dest in crossstitch.OPTION_DESTS:
         return ['cross', 'cross-outline']
     if dest in handfill.OPTION_DESTS:
-        return ['handfill', 'both'] + (['cross', 'cross-outline'] if dest in crossstitch.SHARED_DESTS else [])
-    return ['outlines', 'both', 'cross-outline']
+        return ['handfill', 'both'] + (['cross', 'cross-outline'] if dest in crossstitch.SHARED_DESTS else []) + extra
+    return ['outlines', 'both', 'cross-outline'] + extra
 
 
 def option_schema():
