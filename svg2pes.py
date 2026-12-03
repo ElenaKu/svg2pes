@@ -522,8 +522,15 @@ def match_odd(W, odd, k=12):
     return pairs
 
 
-def eulerize(G, comp):
+def eulerize(G, comp, passes=1):
     H = G.subgraph(comp).copy()
+    if passes == 2:
+        # redwork / bluework: every line is sewn exactly twice (there and back
+        # in the same holes), so all lines look equally bold. Doubling every
+        # edge makes every node even -> no extra travel is needed.
+        for u, v, d in list(H.edges(data=True)):
+            if not d.get('bridge'):
+                H.add_edge(u, v, **dict(d))
     W = nx.Graph()
     for u, v, d in H.edges(data=True):
         w = edge_len(d['pts'])
@@ -546,11 +553,11 @@ def eulerize(G, comp):
     return H, start_end
 
 
-def route(G, comps, start_xy):
+def route(G, comps, start_xy, passes=1):
     """order components (nearest first) and produce list of polylines,
     each polyline = one continuous jump-free run."""
     runs = []
-    todo = [eulerize(G, c) for c in comps]
+    todo = [eulerize(G, c, passes) for c in comps]
     cur = np.array(start_xy, float)
     while todo:
         best = None
@@ -672,7 +679,7 @@ def build(args):
         b = v if a == u else u
         d['free'] = (G.degree(a) == 1, G.degree(b) == 1)
     cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
-    runs = route(G, comps, (cx, cy))
+    runs = route(G, comps, (cx, cy), getattr(args, 'passes', 1))
 
     pat = pe.EmbPattern()
     pat.add_thread({'color': 0x000000, 'name': 'Black'})
@@ -877,6 +884,9 @@ def build_parser():
     ap.add_argument('--min-piece', type=float, default=1.5, help='drop separate pieces shorter than this, mm')
     ap.add_argument('--smooth', type=float, default=3.0, help='line smoothing strength')
     ap.add_argument('--ppmm', type=float, default=20.0, help='raster resolution, px per mm')
+    ap.add_argument('--passes', type=int, choices=[1, 2], default=1,
+                    help='1: each line once, extra passes only where the route needs them (default). '
+                         '2: redwork style, every line sewn exactly twice, so all lines look equally bold')
     ap.add_argument('--line', choices=list(styles.LINE_STYLES), default='run',
                     help='line style: run = running stitch; triple = bean stitch (3 passes); satin = narrow satin of --line-width; satin-var = satin following the original line thickness; zigzag, feather, blanket, wave = decorative')
     ap.add_argument('--line-width', type=float, default=1.0, help='width of satin / zigzag / decorative lines, mm (satin-var: width of a typical line)')
