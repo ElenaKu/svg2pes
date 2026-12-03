@@ -140,6 +140,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <button class="small" id="reset" type="button" style="margin-top:12px">Сбросить к значениям по умолчанию</button>
       </details>
       <button class="primary" id="go" disabled>Конвертировать</button>
+      <div class="hint" id="loadState" style="display:none" role="status"></div>
     </div>
   </section>
 
@@ -178,8 +179,9 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
     </div>
   </section>
 </main>
-<footer>Файлы обрабатываются только на время конвертации и нигде не сохраняются.</footer>
+<footer id="foot">Файлы обрабатываются только на время конвертации и нигде не сохраняются.</footer>
 
+<script src="static/config.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -190,6 +192,84 @@ const BRIDGE_NONE = 1000;     // "no jumps" value of --bridge
 
 let schema = [], file = null, aspect = null, layers = [], result = null;
 let view = 'thread', sizeTouched = false;
+
+// ------------------------------------------------------------------ backend
+// 'server': FastAPI (web/app.py). 'browser': the same Python converter in Pyodide,
+// in a Web Worker (static/worker.js); used on GitHub Pages, where there is no server.
+// static/config.js sets window.SVG2PES; ?backend=browser&py=...&static=... override it.
+const CFG = Object.assign({ backend: 'server', py: 'py/', static: 'static/' }, window.SVG2PES || {});
+for (const [k, v] of new URLSearchParams(location.search)) if (k in CFG) CFG[k] = v;
+const BROWSER = CFG.backend === 'browser';
+let worker = null, wseq = 0, pyReady = false, pyLoad = '';
+const wwait = {};
+
+function startWorker() {
+  worker = new Worker(CFG.static + 'worker.js');
+  worker.onmessage = ({ data: m }) => {
+    if (m.progress !== undefined) {
+      pyLoad = m.pct >= 100 ? '' : `${m.progress} ${m.pct}%`;
+      showLoad();
+      return;
+    }
+    const w = wwait[m.id]; delete wwait[m.id];
+    if (w) m.ok ? w.resolve(m.result) : w.reject(new Error(m.error));
+  };
+  worker.onerror = e => { pyLoad = ''; showLoad('Не удалось запустить программу: ' + (e.message || 'ошибка')); };
+  wcall('init', { pyBase: new URL(CFG.py, location.href).href })
+    .then(() => { pyReady = true; showLoad(); })
+    .catch(e => showLoad(e.message));
+}
+function wcall(cmd, args = {}) {
+  return new Promise((resolve, reject) => {
+    const id = ++wseq; wwait[id] = { resolve, reject };
+    worker.postMessage(Object.assign({ id, cmd }, args));
+  });
+}
+function showLoad(err) {
+  const el = $('loadState');
+  if (!el) return;
+  const t = err || (pyLoad ? `${pyLoad}. Первый раз это занимает до минуты, потом программа берётся из кэша.` : '');
+  el.textContent = t; el.style.display = t ? '' : 'none';
+  el.style.color = err ? 'var(--err)' : '';
+}
+
+const api = BROWSER ? {
+  async options() {
+    try {                                  // pre-built at deploy time, so the form shows at once
+      const r = await fetch(CFG.static + 'options.json');
+      if (r.ok) return await r.json();
+    } catch (e) { /* fall back to Python */ }
+    return wcall('options');
+  },
+  async inspect(f, layer, fills_layer, mode) {
+    return wcall('inspect', { svg: await f.text(), layer, fills_layer, mode });
+  },
+  async convert(f, options) {
+    return wcall('convert', { svg: await f.text(), options });
+  },
+} : {
+  async options() { return (await fetch('api/options')).json(); },
+  async inspect(f, layer, fills_layer, mode) {
+    const fd = new FormData(); fd.append('file', f);
+    fd.append('layer', layer); fd.append('fills_layer', fills_layer); fd.append('mode', mode);
+    return post('api/inspect', fd);
+  },
+  async convert(f, options) {
+    const fd = new FormData(); fd.append('file', f); fd.append('options', JSON.stringify(options));
+    return post('api/convert', fd);
+  },
+};
+async function post(url, fd) {
+  const r = await fetch(url, { method: 'POST', body: fd });
+  const j = await r.json().catch(() => ({ detail: r.statusText }));
+  if (!r.ok) throw new Error(j.detail || r.statusText);
+  return j;
+}
+if (BROWSER) {
+  $('foot').textContent = 'Всё считается прямо в браузере, файлы никуда не отправляются. '
+    + 'Первый запуск загружает программу (около 40 МБ), дальше она берётся из кэша.';
+  startWorker();
+}
 
 // ------------------------------------------------------------------ options
 function store(k, v) { try { localStorage.setItem('svg2pes.' + k, JSON.stringify(v)); } catch (e) {} }
@@ -283,8 +363,7 @@ function collect() {
 }
 
 async function initOptions() {
-  const r = await fetch('api/options');
-  schema = (await r.json()).options;
+  schema = (await api.options()).options;
   for (const o of schema) (o.primary ? $('primary') : $('advanced')).appendChild(inputFor(o));
   const saved = load('opts') || {};
   for (const o of schema) if (o.name !== 'layer' && o.name !== 'fills_layer' && o.name !== 'size' && saved[o.name] !== undefined) setValue(o, saved[o.name]);
@@ -376,14 +455,11 @@ function renderThumb(only) {
 
 async function inspect(fresh) {
   if (!file) return;
-  const fd = new FormData(); fd.append('file', file);
-  fd.append('layer', fresh ? '' : $('opt_layer').value);
-  fd.append('fills_layer', fresh || !$('opt_fills_layer') ? '' : $('opt_fills_layer').value);
-  fd.append('mode', mode());
+  const want = file;
   try {
-    const r = await fetch('api/inspect', { method: 'POST', body: fd });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.detail || r.statusText);
+    const j = await api.inspect(file, fresh ? '' : $('opt_layer').value,
+                                fresh || !$('opt_fills_layer') ? '' : $('opt_fills_layer').value, mode());
+    if (want !== file) return;             // another file was picked meanwhile
     layers = j.layers; aspect = j.aspect;
     const sel = $('opt_layer'); sel.innerHTML = '';
     for (const l of layers) sel.add(new Option(l.label === l.id ? l.id : `${l.label} (${l.id})`, l.id));
@@ -408,15 +484,17 @@ $('go').onclick = async () => {
   if (!file) return;
   const opts = collect();
   store('opts', opts);
-  const fd = new FormData(); fd.append('file', file); fd.append('options', JSON.stringify(opts));
   $('go').disabled = true; $('busy').classList.add('on');
   const t0 = Date.now();
-  const tick = setInterval(() => { $('busyText').textContent = `Конвертирую… ${Math.round((Date.now() - t0) / 1000)} с`; }, 500);
+  let t1 = BROWSER && !pyReady ? 0 : t0;     // conversion time excludes loading the program
+  const tick = setInterval(() => {
+    if (!t1 && pyReady) t1 = Date.now();
+    $('busyText').textContent = !t1 ? (pyLoad || 'Загружаю программу…')
+      : `Конвертирую… ${Math.round((Date.now() - t1) / 1000)} с`;
+  }, 500);
   try {
-    const r = await fetch('api/convert', { method: 'POST', body: fd });
-    const j = await r.json().catch(() => ({ detail: r.statusText }));
-    if (!r.ok) throw new Error(j.detail || r.statusText);
-    result = j; result.secs = (Date.now() - t0) / 1000;
+    const j = await api.convert(file, opts);
+    result = j; result.secs = (Date.now() - (t1 || t0)) / 1000;
     $('empty').style.display = 'none';
     const n = j.path.x.length;
     $('prog').max = n; $('prog').value = n; $('prog').disabled = false; $('play').disabled = false;
@@ -671,7 +749,7 @@ const up = e => { ptrs.delete(e.pointerId); pinch = null; if (!ptrs.size) cv.cla
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('dblclick', () => { resetView(); draw(); });
 
-initOptions().catch(e => setMsgs([['err', 'Сервер недоступен: ' + e.message]]));
+initOptions().catch(e => setMsgs([['err', (BROWSER ? 'Не удалось загрузить программу: ' : 'Сервер недоступен: ') + e.message]]));
 </script>
 </body>
 </html>

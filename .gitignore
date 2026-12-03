@@ -5,3 +5,4 @@ venv/
 *.pes
 *_preview.png
 *.svg
+_site/

@@ -1,0 +1,109 @@
+// svg2pes in the browser: runs the same Python converter (svg2pes.py + web/core.py)
+// inside Pyodide, in a Web Worker so the page stays responsive.
+//
+// Messages from the page:
+//   {id, cmd: 'init', pyBase}            load Python, packages and the converter sources
+//   {id, cmd: 'options'}                 option schema (same as GET /api/options)
+//   {id, cmd: 'inspect', svg, layer, fills_layer, mode}   (same as POST /api/inspect)
+//   {id, cmd: 'convert', svg, options}   (same as POST /api/convert)
+// Replies: {id, ok: true, result} | {id, ok: false, error}; while loading also
+// {progress: 'text', pct: 0..100}.
+'use strict';
+
+const PYODIDE_VERSION = '0.29.5';
+const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
+const PACKAGES = ['numpy', 'scipy', 'scikit-image', 'networkx', 'shapely', 'pillow',
+                  'opencv-python', 'micropip'];
+const PYPI = ['pyembroidery==1.5.1', 'svgelements==1.9.6'];
+const SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'web/core.py'];
+
+let py = null, loading = null;
+
+function progress(text, pct) { postMessage({ progress: text, pct }); }
+
+async function load(pyBase) {
+  progress('Загружаю Python…', 2);
+  importScripts(PYODIDE_URL + 'pyodide.js');
+  const p = await loadPyodide({ indexURL: PYODIDE_URL });
+  let n = 0;
+  const total = 24;            // roughly the number of wheels incl. dependencies
+  await p.loadPackage(PACKAGES, {
+    messageCallback: m => {
+      if (/^Loaded /.test(m)) n++;
+      progress('Загружаю библиотеки…', 10 + Math.min(75, Math.round(75 * n / total)));
+    },
+    errorCallback: m => console.warn(m),
+  });
+  progress('Загружаю библиотеки вышивки…', 88);
+  const micropip = p.pyimport('micropip');
+  await micropip.install(PYPI);
+  progress('Загружаю конвертер…', 94);
+  p.FS.mkdirTree('/app/web');
+  await Promise.all(SOURCES.map(async f => {
+    const r = await fetch(new URL(f, pyBase), { cache: 'no-cache' });
+    if (!r.ok) throw new Error(`${f}: ${r.status}`);
+    p.FS.writeFile('/app/' + f, await r.text());
+  }));
+  p.runPython(`
+import sys, json
+sys.path[:0] = ['/app', '/app/web']
+import core
+
+def _call(fn, *a):
+    try:
+        return json.dumps({'ok': True, 'result': fn(*a)})
+    except core.UserError as e:
+        return json.dumps({'ok': False, 'error': e.message})
+
+_inspect = core.inspect
+
+def _clean_and_convert(path, raw):
+    return core.convert(path, core.clean_options(json.loads(raw)))
+`);
+  progress('Готово', 100);
+  py = p;
+}
+
+function call(fn, ...args) {
+  const f = py.globals.get(fn), c = py.globals.get('_call');
+  const out = JSON.parse(c(f, ...args));
+  f.destroy(); c.destroy();
+  if (!out.ok) throw new Error(out.error);
+  return out.result;
+}
+
+function writeSvg(svg) {
+  if (svg.length > 15 * 1024 * 1024) throw new Error('Файл больше 15 МБ');
+  if (!svg.slice(0, 65536).includes('<svg')) throw new Error('Это не похоже на SVG-файл');
+  py.FS.writeFile('/tmp/in.svg', svg);
+  return '/tmp/in.svg';
+}
+
+onmessage = async ({ data: m }) => {
+  try {
+    let result;
+    if (m.cmd === 'init') {
+      loading = loading || load(m.pyBase);
+      await loading;
+      result = { version: PYODIDE_VERSION };
+    } else {
+      if (!loading) throw new Error('worker not initialised');
+      await loading;
+      if (m.cmd === 'options') {
+        result = { options: JSON.parse(py.runPython('json.dumps(core.option_schema())')) };
+      } else if (m.cmd === 'inspect') {
+        result = call('_inspect', writeSvg(m.svg), m.layer || '', m.fills_layer || '', m.mode || 'outlines');
+      } else if (m.cmd === 'convert') {
+        result = call('_clean_and_convert', writeSvg(m.svg), JSON.stringify(m.options || {}));
+      } else {
+        throw new Error('unknown command ' + m.cmd);
+      }
+    }
+    postMessage({ id: m.id, ok: true, result });
+  } catch (e) {
+    let msg = String(e && e.message || e);
+    if (/Failed to fetch|NetworkError|importScripts/.test(msg))
+      msg = 'Не удалось загрузить программу. Проверьте интернет и обновите страницу.';
+    postMessage({ id: m.id, ok: false, error: msg });
+  }
+};
