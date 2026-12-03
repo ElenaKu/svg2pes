@@ -62,9 +62,9 @@ def clean_options(raw):
 async def _save_upload(file: UploadFile) -> str:
     data = await file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
-        raise HTTPException(413, f'Файл больше {MAX_UPLOAD // (1024 * 1024)} МБ')
+        raise HTTPException(413, f'File is larger than {MAX_UPLOAD // (1024 * 1024)} MB')
     if b'<svg' not in data[:65536]:
-        raise HTTPException(400, 'Это не похоже на SVG-файл')
+        raise HTTPException(400, 'This does not look like an SVG file')
     fd, path = tempfile.mkstemp(suffix='.svg')
     with os.fdopen(fd, 'wb') as f:
         f.write(data)
@@ -104,7 +104,7 @@ async def api_convert(file: UploadFile = File(...), options: str = Form('{}')):
         raw = json.loads(options)
         assert isinstance(raw, dict)
     except (ValueError, AssertionError):
-        raise HTTPException(400, 'options должен быть JSON-объектом')
+        raise HTTPException(400, 'options must be a JSON object')
     opts = clean_options(raw)
     path = await _save_upload(file)
     try:

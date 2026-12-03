@@ -1,23 +1,23 @@
-# Веб-интерфейс SVG → PES: запуск и хостинг
+# SVG → PES web interface: running and hosting
 
-Сайт можно запускать двумя способами, страница одна и та же:
+The site can run in two ways; the page is the same:
 
-* **В браузере, без сервера (GitHub Pages).** Программа на Python работает прямо в браузере через Pyodide. Адрес: https://elenaku.github.io/svg2pes/. Обновляется сам после каждого слияния в `main`.
-* **На сервере (FastAPI).** Конвертация идёт на сервере, нужен хостинг с Python или Docker. Варианты ниже.
+* **In the browser, no server (GitHub Pages).** The Python program runs right in the browser via Pyodide. Address: https://elenaku.github.io/svg2pes/. Updated automatically after every merge into `main`.
+* **On a server (FastAPI).** Conversion runs on the server; you need hosting with Python or Docker. Options below.
 
-## GitHub Pages (без сервера)
+## GitHub Pages (no server)
 
-Один раз включить: в репозитории **Settings → Pages → Build and deployment → Source: GitHub Actions**. После этого workflow `.github/workflows/pages.yml` собирает сайт (`python web/build_pages.py`) и публикует его при каждом пуше в `main`; запустить вручную можно во вкладке **Actions → GitHub Pages → Run workflow**.
+One-time setup: in the repository, **Settings → Pages → Build and deployment → Source: GitHub Actions**. After that the `.github/workflows/pages.yml` workflow builds the site (`python web/build_pages.py`) and publishes it on every push to `main`; to run it by hand use **Actions → GitHub Pages → Run workflow**.
 
-Как это работает: `web/static/worker.js` в фоне загружает Pyodide 0.29.5 и библиотеки с cdn.jsdelivr.net (около 60 МБ, браузер их кэширует, повторные открытия быстрые), затем исходники конвертера. Файлы никуда не отправляются. На компьютере загрузка занимает 10–30 с, конвертация примерно в 1,5–2 раза дольше, чем на сервере; на телефоне медленнее.
+How it works: `web/static/worker.js` loads Pyodide 0.29.5 and the libraries from cdn.jsdelivr.net in the background (about 60 MB; the browser caches them, so later visits are fast), then the converter sources. Files are never uploaded. On a computer loading takes 10–30 s, and conversion is about 1.5–2 times slower than on a server; slower still on a phone.
 
-Проверить сборку у себя: `python web/build_pages.py _site`, затем `python -m http.server -d _site 8000` и открыть http://localhost:8000.
+To try the build locally: `python web/build_pages.py _site`, then `python -m http.server -d _site 8000` and open http://localhost:8000.
 
-Общая логика (параметры формы, проверка значений, конвертация) лежит в `web/core.py` и используется и сервером, и браузерной версией.
+The shared logic (form options, value checks, conversion) lives in `web/core.py` and is used by both the server and the browser version.
 
-Что умеет страница: загрузить SVG, выбрать слой и пяльцы (размер подбирается сам), выбрать режим мостиков, тонкие настройки в разделе «Дополнительно», посмотреть превью вышивки и маршрут иглы с анимацией, статистику (стежки, прыжки, размер, время) и скачать PES. Файлы на сервере не сохраняются.
+What the page does: load an SVG, choose the layer and the hoop (the size is fitted automatically), choose the bridge mode, fine-tune under "Advanced", view the embroidery preview and an animated needle route, see stats (stitches, jumps, size, time) and download the PES. Files are not stored on the server.
 
-## Запустить у себя на компьютере
+## Run on your own computer
 
 Windows:
 
@@ -26,7 +26,7 @@ py -m pip install -r web\requirements.txt
 py -m uvicorn web.app:app --port 8000
 ```
 
-Linux/macOS: то же с `python3`. Затем откройте http://localhost:8000.
+Linux/macOS: the same with `python3`. Then open http://localhost:8000.
 
 ## Docker
 
@@ -35,32 +35,32 @@ docker build -t svg2pes .
 docker run -p 8000:8000 svg2pes
 ```
 
-Образ слушает порт из переменной `PORT` (по умолчанию 8000), так что его без изменений принимают Render, Railway, Fly.io, Google Cloud Run и Hugging Face Spaces.
+The image listens on the port from the `PORT` variable (8000 by default), so Render, Railway, Fly.io, Google Cloud Run and Hugging Face Spaces accept it unchanged.
 
-## Куда выложить
+## Where to host the server version
 
-Одна конвертация занимает 5–15 секунд и около 200 МБ памяти на дизайн 4×4" (больше для крупных пялец). Тарифа с 512 МБ хватает для одной конвертации за раз.
+One conversion takes 5–15 seconds and about 200 MB of memory for a 4×4" design (more for larger hoops). A 512 MB plan is enough for one conversion at a time.
 
-| Вариант | Цена | Плюсы | Минусы |
+| Option | Price | Pros | Cons |
 |---|---|---|---|
-| **Render** (render.com) | бесплатно / от $7 в мес. | В репозитории уже есть `render.yaml`: New → Blueprint → выбрать репозиторий, и всё | Бесплатный тариф засыпает через 15 минут без посещений, первое открытие ~1 минута; 512 МБ памяти |
-| **Hugging Face Spaces** (Docker) | бесплатно | 2 vCPU и 16 ГБ памяти бесплатно, хватает с запасом | Адрес вида `имя-svg2pes.hf.space`; засыпает после 48 ч без посещений |
-| **Railway** / **Fly.io** | от ~$5 в мес. | Не засыпает, свой домен | Нужна карта |
-| **VPS** (Hetzner, Timeweb, Selectel и т. п.) | от ~300–500 ₽ в мес. | Полный контроль, свой домен | Нужно самой обновлять сервер |
+| **Render** (render.com) | free / from $7 a month | The repository already has `render.yaml`: New → Blueprint → pick the repository, done | The free plan sleeps after 15 minutes without visits, first load ~1 minute; 512 MB memory |
+| **Hugging Face Spaces** (Docker) | free | 2 vCPU and 16 GB memory for free, plenty | Address like `name-svg2pes.hf.space`; sleeps after 48 h without visits |
+| **Railway** / **Fly.io** | from ~$5 a month | Does not sleep, custom domain | Needs a card |
+| **VPS** (Hetzner, DigitalOcean, etc.) | from ~$4–6 a month | Full control, custom domain | You update the server yourself |
 
 ### Render
 
-1. Зайти на render.com через GitHub.
-2. New → Blueprint → выбрать репозиторий `svg2pes`. Render прочитает `render.yaml` и соберёт Docker-образ.
-3. Через несколько минут сайт будет доступен по адресу вида `https://svg2pes.onrender.com`. После каждого коммита в `main` он обновится сам.
+1. Sign in to render.com with GitHub.
+2. New → Blueprint → pick the `svg2pes` repository. Render reads `render.yaml` and builds the Docker image.
+3. A few minutes later the site is available at an address like `https://svg2pes.onrender.com`. It updates itself after every commit to `main`.
 
 ### Hugging Face Spaces
 
 1. huggingface.co → New Space → SDK: **Docker** → Blank.
-2. Загрузить в Space файлы `Dockerfile`, `svg2pes.py`, `requirements.txt` и папку `web/` (или связать с GitHub).
-3. В начало `README.md` самого Space добавить строку `app_port: 8000` в блок настроек.
+2. Upload `Dockerfile`, the `*.py` files, `requirements.txt` and the `web/` folder to the Space (or link it to GitHub).
+3. Add the line `app_port: 8000` to the settings block at the top of the Space's own `README.md`.
 
-### VPS с Docker
+### VPS with Docker
 
 ```
 git clone https://github.com/ElenaKu/svg2pes && cd svg2pes
@@ -68,20 +68,20 @@ docker build -t svg2pes .
 docker run -d --restart unless-stopped -p 80:8000 svg2pes
 ```
 
-Для HTTPS и своего домена поставьте перед ним Caddy: в `Caddyfile` одна строка `мойдомен.ru { reverse_proxy localhost:8000 }`, тогда контейнер запускайте с `-p 127.0.0.1:8000:8000`.
+For HTTPS and a custom domain put Caddy in front: a `Caddyfile` with one line `mydomain.com { reverse_proxy localhost:8000 }`, and start the container with `-p 127.0.0.1:8000:8000`.
 
-## Настройки через переменные окружения
+## Settings via environment variables
 
-| Переменная | По умолчанию | Что делает |
+| Variable | Default | What it does |
 |---|---|---|
-| `PORT` | 8000 | Порт сервера |
-| `MAX_JOBS` | 2 | Сколько конвертаций идёт одновременно (остальные ждут). На 512 МБ памяти ставьте 1 |
-| `MAX_UPLOAD_MB` | 15 | Самый большой принимаемый SVG |
-| `MAX_SIZE_MM` | 300 | Самый большой размер дизайна |
-| `MAX_PPMM` | 30 | Самое большое разрешение растра |
+| `PORT` | 8000 | Server port |
+| `MAX_JOBS` | 2 | How many conversions run at once (the rest wait). Use 1 with 512 MB of memory |
+| `MAX_UPLOAD_MB` | 15 | Largest accepted SVG |
+| `MAX_SIZE_MM` | 300 | Largest design size |
+| `MAX_PPMM` | 30 | Largest raster resolution |
 
-## Как устроено
+## How it is built
 
-- `svg2pes.py` можно вызывать как библиотеку: `svg2pes.convert("file.svg", size=95, bridge=1.5)` возвращает PES в байтах, статистику и точки стежков.
-- Форма на сайте строится из параметров командной строки (`svg2pes.build_parser()`), поэтому новый параметр конвертера, например режим заливки, сразу появляется на странице. Русское название для него добавляется в `LABELS` в `web/app.py`.
-- API: `GET /api/options`, `POST /api/inspect`, `POST /api/convert`; документация по адресу `/api/docs`.
+- `svg2pes.py` can be used as a library: `svg2pes.convert("file.svg", size=95, bridge=1.5)` returns the PES bytes, stats and stitch points.
+- The form on the site is generated from the command-line options (`svg2pes.build_parser()`), so a new converter option appears on the page right away. Its display name and hint go into `LABELS` in `web/core.py`.
+- API: `GET /api/options`, `POST /api/inspect`, `POST /api/convert`; docs at `/api/docs`.
