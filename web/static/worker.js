@@ -25,15 +25,15 @@ async function load(pyBase) {
   progress('Загружаю Python…', 2);
   importScripts(PYODIDE_URL + 'pyodide.js');
   const p = await loadPyodide({ indexURL: PYODIDE_URL });
-  let n = 0;
-  const total = 24;            // roughly the number of wheels incl. dependencies
-  await p.loadPackage(PACKAGES, {
-    messageCallback: m => {
-      if (/^Loaded /.test(m)) n++;
-      progress('Загружаю библиотеки…', 10 + Math.min(75, Math.round(75 * n / total)));
-    },
-    errorCallback: m => console.warn(m),
-  });
+  // loadPackage reports all wheels in one message, so show time-based progress
+  const t0 = Date.now();
+  const tick = setInterval(() => progress('Загружаю библиотеки…',
+    10 + Math.round(75 * (1 - Math.exp(-(Date.now() - t0) / 15000)))), 700);
+  try {
+    await p.loadPackage(PACKAGES, { messageCallback: () => {}, errorCallback: m => console.warn(m) });
+  } finally {
+    clearInterval(tick);
+  }
   progress('Загружаю библиотеки вышивки…', 88);
   const micropip = p.pyimport('micropip');
   await micropip.install(PYPI);
