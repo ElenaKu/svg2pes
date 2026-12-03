@@ -1020,11 +1020,12 @@ def build_parser():
     """all converter options; the web UI builds its form from this parser"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('input'); ap.add_argument('output', nargs='?', help='default: same name as input, .pes')
-    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross'], default='outlines',
+    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline'], default='outlines',
                     help='outlines: running stitch along the outlines layer (default); '
                          'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py); '
                          'both: the colour areas first, then the outlines on top in --outline-color; '
-                         'cross: machine cross-stitch from the fills layer (see crossstitch.py)')
+                         'cross: machine cross-stitch from the fills layer (see crossstitch.py); '
+                         'cross-outline: the crosses first, then the outlines on top in --outline-color')
     ap.add_argument('--layer', default='outlines', help='SVG layer id (default outlines)')
     ap.add_argument('--outline-source', choices=list(layers.OUTLINE_SOURCES), default='auto',
                     help='when the SVG has no "outlines" layer, make one from: strokes = stroked lines; '
@@ -1094,7 +1095,7 @@ def convert(svg_path, **options):
                                                                     opts['fills_layer']),
                                      opts['outline_source'])
     try:
-        if opts['mode'] == 'cross':
+        if opts['mode'] in ('cross', 'cross-outline'):
             import crossstitch
             res = crossstitch.convert(src, **opts)
         elif opts['mode'] in ('handfill', 'both'):
@@ -1136,14 +1137,15 @@ def prepare_layers(args):
 def main():
     args = build_parser().parse_args()
     if not args.output:
-        suffix = {'handfill': '_hand.pes', 'both': '_both.pes', 'cross': '_cross.pes'}.get(args.mode, '.pes')
+        suffix = {'handfill': '_hand.pes', 'both': '_both.pes', 'cross': '_cross.pes',
+                  'cross-outline': '_cross_outline.pes'}.get(args.mode, '.pes')
         args.output = os.path.splitext(args.input)[0] + suffix
     if not args.preview and not args.no_preview:
         args.preview = os.path.splitext(args.output)[0] + '_preview.png'
     name = os.path.basename(args.input)
     tmp = prepare_layers(args)
     try:
-        if args.mode == 'cross':
+        if args.mode in ('cross', 'cross-outline'):
             import crossstitch
             return crossstitch.run_cli(args)
         if args.mode in ('handfill', 'both'):

@@ -24,6 +24,7 @@ How the thread runs (the structure of a classic machine cross-stitch file):
     python crossstitch.py flower.svg                 # -> flower_cross.pes + flower_cross_preview.png
     python crossstitch.py flower.svg --cross 2.5 --colors 6
     python svg2pes.py flower.svg --mode cross        # same, through the main CLI
+    python svg2pes.py flower.svg --mode cross-outline   # crosses, then the outlines layer on top
 
 Pure Python (numpy / scipy / pyembroidery), shares the colour handling of
 handfill.py (--fills-layer, --colors, --min-area, --grow, --seed).
@@ -329,7 +330,8 @@ def build(args):
     groups = getattr(args, 'groups', None) or handfill.fill_groups(args.input, args.fills_layer)
     cl, palette, w_mm, h_mm, _ = handfill.label_map(groups, args.size, ppmm, max(1, args.colors),
                                                     args.min_area, args.grow, args.seed,
-                                                    getattr(args, 'bbox', None))
+                                                    getattr(args, 'bbox', None),
+                                                    getattr(args, 'under_polys', None))
     cells, gx, gy = cell_grid(cl, len(palette), ppmm, cell, w_mm, h_mm, cover)
     cells = merge_specks(cells, int(args.cross_min_piece))
     if not (cells >= 0).any():
@@ -402,6 +404,50 @@ def build(args):
     return pat, stitch_pts, thread_idx, stats, lbl >= 0, rgb
 
 
+def build_with_outlines(args):
+    """--mode cross-outline: the crosses first, then the outlines layer on top in
+    --outline-color (running stitch or any --line style). Both layers share one frame
+    so they register exactly; the colours are grown under the lines first, so the
+    cells along a line get a cross instead of a gap."""
+    import cv2
+    groups = handfill.fill_groups(args.input, args.fills_layer)
+    opolys, _ = svg2pes.outline_polygons(args.input, args.layer)
+    allp = np.vstack([p for _, ps in groups for p in ps] + list(opolys))
+    bbox = (*allp.min(0), *allp.max(0))
+    a1 = argparse.Namespace(**vars(args)); a1.bbox = bbox; a1.under_polys = opolys; a1.groups = groups
+    pat, sp, ti, stats, mask_f, rgb = build(a1)
+    a2 = argparse.Namespace(**vars(args)); a2.bbox = bbox
+    pat_o, sp_o, st_o, mask_o = svg2pes.build(a2)
+    col = handfill._hexrgb(args.outline_color)
+    while pat.stitches and (pat.stitches[-1][2] & pe.COMMAND_MASK) == pe.END:
+        pat.stitches.pop()
+    pat.add_command(pe.COLOR_CHANGE)
+    pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'name': 'Outline', 'hex': handfill._hex(col)})
+    body = [s_ for s_ in pat_o.stitches if (s_[2] & pe.COMMAND_MASK) != pe.END]
+    first = next(s_ for s_ in body if (s_[2] & pe.COMMAND_MASK) == pe.STITCH)
+    pat.add_stitch_absolute(pe.JUMP, first[0], first[1])
+    for x, y, c in body:
+        pat.stitches.append([x, y, c])
+    pat.add_command(pe.END)
+    k = len(stats['palette'])
+    if sp_o:
+        sp.append((sp_o[0][0], sp_o[0][1], 'jump')); ti.append(k)
+        sp.extend(sp_o); ti.extend([k] * len(sp_o))
+    lines = cv2.resize(mask_o.astype(np.uint8), (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_AREA) > 0
+    rgb[lines] = col
+    stats['palette'].append(dict(hex=handfill._hex(col), crosses=0, area_mm2=0.0, runs=st_o['runs'], outline=True))
+    stats['colors'] += 1
+    stats['cross_jumps'] = stats['jumps']
+    stats['outline_jumps'] = st_o['jumps']
+    stats['jumps'] += st_o['jumps']; stats['trims'] += st_o['trims']
+    stats['outline_mm'] = st_o['total_mm']
+    return pat, sp, ti, stats, mask_f | lines, rgb
+
+
+def _build_any(args):
+    return build_with_outlines(args) if getattr(args, 'mode', 'cross') == 'cross-outline' else build(args)
+
+
 # ----------------------------------------------------------------------------
 # 4. entry points
 # ----------------------------------------------------------------------------
@@ -410,7 +456,7 @@ def convert(svg_path, **options):
     opts = svg2pes.default_options()
     opts.update(options)
     args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
-    pat, sp, ti, stats, mask, rgb = build(args)
+    pat, sp, ti, stats, mask, rgb = _build_any(args)
     buf = io.BytesIO()
     pe.write_pes(pat, buf, {'pes version': 6})
     data = buf.getvalue()
@@ -425,7 +471,7 @@ def run_cli(args):
         args.output = os.path.splitext(args.input)[0] + '_cross.pes'
     if not args.preview and not args.no_preview:
         args.preview = os.path.splitext(args.output)[0] + '_preview.png'
-    pat, sp, ti, stats, mask, rgb = build(args)
+    pat, sp, ti, stats, mask, rgb = _build_any(args)
     pe.write_pes(pat, args.output, {'pes version': 6})
     stats.update(svg2pes.stitch_stats(pe.read_pes(args.output)))
     pal = [p['hex'] for p in stats['palette']]
@@ -435,8 +481,10 @@ def run_cli(args):
           f"every arm covered {stats['cross_passes']}x")
     print(f"  {stats['stitches']} stitches, {stats['colors']} colours, jumps+trims inside colours: "
           f"{stats['jumps']}, hidden travel {stats['travel_hidden_mm'] / 10:.1f} cm")
+    if 'outline_jumps' in stats:
+        print(f"  outlines on top ({args.line}): {stats['outline_mm'] / 10:.1f} cm, jumps+trims {stats['outline_jumps']}")
     for p in stats['palette']:
-        print(f"    {p['hex']}  {p['crosses']} crosses, pieces {p['runs']}")
+        print(f"    {p['hex']}  " + ('outlines' if p.get('outline') else f"{p['crosses']} crosses, pieces {p['runs']}"))
     if args.preview:
         handfill.preview(sp, ti, pal, mask.shape, min(float(args.ppmm), 12.0), args.preview,
                          title=f"{os.path.basename(args.output)}: {stats['stitches']} st, "

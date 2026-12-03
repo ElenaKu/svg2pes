@@ -45,7 +45,8 @@ CHOICE_LABELS = {
     'mode': {'outlines': 'outlines: running stitch along the outlines layer',
              'handfill': 'colour hand-style fill from the fills layer',
              'both': 'fill and outline: colours first, then outlines on top',
-             'cross': 'machine cross-stitch from the fills layer'},
+             'cross': 'machine cross-stitch from the fills layer',
+             'cross-outline': 'cross-stitch and outline: crosses first, then outlines on top'},
     'cross_passes': {4: 'bold: each arm sewn 3 times, like floss', 2: 'light: each arm once'},
     'hand_style': {'hatch': 'hatching: sparse light rows',
                    'longshort': 'long-and-short, like hand embroidery',
@@ -144,12 +145,12 @@ def _modes(dest):
     if dest in SHARED:
         return None
     if dest == 'outline_color':
-        return ['both']
+        return ['both', 'cross-outline']
     if dest in crossstitch.OPTION_DESTS:
-        return ['cross']
+        return ['cross', 'cross-outline']
     if dest in handfill.OPTION_DESTS:
-        return ['handfill', 'both'] + (['cross'] if dest in crossstitch.SHARED_DESTS else [])
-    return ['outlines', 'both']
+        return ['handfill', 'both'] + (['cross', 'cross-outline'] if dest in crossstitch.SHARED_DESTS else [])
+    return ['outlines', 'both', 'cross-outline']
 
 
 def option_schema():
