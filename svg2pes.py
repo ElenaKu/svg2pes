@@ -860,10 +860,12 @@ def build_parser():
     """all converter options; the web UI builds its form from this parser"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('input'); ap.add_argument('output', nargs='?', help='default: same name as input, .pes')
-    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both'], default='outlines',
+    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross'], default='outlines',
                     help='outlines: running stitch along the outlines layer (default); '
                          'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py); '
-                         'both: the colour areas first, then the outlines on top in --outline-color')
+                         'both: the colour areas first, then the outlines on top in --outline-color; '
+                         'cross: cross-stitch from the fills layer (full and half crosses, knots), '
+                         'outlines on top (see crossstitch.py)')
     ap.add_argument('--layer', default='outlines', help='SVG layer id (default outlines)')
     ap.add_argument('--size', type=float, default=95.0, help='longest side, mm (4x4" hoop = 100 mm field; default 95)')
     ap.add_argument('--stitch', type=float, default=2.5, help='max running stitch length, mm (default 2.5)')
@@ -894,6 +896,8 @@ def build_parser():
     ap.add_argument('--no-preview', action='store_true')
     import handfill
     handfill.add_arguments(ap)
+    import crossstitch
+    crossstitch.add_arguments(ap)
     return ap
 
 
@@ -917,6 +921,9 @@ def convert(svg_path, **options):
     if opts['mode'] in ('handfill', 'both'):
         import handfill
         return handfill.convert(svg_path, **opts)
+    if opts['mode'] == 'cross':
+        import crossstitch
+        return crossstitch.convert(svg_path, **opts)
     args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
     pat, sp, stats, mask = build(args)
     buf = io.BytesIO()
@@ -931,6 +938,9 @@ def main():
     if args.mode in ('handfill', 'both'):
         import handfill
         return handfill.run_cli(args)
+    if args.mode == 'cross':
+        import crossstitch
+        return crossstitch.run_cli(args)
     if not args.output:
         args.output = os.path.splitext(args.input)[0] + '.pes'
     if not args.preview and not args.no_preview:
