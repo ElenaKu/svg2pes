@@ -329,6 +329,51 @@ def interp(p, cl, s):
     return np.column_stack([x, y])
 
 
+def _chord_dev(seg, i, j):
+    A, B = seg[i], seg[j]; AB = B - A; l = math.hypot(*AB)
+    if j - i < 2 or l < 1e-9:
+        return 0.0
+    pp = seg[i + 1:j]
+    return float((np.abs(AB[0] * (pp[:, 1] - A[1]) - AB[1] * (pp[:, 0] - A[0])) / l).max())
+
+
+def _adaptive_breaks(seg, s0, Lmax, Lmin, tol):
+    """indices into the dense polyline seg where needle points go: each stitch
+    is as long as possible (<= Lmax) while the thread stays within tol of the
+    line, so gentle curves keep long stitches and only tight bends get short
+    ones (never shorter than Lmin). The last two stitches are evened out."""
+    n = len(seg) - 1
+    if n <= 0:
+        return [0]
+    br = [0]
+    i = 0
+    while i < n:
+        hi = int(np.searchsorted(s0, s0[i] + Lmax + 1e-9, 'right')) - 1
+        hi = min(max(hi, i + 1), n)
+        lo = min(int(np.searchsorted(s0, s0[i] + Lmin - 1e-9, 'left')), hi)
+        lo = max(lo, i + 1)
+        if _chord_dev(seg, i, hi) <= tol:
+            j = hi
+        else:
+            j = lo
+            a, b = lo, hi            # largest j in [lo, hi] with dev <= tol
+            while a <= b:
+                m = (a + b) // 2
+                if _chord_dev(seg, i, m) <= tol:
+                    j = m; a = m + 1
+                else:
+                    b = m - 1
+        br.append(j); i = j
+    # even out a short last stitch with the one before it
+    if len(br) >= 3:
+        k0, k1, k2 = br[-3], br[-2], br[-1]
+        if s0[k2] - s0[k1] < 0.6 * (s0[k1] - s0[k0]):
+            mid = int(np.searchsorted(s0, (s0[k0] + s0[k2]) / 2))
+            if k0 < mid < k2 and _chord_dev(seg, k0, mid) <= tol and _chord_dev(seg, mid, k2) <= tol:
+                br[-2] = mid
+    return br
+
+
 def stitches_for(p, Lmax, Lmin, tol, corner_deg):
     """running-stitch points along polyline p (mm): equal stitches <= Lmax,
     shortened on curves so the thread deviates < tol from the line,
@@ -358,22 +403,8 @@ def stitches_for(p, Lmax, Lmin, tol, corner_deg):
     cuts.append(m - 1)
     out = [p[0]]
     for a, b in zip(cuts[:-1], cuts[1:]):
-        seg = q[a:b + 1]; s0 = sd[a:b + 1] - sd[a]; Ls = s0[-1]
-        n = max(1, math.ceil(Ls / Lmax))
-        while True:
-            t = np.linspace(0, Ls, n + 1)
-            r = interp(seg, s0, t)
-            dev = 0.0
-            for j in range(n):
-                mm = (s0 >= t[j]) & (s0 <= t[j + 1])
-                A, B = r[j], r[j + 1]; AB = B - A; l = math.hypot(*AB)
-                pp = seg[mm]
-                if len(pp) and l > 1e-9:
-                    dev = max(dev, float((np.abs(AB[0] * (pp[:, 1] - A[1]) - AB[1] * (pp[:, 0] - A[0])) / l).max()))
-            if dev <= tol or Ls / (n + 1) < Lmin:
-                break
-            n += 1
-        out.extend(r[1:])
+        seg = q[a:b + 1]
+        out.extend(seg[_adaptive_breaks(seg, sd[a:b + 1] - sd[a], Lmax, Lmin, tol)[1:]])
     out[-1] = p[-1]
     return np.array(out)
 
@@ -529,8 +560,7 @@ def eulerize(G, comp, passes=1):
         # in the same holes), so all lines look equally bold. Doubling every
         # edge makes every node even -> no extra travel is needed.
         for u, v, d in list(H.edges(data=True)):
-            if not d.get('bridge'):
-                H.add_edge(u, v, **dict(d))
+            H.add_edge(u, v, **dict(d))
     W = nx.Graph()
     for u, v, d in H.edges(data=True):
         w = edge_len(d['pts'])
@@ -553,6 +583,108 @@ def eulerize(G, comp, passes=1):
     return H, start_end
 
 
+def _dir_from(p, at_start, dist=0.8):
+    """unit direction of polyline p leaving its start (or arriving at its end)"""
+    q = p if at_start else p[::-1]
+    a = q[0]
+    for b in q[1:]:
+        if math.hypot(*(b - a)) >= dist:
+            break
+    d = (b - a) if at_start else (a - b)
+    n = math.hypot(*d)
+    return d / n if n > 1e-9 else None
+
+
+def hierholzer_local(H, s):
+    """Hierholzer Euler path/circuit; at each node the straightest unused
+    continuation is taken, so lines are sewn in long smooth strokes."""
+    adj = {n: {} for n in H.nodes}
+    for u, v, k in H.edges(keys=True):
+        adj[u][(u, v, k)] = v
+        if u != v:
+            adj[v][(v, u, k)] = u
+    def edge_pts(u, v, k):
+        p = H.edges[u, v, k]['spts']
+        return p if np.allclose(p[0], node_xy(u)) else p[::-1]
+    stack = [(s, None, None)]       # (node, edge used to get here, heading)
+    out = []
+    while stack:
+        cur, e, hd = stack[-1]
+        if adj[cur]:
+            best = None
+            for (u, v, k) in sorted(adj[cur], key=lambda t: (t[2], str(t[1]))):
+                d = _dir_from(edge_pts(u, v, k), True)
+                sc = 0.0 if hd is None or d is None else -float(hd @ d)
+                if best is None or sc < best[0]:
+                    best = (sc, u, v, k)
+            _, u, v, k = best
+            adj[u].pop((u, v, k), None); adj[v].pop((v, u, k), None)
+            stack.append((v, (u, v, k), _dir_from(edge_pts(u, v, k), False)))
+        else:
+            stack.pop()
+            if e is not None:
+                out.append(e)
+    out.reverse()
+    return out
+
+
+def dfs_double(H, s):
+    """Euler circuit for --passes 2 (every edge present twice, same eid):
+    depth-first walk that sews each line out and comes straight back along
+    it only after everything beyond it is done. An area is therefore always
+    finished before the needle leaves it, like hand redwork. At each node the
+    branches are taken in a fixed sweep (sharpest right turn first)."""
+    adj = {n: {} for n in H.nodes}
+    for u, v, k in H.edges(keys=True):
+        adj[u][(u, v, k)] = v
+        if u != v:
+            adj[v][(v, u, k)] = u
+    def edge_pts(u, v, k):
+        p = H.edges[u, v, k]['spts']
+        return p if np.allclose(p[0], node_xy(u)) else p[::-1]
+    def remove(e):
+        u, v, k = e
+        adj[u].pop((u, v, k), None); adj[v].pop((v, u, k), None)
+    def twin(e):
+        u, v, k = e
+        eid = H.edges[u, v, k].get('eid')
+        for (a, b, kk) in sorted(adj[v], key=lambda t: (t[2], str(t[1]))):
+            if b == u and H.edges[a, b, kk].get('eid') == eid:
+                return (a, b, kk)
+        return None
+    def turn(hd, e):
+        d = _dir_from(edge_pts(*e), True)
+        if hd is None or d is None:
+            return 0.0
+        return math.atan2(hd[0] * d[1] - hd[1] * d[0], float(hd @ d))   # signed, + = right (y down)
+    visited = {s}
+    out = []
+    stack = [(s, None, None)]           # (node, edge to return by, heading on arrival)
+    while stack:
+        cur, back, hd = stack[-1]
+        if adj[cur]:
+            e = max(sorted(adj[cur], key=lambda t: (t[2], str(t[1]))), key=lambda t: turn(hd, t))
+            remove(e)
+            u, v, k = e
+            out.append(e)
+            tw = twin(e)
+            if tw is None:              # single copy: just continue from v
+                visited.add(v)
+                stack.append((v, None, _dir_from(edge_pts(*e), False)))
+                continue
+            if v in visited:            # loop or line to a sewn node: there and back
+                remove(tw); out.append(tw)
+                continue
+            remove(tw)
+            visited.add(v)
+            stack.append((v, tw, _dir_from(edge_pts(*e), False)))
+        else:
+            stack.pop()
+            if back is not None:
+                out.append(back)
+    return out
+
+
 def route(G, comps, start_xy, passes=1):
     """order components (nearest first) and produce list of polylines,
     each polyline = one continuous jump-free run."""
@@ -571,8 +703,9 @@ def route(G, comps, start_xy, passes=1):
         H, se = todo.pop(i)
         if H.number_of_edges() == 0:
             continue
-        circuit = list(nx.eulerian_path(H, source=s, keys=True)) if se else \
-            list(nx.eulerian_circuit(H, source=s, keys=True))
+        # deterministic, local edge order (networkx's order depends on the
+        # Python hash seed, so the same SVG could give slightly different routes)
+        circuit = dfs_double(H, s) if passes == 2 else hierholzer_local(H, s)
         segs = []
         for u, v, k in circuit:
             d = H.edges[u, v, k]
@@ -688,16 +821,19 @@ def build(args):
     stitch_pts = []   # for preview: (x, y, kind)
     prev_end = None
     fill_on = args.fill != 'none'
-    regions = fills.mask_regions(labels, n_labels, ppmm) if fill_on else {}
+    pearl_max = 0.0 if fill_on else getattr(args, 'pearl', 0.0)
+    regions = fills.mask_regions(labels, n_labels, ppmm) if (fill_on or pearl_max > 0) else {}
+    pearled = set()
+    pearls = {lab for lab, pg in regions.items() if styles.pearl_ok(pg, pearl_max)} if pearl_max > 0 else set()
     filled = set()
     line_style = getattr(args, 'line', 'run')
     width_at, wscale = None, 1.0
-    if line_style == 'satin-var':
+    if line_style in ('satin-var', 'filigree'):
         dt = ndi.distance_transform_edt(mask) / ppmm          # half thickness, mm
         dtm = ndi.maximum_filter(dt, size=3)
         sk = skel if skel.any() else mask
         med = float(np.median(2 * dtm[sk])) or 0.3
-        wscale = args.line_width / med
+        wscale = args.line_width * (styles.FILIGREE_SCALE if line_style == 'filigree' else 1.0) / med
 
         def width_at(x, y):
             r = min(max(int(round(y * ppmm)), 0), dtm.shape[0] - 1)
@@ -721,6 +857,22 @@ def build(args):
                     chunks.append((np.array(pts), kinds, False))
                     chunks.append((np.array([q[:2] for q in fp]), [q[2] for q in fp], True))
                     pts = [np.asarray(p[0], float)]; kinds = []
+            if blob in pearls:
+                # small dot: a star-stitch pearl the first time the route reaches
+                # it; every pass along the dot's outline becomes a straight stitch
+                # through the dot instead, so the route itself is unchanged
+                seq = []
+                if blob not in pearled:
+                    pearled.add(blob)
+                    seq = styles.pearl(regions[blob], p[0])
+                    stats['pearls'] = stats.get('pearls', 0) + 1
+                if np.hypot(*(p[-1] - p[0])) > 0.05:
+                    seq.append(np.asarray(p[-1], float))
+                if seq:
+                    chunks.append((np.array(pts), kinds, False))
+                    chunks.append((np.array(seq), ['deco'] * len(seq), True))
+                    pts = [np.asarray(p[-1], float)]; kinds = []
+                continue
             L = edge_len(p)
             stats['total_mm'] += L
             if dup: stats['double_mm'] += L
@@ -873,7 +1025,7 @@ def build_parser():
                          'both: the colour areas first, then the outlines on top in --outline-color')
     ap.add_argument('--layer', default='outlines', help='SVG layer id (default outlines)')
     ap.add_argument('--size', type=float, default=95.0, help='longest side, mm (4x4" hoop = 100 mm field; default 95)')
-    ap.add_argument('--stitch', type=float, default=2.5, help='max running stitch length, mm (default 2.5)')
+    ap.add_argument('--stitch', type=float, default=3.0, help='max running stitch length, mm (default 3.0)')
     ap.add_argument('--min-stitch', type=float, default=1.0, help='shortest stitch used on curves, mm (default 1.0)')
     ap.add_argument('--min-drop', type=float, default=1.0, help='stitches shorter than this are merged where the shape allows, mm')
     ap.add_argument('--tol', type=float, default=0.15, help='max deviation of a stitch from the curve, mm')
@@ -884,11 +1036,14 @@ def build_parser():
     ap.add_argument('--min-piece', type=float, default=1.5, help='drop separate pieces shorter than this, mm')
     ap.add_argument('--smooth', type=float, default=3.0, help='line smoothing strength')
     ap.add_argument('--ppmm', type=float, default=20.0, help='raster resolution, px per mm')
+    ap.add_argument('--pearl', type=float, default=3.5,
+                    help='small round dots up to this diameter, mm, are sewn as a star-stitch pearl '
+                         'instead of an outline ring (default 3.5; 0 = off; not used with --fill)')
     ap.add_argument('--passes', type=int, choices=[1, 2], default=1,
                     help='1: each line once, extra passes only where the route needs them (default). '
                          '2: redwork style, every line sewn exactly twice, so all lines look equally bold')
     ap.add_argument('--line', choices=list(styles.LINE_STYLES), default='run',
-                    help='line style: run = running stitch; triple = bean stitch (3 passes); satin = narrow satin of --line-width; satin-var = satin following the original line thickness; zigzag, feather, blanket, wave = decorative')
+                    help='line style: run = running stitch; triple = bean stitch (3 passes); satin = narrow satin of --line-width; satin-var = satin following the original line thickness; filigree = airy open satin about 2.5 x --line-width wide following the line thickness (best with --passes 2); zigzag, feather, blanket, wave = decorative')
     ap.add_argument('--line-width', type=float, default=1.0, help='width of satin / zigzag / decorative lines, mm (satin-var: width of a typical line)')
     ap.add_argument('--deco-step', type=float, default=1.5, help='repeat length of zigzag / feather / blanket / wave, mm')
     ap.add_argument('--fill', choices=list(fills.FILL_MODES), default='none',

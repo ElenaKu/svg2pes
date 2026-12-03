@@ -10,6 +10,11 @@ the last one, so the jump-free route is unchanged.
   satin    narrow satin column of fixed width (--line-width)
   satin-var satin whose width follows the thickness of the original line
            (scaled so the median line gets --line-width), tapered at free ends
+  filigree open, airy satin (strokes 0.45 mm apart, no underlay) whose width
+           follows the original line, about 2.5 x --line-width wide, tapered
+           at free ends; like the scrolls of hand-digitised filigree designs.
+           Lines the route passes twice get the satin on the last pass, so
+           the travel run underneath is hidden (best with --passes 2)
   zigzag   open zig-zag (--line-width wide, --deco-step apart)
   feather  feather / herringbone: short branches alternating left and right
   blanket  blanket stitch: spikes to one side at every step
@@ -18,7 +23,9 @@ the last one, so the jump-free route is unchanged.
 import math
 import numpy as np
 
-LINE_STYLES = ('run', 'triple', 'satin', 'satin-var', 'zigzag', 'feather', 'blanket', 'wave')
+LINE_STYLES = ('run', 'triple', 'satin', 'satin-var', 'filigree', 'zigzag', 'feather', 'blanket', 'wave')
+
+FILIGREE_SCALE = 2.5     # filigree is this many times --line-width wide
 
 
 def _resample(p, step):
@@ -102,6 +109,10 @@ def decorate(p, style, width=1.5, step=1.5, width_at=None, width_scale=1.0,
     if style == 'satin-var':
         return satin_column(p, width, width_at=width_at, scale=width_scale, wmin=0.5,
                             wmax=max(width * 1.8, 1.0), free0=free0, free1=free1, taper=True)
+    if style == 'filigree':
+        return satin_column(p, width * FILIGREE_SCALE, spacing=0.45, width_at=width_at,
+                            scale=width_scale, wmin=0.8, wmax=max(width * FILIGREE_SCALE * 1.5, 1.5),
+                            free0=free0, free1=free1, taper=True)
     q, s, L = _resample(p, step / 2.0 if style == 'zigzag' else step)
     nrm = _normals(q, 3)
     out = []
@@ -136,3 +147,61 @@ def decorate(p, style, width=1.5, step=1.5, width_at=None, width_scale=1.0,
         pts = q + nrm * amp[:, None]
         return list(pts[1:])
     raise ValueError('unknown line style ' + style)
+
+
+# ----------------------------------------------------------------------------
+# pearls: small solid dots sewn as a star (chords through the centre), like
+# the "pearls" of hand-digitised filigree designs, instead of an outline ring
+# ----------------------------------------------------------------------------
+def pearl_ok(poly, max_d):
+    """True if a shapely polygon is a small, compact dot worth a star"""
+    if poly is None or poly.is_empty or max_d <= 0 or poly.geom_type != 'Polygon':
+        return False
+    if len(poly.interiors):
+        return False
+    d = 2 * math.sqrt(poly.area / math.pi)
+    return d <= max_d and poly.area >= 0.85 * poly.convex_hull.area * (0.85 if d < 2.5 else 1.0)
+
+
+def pearl(poly, entry, inset=0.2, spacing=0.6):
+    """needle points (without `entry`) for a star-stitch pearl filling the
+    small polygon: points on the edge, joined by chords that pass close to
+    the centre (star polygon {N/k}, N odd, k = (N-1)/2), two rounds for bigger dots.
+    Starts and ends at `entry` (a point on the dot's outline)."""
+    from shapely.geometry import LineString, Point
+    c = poly.centroid
+    if not poly.contains(c):
+        c = poly.representative_point()
+    cx, cy = c.x, c.y
+    d = 2 * math.sqrt(poly.area / math.pi)
+    # odd number of edge points, step (n-1)/2: every chord passes within
+    # r*sin(pi/2n) of the centre, so the middle of the pearl is covered
+    n = int(np.clip(round(math.pi * d / spacing), 7, 17))
+    n += 1 - n % 2
+    k = (n - 1) // 2
+    rounds = 2 if d >= 2.0 else 1
+    far = 10 * d + 5
+    ext = poly.exterior
+
+    def ring(off):
+        pts = []
+        for i in range(n):
+            a = 2 * math.pi * (i + off) / n
+            ray = LineString([(cx, cy), (cx + far * math.cos(a), cy + far * math.sin(a))])
+            hit = ray.intersection(ext)
+            ds = [Point(cx, cy).distance(g) for g in getattr(hit, 'geoms', [hit]) if not g.is_empty]
+            r = (min(ds) if ds else d / 2) - inset
+            r = max(r, 0.3)
+            pts.append(np.array([cx + r * math.cos(a), cy + r * math.sin(a)]))
+        return pts
+    entry = np.asarray(entry, float)
+    out = []
+    cur = entry
+    for rd in range(rounds):
+        pts = ring(0.5 * rd)
+        j = int(np.argmin([math.hypot(*(p - cur)) for p in pts]))
+        for _ in range(n + 1):
+            out.append(pts[j]); j = (j + k) % n
+        cur = out[-1]
+    out.append(entry)
+    return out
