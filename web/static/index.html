@@ -462,13 +462,13 @@ async function inspect(fresh) {
     if (want !== file) return;             // another file was picked meanwhile
     layers = j.layers; aspect = j.aspect;
     const sel = $('opt_layer'); sel.innerHTML = '';
-    for (const l of layers) sel.add(new Option(l.label === l.id ? l.id : `${l.label} (${l.id})`, l.id));
+    for (const l of layers) sel.add(new Option(l.label === l.id || l.auto ? l.label : `${l.label} (${l.id})`, l.id));
     if (!layers.some(l => l.id === j.layer)) sel.add(new Option(j.layer, j.layer));
     sel.value = j.layer;
     const fsel = $('opt_fills_layer');
     if (fsel) {
       fsel.innerHTML = '';
-      for (const l of layers) fsel.add(new Option(l.label === l.id ? l.id : `${l.label} (${l.id})`, l.id));
+      for (const l of layers) fsel.add(new Option(l.label === l.id || l.auto ? l.label : `${l.label} (${l.id})`, l.id));
       if (!layers.some(l => l.id === j.fills_layer)) fsel.add(new Option(j.fills_layer, j.fills_layer));
       fsel.value = j.fills_layer;
     }
