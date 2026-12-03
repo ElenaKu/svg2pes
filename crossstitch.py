@@ -1,0 +1,456 @@
+"""
+crossstitch.py - machine cross-stitch from the *fills* layer.
+
+The colour areas of the fills layer are cut into a square grid (default 2 mm);
+every grid cell becomes one cross in the colour that covers most of it. The
+stair-steps stay on purpose: the result should look like cross-stitch.
+
+How the thread runs (the structure of a classic machine cross-stitch file):
+
+  * every half-arm of every cross (grid corner -> cell centre) is covered
+    exactly --cross-passes times (default 4). Within one cross the first leg
+    "/" is sewn as three full diagonal stitches and the top leg "\\" as three
+    more, so every arm looks like a 3-strand floss; the fourth pass is the
+    thread travelling on to the next cross;
+  * crosses of one colour that touch (share an edge or a corner) are sewn in
+    one continuous run: a depth-first walk over the cells, travelling only
+    along the diagonals of crosses of the same colour. No travel line is ever
+    visible next to a cross, and there are no jumps inside a piece;
+  * separate pieces of one colour are joined by travel under crosses of a
+    colour sewn later (it gets covered), up to --cross-travel mm; farther
+    pieces get a jump with a trim;
+  * every cross has "\\" on top, colours go from light to dark.
+
+    python crossstitch.py flower.svg                 # -> flower_cross.pes + flower_cross_preview.png
+    python crossstitch.py flower.svg --cross 2.5 --colors 6
+    python svg2pes.py flower.svg --mode cross        # same, through the main CLI
+
+Pure Python (numpy / scipy / pyembroidery), shares the colour handling of
+handfill.py (--fills-layer, --colors, --min-area, --grow, --seed).
+"""
+import argparse
+import io
+import math
+import os
+import heapq
+
+import numpy as np
+from scipy import ndimage as ndi
+
+import pyembroidery as pe
+
+import handfill
+import svg2pes
+
+# options added to the svg2pes parser (dest names); the web UI shows them only in this mode
+OPTION_DESTS = ('cross', 'cross_passes', 'cross_cover', 'cross_travel', 'cross_min_piece')
+# handfill options this mode uses too
+SHARED_DESTS = ('fills_layer', 'colors', 'min_area', 'grow', 'seed')
+OWN_COST = 0.2      # travel over crosses of the same colour (same holes) costs this per cell, under later colours 1
+
+
+def add_arguments(ap):
+    g = ap.add_argument_group('machine cross-stitch mode (--mode cross)')
+    g.add_argument('--cross', type=float, default=2.0,
+                   help='size of one cross (grid step), mm (default 2.0: about 47 crosses across a 4x4" hoop)')
+    g.add_argument('--cross-passes', type=int, choices=[2, 4], default=4,
+                   help='times every arm of a cross is covered: 4 = each arm sewn 3x plus one pass of '
+                        'the travelling thread, bold like floss (default); 2 = light, each arm once')
+    g.add_argument('--cross-cover', type=float, default=0.5,
+                   help='a grid cell gets a cross when at least this share of it is coloured (default 0.5)')
+    g.add_argument('--cross-travel', type=float, default=10.0,
+                   help='separate pieces of one colour closer than this, mm, are joined by travel '
+                        'hidden under crosses of a later colour; farther ones get a jump with trim. '
+                        '0 = always trim (default 10)')
+    g.add_argument('--cross-min-piece', type=int, default=2,
+                   help='pieces of one colour with fewer crosses than this take the colour around them, '
+                        'so they need no jump and trim (default 2: single crosses; 1 = keep all)')
+    return ap
+
+
+# ----------------------------------------------------------------------------
+# 1. grid
+# ----------------------------------------------------------------------------
+def cell_grid(cl, n_colours, ppmm, cell, w_mm, h_mm, cover):
+    """Colour of every grid cell, -1 = empty. The grid is centred on the design.
+    cl: label map with a 1 mm margin (handfill.label_map).
+    Returns (cells (rows, cols), x of grid column 0 in raster mm, y of row 0)."""
+    cols = max(1, math.ceil(w_mm / cell - 1e-6))
+    rows = max(1, math.ceil(h_mm / cell - 1e-6))
+    gx = 1.0 + (w_mm - cols * cell) / 2
+    gy = 1.0 + (h_mm - rows * cell) / 2
+    h, w = cl.shape
+    xs = np.clip(np.round((gx + np.arange(cols + 1) * cell) * ppmm).astype(int), 0, w)
+    ys = np.clip(np.round((gy + np.arange(rows + 1) * cell) * ppmm).astype(int), 0, h)
+    cells = np.full((rows, cols), -1, np.int32)
+    for j in range(rows):
+        band = cl[ys[j]:ys[j + 1]]
+        for i in range(cols):
+            block = band[:, xs[i]:xs[i + 1]]
+            filled = block[block >= 0]
+            full = cell * cell * ppmm * ppmm
+            if len(filled) and len(filled) >= cover * full:
+                cells[j, i] = np.bincount(filled, minlength=n_colours).argmax()
+    return cells, gx, gy
+
+
+# ----------------------------------------------------------------------------
+# 2. route
+# ----------------------------------------------------------------------------
+# Points are in half-cell units: grid corner (i, j) of the cell grid is (2i, 2j),
+# the centre of cell (col i, row j) is (2i + 1, 2j + 1).
+
+def cell_corners(i, j):
+    return (2 * i, 2 * j), (2 * i + 2, 2 * j), (2 * i, 2 * j + 2), (2 * i + 2, 2 * j + 2)   # TL TR BL BR
+
+
+def cell_sequence(i, j, e, passes):
+    """Closed walk through cell (i, j) from grid corner e back to e that covers each
+    half-arm exactly `passes` times; "/" is sewn first, "\\" ends on top."""
+    tl, tr, bl, br = cell_corners(i, j)
+    c = (2 * i + 1, 2 * j + 1)
+    if e in (bl, tr):                       # entering on the "/" leg
+        e2 = tr if e == bl else bl
+        b1, b2 = tl, br
+        if passes == 4:
+            return [e, e2, e, e2, c, b1, b2, b1, b2, c, e]
+        return [e, e2, c, b1, b2, c, e]
+    e2 = br if e == tl else tl              # entering on the "\\" leg
+    b1, b2 = bl, tr
+    if passes == 4:
+        return [e, c, b1, b2, b1, b2, c, e2, e, e2, c, e]
+    return [e, c, b1, b2, c, e2, c, e]
+
+
+def cells_at(p, rows, cols):
+    """grid cells (col, row) that have grid corner p as a corner"""
+    ci, cj = p[0] // 2, p[1] // 2
+    return [(i, j) for i, j in ((ci - 1, cj - 1), (ci, cj - 1), (ci - 1, cj), (ci, cj))
+            if 0 <= i < cols and 0 <= j < rows]
+
+
+def sew_piece(own, done, start, entry, passes):
+    """Depth-first walk over the touching cells of `own` (bool rows x cols) from cell
+    `start`, entering at grid corner `entry`. Every cell is sewn by cell_sequence();
+    whenever the needle is at a grid corner, the not yet sewn cells around that
+    corner are sewn first (each returns to the corner). Iterative, so large pieces
+    do not hit the recursion limit (Pyodide has a small stack).
+    Marks the cells in `done`; returns the points, starting with `entry`."""
+    rows, cols = own.shape
+    out = [entry]
+    done[start[1], start[0]] = True
+    stack = [[cell_sequence(start[0], start[1], entry, passes), 0, None]]
+    while stack:
+        f = stack[-1]
+        seq, k = f[0], f[1]
+        p = seq[k]
+        if f[2] is None:
+            f[2] = [] if p[0] % 2 else [q for q in cells_at(p, rows, cols)
+                                        if own[q[1], q[0]] and not done[q[1], q[0]]]
+        kids = f[2]
+        while kids and done[kids[-1][1], kids[-1][0]]:
+            kids.pop()
+        if kids:
+            q = kids.pop()
+            done[q[1], q[0]] = True
+            stack.append([cell_sequence(q[0], q[1], p, passes), 0, None])
+            continue
+        f[1] = k + 1
+        if f[1] == len(seq):
+            stack.pop()
+            continue
+        out.append(seq[f[1]])
+        f[2] = None
+    return out
+
+
+def hidden_path(p, cost, targets, budget):
+    """Cheapest walk from grid corner p to a corner in `targets`, moving corner ->
+    centre -> corner through cells with a finite cost[row, col] (cells of crosses
+    sewn later, which cover the thread, and crosses of this colour already sewn,
+    where the thread lies in the same holes). Total cost at most `budget`.
+    Returns the points after p, or None."""
+    if budget <= 0:
+        return None
+    rows, cols = cost.shape
+    best = {p: 0.0}
+    prev = {p: None}
+    heap = [(0.0, p)]
+    while heap:
+        d, a = heapq.heappop(heap)
+        if d > best.get(a, math.inf):
+            continue
+        if a in targets and a != p:
+            path = [a]
+            while prev[path[-1]] is not None:
+                a2, centre = prev[path[-1]]
+                path += [centre, a2]
+            return path[::-1][1:]
+        for i, j in cells_at(a, rows, cols):
+            w = cost[j, i]
+            if not np.isfinite(w):
+                continue
+            for b in cell_corners(i, j):
+                nd = d + w
+                if b != a and nd <= budget + 1e-9 and nd < best.get(b, math.inf):
+                    best[b] = nd
+                    prev[b] = (a, (2 * i + 1, 2 * j + 1))
+                    heapq.heappush(heap, (nd, b))
+    return None
+
+
+def merge_specks(cells, min_cells):
+    """Pieces of one colour smaller than min_cells crosses take the most common colour
+    around them (they would each need a jump and a trim); lone specks on empty
+    fabric stay."""
+    if min_cells <= 1:
+        return cells
+    cells = cells.copy()
+    ring = np.ones((3, 3), int)
+    for _ in range(3):
+        changed = False
+        for c in np.unique(cells[cells >= 0]).tolist():
+            comp, n = ndi.label(cells == c, structure=ring)
+            if n == 0:
+                continue
+            sizes = np.bincount(comp.ravel())
+            for idx in np.flatnonzero(sizes < min_cells):
+                if idx == 0:
+                    continue
+                m = comp == idx
+                around = cells[ndi.binary_dilation(m, structure=ring) & ~m]
+                around = around[(around >= 0) & (around != c)]
+                if len(around):
+                    cells[m] = np.bincount(around).argmax()
+                    changed = True
+        if not changed:
+            break
+    return cells
+
+
+def colour_route(cells, colour, later, pos, passes, budget):
+    """All crosses of one colour as pieces of continuous thread:
+    [[(point, kind), ...], ...], kind 'cross' or 'travel'. pos: last point or None."""
+    rows, cols = cells.shape
+    own = cells == colour
+    done = np.zeros_like(own)
+    comp, n = ndi.label(own, structure=np.ones((3, 3), int))
+
+    def corners_of(mask):
+        js, is_ = np.nonzero(mask)
+        pts = set()
+        for i, j in zip(is_.tolist(), js.tolist()):
+            pts.update(cell_corners(i, j))
+        return pts
+
+    def nearest_start(pos):
+        js, is_ = np.nonzero(own & ~done)
+        best = None
+        for i, j in zip(is_.tolist(), js.tolist()):
+            for q in cell_corners(i, j):
+                d = 0 if pos is None else (q[0] - pos[0]) ** 2 + (q[1] - pos[1]) ** 2
+                key = (d, q[1], q[0])
+                if best is None or key < best[0]:
+                    best = (key, (i, j), q)
+        return best[1], best[2]
+
+    pieces = []
+    piece = None
+    left = n
+    while left:
+        path = None
+        if piece is not None and budget > 0:
+            cost = np.where(later, 1.0, np.where(done, OWN_COST, np.inf))
+            path = hidden_path(pos, cost, corners_of(own & ~done), budget)
+        if path:
+            piece += [(q, 'travel') for q in path]
+            entry = path[-1]
+            start = next(q for q in cells_at(entry, rows, cols) if own[q[1], q[0]] and not done[q[1], q[0]])
+        else:
+            start, entry = nearest_start(pos)
+            piece = [(entry, 'start')]
+            pieces.append(piece)
+        pts = sew_piece(comp == comp[start[1], start[0]], done, start, entry, passes)
+        piece += [(q, 'cross') for q in pts[1:]]
+        pos = pts[-1]
+        left -= 1
+    return pieces, pos
+
+
+def colour_order(cells, light_to_dark, passes, budget, max_search=6):
+    """Sewing order of the colours. The crosses do not overlap, so the order only
+    decides which colours can hide travel under the ones sewn after them: pick the
+    order with the fewest pieces (= trims), on a tie the one closest to light ->
+    dark. Exact search over subsets (k * 2^(k-1) routes) up to max_search colours."""
+    k = len(light_to_dark)
+    if k <= 1 or k > max_search or budget <= 0:
+        return light_to_dark
+    rank = {c: n for n, c in enumerate(light_to_dark)}
+    full = frozenset(light_to_dark)
+    memo = {}
+
+    def pieces(c, later):
+        key = (c, later)
+        if key not in memo:
+            memo[key] = len(colour_route(cells, c, np.isin(cells, list(later)), None, passes, budget)[0])
+        return memo[key]
+
+    # best[R] = (cost, order) for sewing the set R first, everything else after it
+    best = {frozenset(): (0.0, [])}
+    for size in range(1, k + 1):
+        nxt = {}
+        for R, (cost, seq) in best.items():
+            for c in light_to_dark:
+                if c in R:
+                    continue
+                later = full - R - {c}
+                # dark thread hidden under lighter crosses shows a little: tiny penalty per inversion
+                inv = sum(1 for d in later if rank[d] < rank[c])
+                v = cost + pieces(c, later) + 0.01 * inv
+                R2 = R | {c}
+                if R2 not in nxt or v < nxt[R2][0] - 1e-9:
+                    nxt[R2] = (v, seq + [c])
+        best = nxt
+    return best[full][1]
+
+
+# ----------------------------------------------------------------------------
+# 3. build
+# ----------------------------------------------------------------------------
+def build(args):
+    cell = float(args.cross)
+    if not 1.0 <= cell <= 5.0:
+        raise SystemExit('--cross must be between 1 and 5 mm')
+    passes = int(args.cross_passes)
+    if passes not in (2, 4):
+        raise SystemExit('--cross-passes must be 2 or 4')
+    cover = min(1.0, max(0.05, float(args.cross_cover)))
+    ppmm = min(float(args.ppmm), 12.0)
+    groups = getattr(args, 'groups', None) or handfill.fill_groups(args.input, args.fills_layer)
+    cl, palette, w_mm, h_mm, _ = handfill.label_map(groups, args.size, ppmm, max(1, args.colors),
+                                                    args.min_area, args.grow, args.seed,
+                                                    getattr(args, 'bbox', None))
+    cells, gx, gy = cell_grid(cl, len(palette), ppmm, cell, w_mm, h_mm, cover)
+    cells = merge_specks(cells, int(args.cross_min_piece))
+    if not (cells >= 0).any():
+        raise SystemExit('nothing to embroider in the fills layer (try a smaller --cross)')
+    budget = float(args.cross_travel) / (cell * math.sqrt(2))     # in cells crossed under later colours
+
+    lab = handfill._lab(palette)
+    order = colour_order(cells, [c for c in sorted(range(len(palette)), key=lambda c: -lab[c][0])
+                                 if (cells == c).any()], passes, budget)
+    cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
+    U = 10.0
+    pat = pe.EmbPattern()
+    stats = dict(total_mm=0.0, travel_mm=0.0, travel_hidden_mm=0.0, jumps=0, trims=0, colors=0, runs=0,
+                 width_mm=w_mm, height_mm=h_mm, palette=[], crosses=int((cells >= 0).sum()),
+                 cross_mm=cell, cross_passes=passes, grid=[int(cells.shape[1]), int(cells.shape[0])])
+    stitch_pts, thread_idx = [], []
+
+    def mm(q):
+        return (gx + q[0] * cell / 2, gy + q[1] * cell / 2)
+
+    def put(cmd, x, y):
+        pat.add_stitch_absolute(cmd, (x - cx) * U, (y - cy) * U)
+
+    pos = None
+    for ti, c in enumerate(order):
+        later = np.isin(cells, order[ti + 1:])
+        pieces, pos = colour_route(cells, c, later, pos, passes, budget)
+        col = tuple(int(v) for v in palette[c])
+        if ti:
+            pat.add_command(pe.COLOR_CHANGE)
+        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'name': f'Thread {ti + 1}',
+                        'hex': handfill._hex(col)})
+        for pi, piece in enumerate(pieces):
+            pts = np.array([mm(q) for q, _ in piece])
+            if stitch_pts:
+                put(pe.JUMP, *pts[0])
+                stitch_pts.append((float(pts[0][0]), float(pts[0][1]), 'jump')); thread_idx.append(ti)
+                if pi:
+                    stats['jumps'] += 1; stats['trims'] += 1
+            put(pe.STITCH, *pts[0])
+            stitch_pts.append((float(pts[0][0]), float(pts[0][1]), 'start')); thread_idx.append(ti)
+            for q in svg2pes.lock(pts, True):
+                put(pe.STITCH, *q)
+            for (q, kind), a, b in zip(piece[1:], pts[:-1], pts[1:]):
+                put(pe.STITCH, *b)
+                stitch_pts.append((float(b[0]), float(b[1]), kind)); thread_idx.append(ti)
+                d = math.hypot(*(b - a))
+                stats['total_mm'] += d
+                if kind == 'travel':
+                    stats['travel_mm'] += d; stats['travel_hidden_mm'] += d
+            for q in svg2pes.lock(pts, False):
+                put(pe.STITCH, *q)
+            pat.add_command(pe.TRIM)
+        n = int((cells == c).sum())
+        stats['palette'].append(dict(hex=handfill._hex(col), crosses=n, area_mm2=round(n * cell * cell, 1),
+                                     runs=len(pieces)))
+        stats['colors'] += 1
+        stats['runs'] += len(pieces)
+    pat.add_command(pe.END)
+
+    # what the crosses cover, as a picture in the raster frame (for previews and the web page)
+    h, w = cl.shape
+    yy = np.floor((np.arange(h) / ppmm - gy) / cell).astype(int)
+    xx = np.floor((np.arange(w) / ppmm - gx) / cell).astype(int)
+    ok = (yy[:, None] >= 0) & (yy[:, None] < cells.shape[0]) & (xx[None] >= 0) & (xx[None] < cells.shape[1])
+    lbl = np.where(ok, cells[np.clip(yy, 0, cells.shape[0] - 1)][:, np.clip(xx, 0, cells.shape[1] - 1)], -1)
+    rgb = np.full((h, w, 3), 255, np.uint8)
+    for c in order:
+        rgb[lbl == c] = palette[c]
+    return pat, stitch_pts, thread_idx, stats, lbl >= 0, rgb
+
+
+# ----------------------------------------------------------------------------
+# 4. entry points
+# ----------------------------------------------------------------------------
+def convert(svg_path, **options):
+    """library entry point (same shape as handfill.convert)"""
+    opts = svg2pes.default_options()
+    opts.update(options)
+    args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
+    pat, sp, ti, stats, mask, rgb = build(args)
+    buf = io.BytesIO()
+    pe.write_pes(pat, buf, {'pes version': 6})
+    data = buf.getvalue()
+    stats.update(svg2pes.stitch_stats(pe.read_pes(io.BytesIO(data))))
+    return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti,
+                palette=[p['hex'] for p in stats['palette']], mask=mask, rgb=rgb,
+                ppmm=min(float(opts['ppmm']), 12.0))
+
+
+def run_cli(args):
+    if not args.output:
+        args.output = os.path.splitext(args.input)[0] + '_cross.pes'
+    if not args.preview and not args.no_preview:
+        args.preview = os.path.splitext(args.output)[0] + '_preview.png'
+    pat, sp, ti, stats, mask, rgb = build(args)
+    pe.write_pes(pat, args.output, {'pes version': 6})
+    stats.update(svg2pes.stitch_stats(pe.read_pes(args.output)))
+    pal = [p['hex'] for p in stats['palette']]
+    print(f"wrote {args.output}")
+    print(f"  size {stats['bbox_mm'][0]:.1f} x {stats['bbox_mm'][1]:.1f} mm, grid {stats['grid'][0]} x "
+          f"{stats['grid'][1]} of {stats['cross_mm']:g} mm, {stats['crosses']} crosses, "
+          f"every arm covered {stats['cross_passes']}x")
+    print(f"  {stats['stitches']} stitches, {stats['colors']} colours, jumps+trims inside colours: "
+          f"{stats['jumps']}, hidden travel {stats['travel_hidden_mm'] / 10:.1f} cm")
+    for p in stats['palette']:
+        print(f"    {p['hex']}  {p['crosses']} crosses, pieces {p['runs']}")
+    if args.preview:
+        handfill.preview(sp, ti, pal, mask.shape, min(float(args.ppmm), 12.0), args.preview,
+                         title=f"{os.path.basename(args.output)}: {stats['stitches']} st, "
+                               f"{stats['crosses']} crosses, {stats['colors']} colours, {stats['jumps']} trims")
+        print(f"preview {args.preview}")
+
+
+def main():
+    ap = svg2pes.build_parser()
+    ap.description = __doc__
+    args = ap.parse_args()
+    args.mode = 'cross'
+    run_cli(args)
+
+
+if __name__ == '__main__':
+    main()

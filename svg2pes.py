@@ -1019,10 +1019,11 @@ def build_parser():
     """all converter options; the web UI builds its form from this parser"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('input'); ap.add_argument('output', nargs='?', help='default: same name as input, .pes')
-    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both'], default='outlines',
+    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross'], default='outlines',
                     help='outlines: running stitch along the outlines layer (default); '
                          'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py); '
-                         'both: the colour areas first, then the outlines on top in --outline-color')
+                         'both: the colour areas first, then the outlines on top in --outline-color; '
+                         'cross: machine cross-stitch from the fills layer (see crossstitch.py)')
     ap.add_argument('--layer', default='outlines', help='SVG layer id (default outlines)')
     ap.add_argument('--size', type=float, default=95.0, help='longest side, mm (4x4" hoop = 100 mm field; default 95)')
     ap.add_argument('--stitch', type=float, default=3.0, help='max running stitch length, mm (default 3.0)')
@@ -1059,6 +1060,8 @@ def build_parser():
     ap.add_argument('--no-preview', action='store_true')
     import handfill
     handfill.add_arguments(ap)
+    import crossstitch
+    crossstitch.add_arguments(ap)
     return ap
 
 
@@ -1079,6 +1082,9 @@ def convert(svg_path, **options):
     if unknown:
         raise ValueError(f'unknown option(s): {", ".join(sorted(unknown))}')
     opts.update(options)
+    if opts['mode'] == 'cross':
+        import crossstitch
+        return crossstitch.convert(svg_path, **opts)
     if opts['mode'] in ('handfill', 'both'):
         import handfill
         return handfill.convert(svg_path, **opts)
@@ -1093,6 +1099,9 @@ def convert(svg_path, **options):
 
 def main():
     args = build_parser().parse_args()
+    if args.mode == 'cross':
+        import crossstitch
+        return crossstitch.run_cli(args)
     if args.mode in ('handfill', 'both'):
         import handfill
         return handfill.run_cli(args)
