@@ -7,6 +7,8 @@ the last one, so the jump-free route is unchanged.
 
   run      plain running stitch (default)
   triple   bean / triple stitch: every stitch is sewn forward, back, forward
+  stem     stem (crewel) stitch: every stitch 2 steps forward, 1 step back, the
+           ends a little to alternate sides, so the line looks like a twisted cord
   satin    narrow satin column of fixed width (--line-width)
   satin-var satin whose width follows the thickness of the original line
            (scaled so the median line gets --line-width), tapered at free ends
@@ -23,7 +25,7 @@ the last one, so the jump-free route is unchanged.
 import math
 import numpy as np
 
-LINE_STYLES = ('run', 'triple', 'satin', 'satin-var', 'filigree', 'zigzag', 'feather', 'blanket', 'wave')
+LINE_STYLES = ('run', 'triple', 'stem', 'satin', 'satin-var', 'filigree', 'zigzag', 'feather', 'blanket', 'wave')
 
 FILIGREE_SCALE = 2.5     # filigree is this many times --line-width wide
 
@@ -90,6 +92,23 @@ def satin_column(p, width, spacing=0.2, width_at=None, scale=1.0, wmin=0.6, wmax
     return out
 
 
+def stem(p, step=1.5, twist=0.18):
+    """stem stitch: needle points q2, q1, q3, q2, q4, ... (forward 2 steps, back 1),
+    forward ends offset to one side and back ends to the other; ends at p[-1]"""
+    q, s, L = _resample(p, max(0.6, step / 2.0))
+    n = len(q) - 1
+    if n < 3:
+        return list(np.asarray(p, float)[1:])
+    nrm = _normals(q, 3)
+    out = []
+    for i in range(2, n + 1):
+        out.append(q[i] + nrm[i] * twist)          # forward 2 half-steps
+        if i < n:
+            out.append(q[i - 1] - nrm[i - 1] * twist)  # back 1
+    out.append(q[-1])
+    return out
+
+
 def decorate(p, style, width=1.5, step=1.5, width_at=None, width_scale=1.0,
              free0=False, free1=False):
     """needle points (without p[0]) for one traversal of line piece p"""
@@ -104,6 +123,8 @@ def decorate(p, style, width=1.5, step=1.5, width_at=None, width_scale=1.0,
         for a, b in zip(p[:-1], p[1:]):
             out += [b, a, b]
         return out
+    if style == 'stem':
+        return stem(p, step)
     if style == 'satin':
         return satin_column(p, width, free0=free0, free1=free1, taper=True)
     if style == 'satin-var':
