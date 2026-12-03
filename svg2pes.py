@@ -49,6 +49,7 @@ def remove_small_holes(m, max_size):
 import networkx as nx
 import pyembroidery as pe
 import fills
+import layers
 import styles
 
 
@@ -1024,6 +1025,13 @@ def build_parser():
                          'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py); '
                          'both: the colour areas first, then the outlines on top in --outline-color')
     ap.add_argument('--layer', default='outlines', help='SVG layer id (default outlines)')
+    ap.add_argument('--outline-source', choices=list(layers.OUTLINE_SOURCES), default='auto',
+                    help='when the SVG has no "outlines" layer, make one from: strokes = stroked lines; '
+                         'ink = near-black fills; edges = borders between colour areas; '
+                         'auto = strokes if any, else ink, else edges (default). '
+                         'A missing "fills" or "background" layer is made from the other shapes')
+    ap.add_argument('--save-layers', metavar='SVG',
+                    help='also save the reorganized SVG (with background / fills / outlines layers) here')
     ap.add_argument('--size', type=float, default=95.0, help='longest side, mm (4x4" hoop = 100 mm field; default 95)')
     ap.add_argument('--stitch', type=float, default=3.0, help='max running stitch length, mm (default 3.0)')
     ap.add_argument('--min-stitch', type=float, default=1.0, help='shortest stitch used on curves, mm (default 1.0)')
@@ -1066,7 +1074,7 @@ def default_options():
     """{dest: default} for every converter option (no input/output)"""
     ap = build_parser()
     return {a.dest: a.default for a in ap._actions
-            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview')}
+            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'save_layers')}
 
 
 def convert(svg_path, **options):
@@ -1079,27 +1087,66 @@ def convert(svg_path, **options):
     if unknown:
         raise ValueError(f'unknown option(s): {", ".join(sorted(unknown))}')
     opts.update(options)
-    if opts['mode'] in ('handfill', 'both'):
-        import handfill
-        return handfill.convert(svg_path, **opts)
-    args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
-    pat, sp, stats, mask = build(args)
-    buf = io.BytesIO()
-    pe.write_pes(pat, buf, {'pes version': 6})
-    data = buf.getvalue()
-    stats.update(stitch_stats(pe.read_pes(io.BytesIO(data))))
-    return dict(pes=data, stats=stats, stitch_pts=sp, mask=mask)
+    src, notes, tmp = layers.prepare(svg_path, layers.needed_layers(opts['mode'], opts['layer'],
+                                                                    opts['fills_layer']),
+                                     opts['outline_source'])
+    try:
+        if opts['mode'] in ('handfill', 'both'):
+            import handfill
+            res = handfill.convert(src, **opts)
+        else:
+            args = argparse.Namespace(input=src, output=None, preview=None, no_preview=True, **opts)
+            pat, sp, stats, mask = build(args)
+            buf = io.BytesIO()
+            pe.write_pes(pat, buf, {'pes version': 6})
+            data = buf.getvalue()
+            stats.update(stitch_stats(pe.read_pes(io.BytesIO(data))))
+            res = dict(pes=data, stats=stats, stitch_pts=sp, mask=mask)
+    finally:
+        if tmp:
+            os.remove(tmp)
+    res['stats']['layer_notes'] = notes
+    return res
+
+
+def prepare_layers(args):
+    """CLI: reorganize the input SVG when a layer it needs is missing.
+    Returns the temp file to delete afterwards (or None); args.input is updated."""
+    src, notes, tmp = layers.prepare(args.input, layers.needed_layers(args.mode, args.layer, args.fills_layer),
+                                     args.outline_source)
+    for n in notes:
+        print(f'layers: {n}')
+    if args.save_layers:
+        if tmp:
+            import shutil
+            shutil.copy(tmp, args.save_layers)
+        else:
+            layers.reorganize(args.input, args.save_layers, args.outline_source)
+        print(f'reorganized SVG: {args.save_layers}')
+    args.input = src
+    return tmp
 
 
 def main():
     args = build_parser().parse_args()
-    if args.mode in ('handfill', 'both'):
-        import handfill
-        return handfill.run_cli(args)
     if not args.output:
-        args.output = os.path.splitext(args.input)[0] + '.pes'
+        suffix = {'handfill': '_hand.pes', 'both': '_both.pes'}.get(args.mode, '.pes')
+        args.output = os.path.splitext(args.input)[0] + suffix
     if not args.preview and not args.no_preview:
         args.preview = os.path.splitext(args.output)[0] + '_preview.png'
+    name = os.path.basename(args.input)
+    tmp = prepare_layers(args)
+    try:
+        if args.mode in ('handfill', 'both'):
+            import handfill
+            return handfill.run_cli(args)
+        run_outlines(args, name)
+    finally:
+        if tmp:
+            os.remove(tmp)
+
+
+def run_outlines(args, name):
     pat, sp, stats, mask = build(args)
     pe.write_pes(pat, args.output, {'pes version': 6})
     # also verify by reading back
@@ -1108,7 +1155,7 @@ def main():
     stats.update(ss)
     if args.preview:
         preview(sp, mask, args.ppmm, args.preview,
-                f"{args.input.split('/')[-1]}: {ss['stitches']} stitches, {stats['jumps']} jumps, "
+                f"{name}: {ss['stitches']} stitches, {stats['jumps']} jumps, "
                 f"{ss['bbox_mm'][0]:.1f}×{ss['bbox_mm'][1]:.1f} mm")
     print(f'PES: {args.output}')
     if args.preview:
