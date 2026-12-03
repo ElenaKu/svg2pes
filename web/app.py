@@ -41,6 +41,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import svg2pes  # noqa: E402
 import handfill  # noqa: E402
+import crossstitch  # noqa: E402
 
 MAX_UPLOAD = int(float(os.environ.get('MAX_UPLOAD_MB', 15)) * 1024 * 1024)
 MAX_JOBS = int(os.environ.get('MAX_JOBS', 2))
@@ -51,7 +52,7 @@ STATIC = Path(__file__).resolve().parent / 'static'
 # options that are internal to the CLI and never shown in the form
 HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview'}
 # shown at the top of the form, in this order; everything else goes to "advanced"
-PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'line', 'fill', 'colors', 'hand_style', 'angle',
+PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'fabric', 'cross', 'line', 'fill', 'colors', 'hand_style', 'angle',
            'bridge', 'stitch']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
@@ -60,7 +61,9 @@ SHARED = {'mode', 'size', 'ppmm'}
 CHOICE_LABELS = {
     'mode': {'outlines': 'контуры: бегущий стежок по слою outlines',
              'handfill': 'цветная ручная заливка из слоя fills',
-             'both': 'заливка и обводка: сначала цвета, потом контуры сверху'},
+             'both': 'заливка и обводка: сначала цвета, потом контуры сверху',
+             'cross': 'вышивка крестом: крест и полукрест из слоя fills, контуры сверху'},
+    'fabric': {'light': 'светлая', 'dark': 'тёмная', 'both': 'обе (здесь показывается светлая)'},
     'hand_style': {'hatch': 'штриховка: редкие ряды, лёгкая',
                    'longshort': '«длинный-короткий», как ручная',
                    'satin': 'ручная гладь, плотнее'},
@@ -103,6 +106,11 @@ LABELS = {
     'pattern_spacing': ('Шаг узорной заливки, мм', 'Расстояние между линиями волн, сетки, кругов и лёгкой заливки'),
     'applique_min': ('Аппликация от, мм²', 'Меньшие области шьются гладью'),
     'no_underlay': ('Без подстилающего слоя', 'Не шить подкладку под гладь и татами'),
+    # cross-stitch mode (crossstitch.py)
+    'fabric': ('Ткань', 'Дизайн считается под цвет ткани: полукрест на светлой ткани светлее нитки, на тёмной темнее'),
+    'cross': ('Размер крестика, мм', '2 мм: около 47 крестиков на пяльцы 4×4 дюйма'),
+    'cross_passes': ('Проходов по каждому стежку', '2 выглядит как ручная вышивка мулине'),
+    'knot_area': ('Узелок вместо области меньше, мм²', 'Пусто: полторы клетки'),
     # hand-stitch fill mode (handfill.py)
     'fills_layer': ('Слой с заливками', 'Цветные области, обычно fills'),
     'colors': ('Цветов ниток', 'Похожие оттенки объединяются в столько цветов'),
@@ -141,6 +149,21 @@ def _jsonable(v):
     return v
 
 
+def _modes(dest):
+    """modes in which the form shows an option (None = always)"""
+    if dest in SHARED:
+        return None
+    if dest in crossstitch.OPTION_DESTS:
+        return ['cross']
+    if dest == 'outline_color':
+        return ['both', 'cross']
+    if dest in ('fills_layer', 'colors', 'grow', 'seed'):
+        return ['handfill', 'both', 'cross']
+    if dest in handfill.OPTION_DESTS:
+        return ['handfill', 'both']
+    return ['outlines', 'both', 'cross']
+
+
 def option_schema():
     out = []
     for a in svg2pes.build_parser()._actions:
@@ -161,10 +184,7 @@ def option_schema():
                         choice_labels=CHOICE_LABELS.get(a.dest, {}),
                         integer=a.type is int, label=label, hint=hint or (a.help or ''),
                         flag=a.option_strings[-1], primary=a.dest in PRIMARY,
-                        modes=None if a.dest in SHARED else
-                        (['both'] if a.dest == 'outline_color' else
-                         ['handfill', 'both'] if a.dest in handfill.OPTION_DESTS else
-                         ['outlines', 'both'])))
+                        modes=_modes(a.dest)))
     out.sort(key=lambda o: (not o['primary'],
                             PRIMARY.index(o['name']) if o['primary'] else 0))
     return out
@@ -305,7 +325,8 @@ async def api_inspect(file: UploadFile = File(...), layer: str = Form(''),
         chosen_fills = pick(fills_layer, defaults.get('fills_layer', 'fills'))
         aspect = None
         try:
-            lays = {'handfill': [chosen_fills], 'both': [chosen_fills, chosen]}.get(mode, [chosen])
+            lays = {'handfill': [chosen_fills], 'both': [chosen_fills, chosen],
+                    'cross': [chosen_fills]}.get(mode, [chosen])
             aspect = await run_in_threadpool(_run, _aspect, path, *lays)
         except HTTPException:
             pass

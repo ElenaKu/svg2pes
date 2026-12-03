@@ -156,3 +156,29 @@ Linux/macOS: то же самое с `python3` вместо `py`.
 - `--blob-width 0.9`: пятна шире этого значения прошиваются по контуру
 - `--speck 0.35`, `--spur 1.0`, `--min-piece 1.5`: фильтры мусора
 - `--layer outlines`: какой слой SVG брать
+
+## Cross-stitch (`--mode cross`)
+
+The `fills` layer becomes cross-stitch on a square grid, the `outlines` layer is sewn on top as
+running stitch. See the header of `crossstitch.py` for the rules.
+
+```
+py svg2pes.py flower.svg --mode cross                 # -> flower_cross_light.pes and flower_cross_dark.pes + previews
+py svg2pes.py flower.svg --mode cross --fabric dark --cross 2.2
+py crossstitch.py flower.svg                          # the same directly
+```
+
+- One cell is one cross (default 2 mm, about 47 crosses across the 4x4" hoop). Stair-steps stay.
+- Only full crosses and half crosses. No quarter or three-quarter crosses.
+- At most `--colors` threads (default 4). A thread gives two tones, full and half cross; the bare
+  fabric is one more.
+- The design is worked out for the fabric: `--fabric light`, `dark` or `both` (two files). A half
+  cross lets the fabric through, so it reads lighter on light fabric and darker on dark fabric;
+  threads and the full / half split are fitted for each fabric separately.
+- An area smaller than `--knot-area` (default 1.5 cells) becomes an imitation French knot: a small
+  star of short stitches with its ten needle holes on a circle.
+- Every leg is sewn `--cross-passes` times (default 2). The program prints the largest number of
+  needle holes that land in one grid corner.
+
+Not checked on a machine yet. The tone of a half cross comes from a model (thread 0.4 mm wide);
+sew a small sample of full and half crosses on light and dark fabric to correct it.

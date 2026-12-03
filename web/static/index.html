@@ -397,7 +397,7 @@ async function inspect(fresh) {
       fsel.value = j.fills_layer;
     }
     if (!sizeTouched) fitSize();
-    const lname = mode() === 'handfill' ? j.fills_layer : mode() === 'both' ? `${j.fills_layer}» или «${j.layer}` : j.layer;
+    const lname = (mode() === 'handfill' || mode() === 'cross') ? j.fills_layer : mode() === 'both' ? `${j.fills_layer}» или «${j.layer}` : j.layer;
     if (aspect === null) setMsgs([['warn', `В слое «${lname}» ничего не найдено. Выберите другой слой.`]]);
     else setMsgs([]);
   } catch (e) { setMsgs([['err', 'Не удалось прочитать файл: ' + e.message]]); }
