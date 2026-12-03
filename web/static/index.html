@@ -473,7 +473,7 @@ async function inspect(fresh) {
       fsel.value = j.fills_layer;
     }
     if (!sizeTouched) fitSize();
-    const lname = mode() === 'handfill' ? j.fills_layer : mode() === 'both' ? `${j.fills_layer}" or "${j.layer}` : j.layer;
+    const lname = ['handfill', 'cross'].includes(mode()) ? j.fills_layer : mode() === 'both' ? `${j.fills_layer}" or "${j.layer}` : j.layer;
     const notes = (j.notes || []).map(n => ['ok', 'Layers: ' + esc(n)]);
     if (aspect === null) setMsgs([['warn', `Nothing found in layer "${lname}". Choose another layer.`], ...notes]);
     else setMsgs(notes);
@@ -527,7 +527,9 @@ function showStats() {
     [pal.map(h => `<i class="sw" style="background:${h}"></i>`).join(''), `${s.colors} thread ${colWord(s.colors)}, in sewing order`],
     [int(s.jumps), 'jumps with trims'],
     [`${fmt(bw)} × ${fmt(bh)}`, 'size, mm'],
-    [fmt(s.travel_mm / 10, 0), `travel, cm (${fmt((s.travel_hidden_mm || 0) / 10, 0)} of it under later colours)`],
+    ...(s.crosses ? [[int(s.crosses), `crosses of ${fmt(s.cross_mm)} mm, grid ${s.grid[0]} × ${s.grid[1]}`]] : []),
+    s.crosses ? [fmt(s.travel_mm / 10, 0), 'travel between pieces, cm, all of it hidden under crosses']
+      : [fmt(s.travel_mm / 10, 0), `travel, cm (${fmt((s.travel_hidden_mm || 0) / 10, 0)} of it under later colours)`],
     [`${fmt(s.min_len)} / ${fmt(s.median_len)} / ${fmt(s.max_len)}`, 'stitch min / median / max, mm'],
     [`≈ ${Math.max(1, Math.round(minutes))} min`, 'sewing time (600 st/min)'],
   ] : [

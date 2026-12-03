@@ -19,6 +19,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import svg2pes  # noqa: E402
 import handfill  # noqa: E402
+import crossstitch  # noqa: E402
 import layers as layerfix  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'ppmm': 30.0}
@@ -35,7 +36,7 @@ class UserError(Exception):
 HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers'}
 # shown at the top of the form, in this order; everything else goes to "advanced"
 PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'line', 'fill', 'colors', 'hand_style', 'angle',
-           'bridge', 'stitch']
+           'cross', 'cross_passes', 'bridge', 'stitch']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
 SHARED = {'mode', 'size', 'ppmm'}
@@ -43,7 +44,9 @@ SHARED = {'mode', 'size', 'ppmm'}
 CHOICE_LABELS = {
     'mode': {'outlines': 'outlines: running stitch along the outlines layer',
              'handfill': 'colour hand-style fill from the fills layer',
-             'both': 'fill and outline: colours first, then outlines on top'},
+             'both': 'fill and outline: colours first, then outlines on top',
+             'cross': 'machine cross-stitch from the fills layer'},
+    'cross_passes': {4: 'bold: each arm sewn 3 times, like floss', 2: 'light: each arm once'},
     'hand_style': {'hatch': 'hatching: sparse light rows',
                    'longshort': 'long-and-short, like hand embroidery',
                    'satin': 'hand satin, denser'},
@@ -60,7 +63,8 @@ CHOICE_LABELS = {
 }
 # form labels and hints; options without a label here show their --help text
 LABELS = {
-    'mode': ('What to embroider', 'The fill is sewn with soft slanted stitches. In "fill and outline" mode the outlines go on top in a separate thread'),
+    'mode': ('What to embroider', 'The colour fill is sewn with soft slanted stitches; in "fill and outline" mode the outlines go '
+             'on top in a separate thread. Cross-stitch turns the fills layer into a grid of crosses'),
     'layer': ('SVG layer', 'Which layer to take the outlines from'),
     'outline_source': ('Make missing outlines from',
                        'Only used when the SVG has no "outlines" layer. Auto: stroked lines if there are any, '
@@ -111,6 +115,15 @@ LABELS = {
     'hidden_travel': ('Travel under later colours',
                       'Pieces of one colour are joined by stitches that a later colour covers. '
                       'Without this there will be jumps with trims'),
+    # machine cross-stitch mode (crossstitch.py)
+    'cross': ('Cross size, mm', 'Grid step: one cross per cell. 2 mm gives about 47 crosses across a 4x4" hoop'),
+    'cross_passes': ('Cross thickness', 'How many times each arm is covered. The thread travels only along the '
+                     'arms of crosses, so no travel lines are visible'),
+    'cross_cover': ('Cross when cell is filled at least', 'Share of a grid cell, 0..1, that must be coloured to get a cross'),
+    'cross_travel': ('Hidden travel up to, mm', 'Separate pieces of one colour are joined under crosses of a colour '
+                     'sewn later. Farther apart: jump with trim. 0: always trim'),
+    'cross_min_piece': ('Merge pieces smaller than, crosses', 'Tiny pieces take the colour around them, '
+                        'so they need no trim. 1: keep everything'),
     'seed': ('Random pattern variant', 'A different number gives a different pattern of irregularities'),
 }
 
@@ -124,6 +137,19 @@ def _jsonable(v):
     if isinstance(v, list):
         return [_jsonable(x) for x in v]
     return v
+
+
+def _modes(dest):
+    """modes in which the form shows an option (None = all)"""
+    if dest in SHARED:
+        return None
+    if dest == 'outline_color':
+        return ['both']
+    if dest in crossstitch.OPTION_DESTS:
+        return ['cross']
+    if dest in handfill.OPTION_DESTS:
+        return ['handfill', 'both'] + (['cross'] if dest in crossstitch.SHARED_DESTS else [])
+    return ['outlines', 'both']
 
 
 def option_schema():
@@ -146,10 +172,7 @@ def option_schema():
                         choice_labels=CHOICE_LABELS.get(a.dest, {}),
                         integer=a.type is int, label=label, hint=hint or (a.help or ''),
                         flag=a.option_strings[-1], primary=a.dest in PRIMARY,
-                        modes=None if a.dest in SHARED else
-                        (['both'] if a.dest == 'outline_color' else
-                         ['handfill', 'both'] if a.dest in handfill.OPTION_DESTS else
-                         ['outlines', 'both'])))
+                        modes=_modes(a.dest)))
     out.sort(key=lambda o: (not o['primary'],
                             PRIMARY.index(o['name']) if o['primary'] else 0))
     return out

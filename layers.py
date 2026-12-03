@@ -420,7 +420,7 @@ def reorganize(svg_path, out_path, outline_source='auto'):
 
 
 def needed_layers(mode, layer, fills_layer):
-    return {'handfill': [fills_layer], 'both': [fills_layer, layer]}.get(mode, [layer])
+    return {'handfill': [fills_layer], 'cross': [fills_layer], 'both': [fills_layer, layer]}.get(mode, [layer])
 
 
 def prepare(svg_path, needed, outline_source='auto'):

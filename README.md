@@ -153,6 +153,26 @@ The converter works with three layers: `background` (ignored), `fills` (colour a
 
 What was done is printed (`layers: ...`) and shown on the website. `--save-layers out.svg` saves the reorganized SVG so you can check or fix it in Inkscape. SVGs that already have the layers are not changed.
 
+## Machine cross-stitch from the fills layer (`--mode cross`)
+
+The coloured areas of the fills layer are cut into a square grid (2 mm by default); every cell becomes one cross in the colour that covers most of it. The stair-steps are on purpose: it should look like cross-stitch.
+
+```
+py svg2pes.py flower.svg --mode cross                     # -> flower_cross.pes and flower_cross_preview.png
+py svg2pes.py flower.svg --mode cross --cross 2.5 --colors 6
+py crossstitch.py flower.svg                              # the same, directly
+```
+
+The thread follows the structure of classic machine cross-stitch files:
+
+- every half-arm of every cross (grid corner to cell centre) is covered exactly 4 times (`--cross-passes 4`): each leg is sewn as three full diagonal stitches, the fourth pass is the thread travelling to the next cross. `--cross-passes 2` gives lighter crosses;
+- touching crosses of one colour (sharing an edge or a corner) are sewn in one continuous run that travels only along the arms of those crosses: no travel line is ever visible next to a cross and there are no jumps inside a piece;
+- every cross has the `\` leg on top;
+- separate pieces of one colour are joined by travel hidden under crosses of a colour sewn later, up to `--cross-travel` mm (10); farther pieces get a jump with a trim. The colour order is chosen to need as few trims as possible (light to dark on a tie);
+- pieces of fewer than `--cross-min-piece` crosses (2, i.e. single crosses) take the colour around them, so they need no trim.
+
+Also used: `--fills-layer`, `--colors` (4), `--min-area`, `--grow`, `--size`. `--cross-cover` (0.5) is the share of a cell that must be coloured to get a cross.
+
 ## Web interface
 
 In the browser: load an SVG, choose the hoop and settings, view the preview and the route, download the PES.
