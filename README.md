@@ -139,6 +139,20 @@ py svg2pes.py flower.svg --mode both --line triple --outline-color #4a2f27
 - Fill colours are grown under the outlines (up to 1.5 mm) so the fabric does not show along the lines.
 - Fill travel can also hide under the future outlines. A long visible travel stitch (over 3 mm across sewn areas or bare fabric) is replaced by a jump with a trim.
 
+## SVGs without the standard layers
+
+The converter works with three layers: `background` (ignored), `fills` (colour areas) and `outlines` (line art drawn as thin filled shapes). When a layer that the chosen mode needs is missing, the SVG is reorganized automatically (`layers.py`), in the command line and on the website alike:
+
+- **background**: the `background` layer, plus any filled shape that covers most of the canvas (a page-sized white rectangle), so it never ends up in the embroidery.
+- **fills**: if there is no `fills` layer, every other filled shape. `rect`, `circle`, `ellipse`, `polygon`, `polyline` and `line` are supported along with `path`; transforms are applied.
+- **outlines**: if there is no `outlines` layer, it is made according to `--outline-source`:
+  - `strokes`: stroked lines (a typical line drawing); every line is sewn once along its centre;
+  - `ink`: near-black fills, i.e. the black lines and spots of a coloured drawing traced into flat colours (they stay in the fills too, so the colour modes still sew them);
+  - `edges`: the borders between colour areas and around the drawing;
+  - `auto` (default): strokes if there are any, otherwise ink, otherwise edges.
+
+What was done is printed (`layers: ...`) and shown on the website. `--save-layers out.svg` saves the reorganized SVG so you can check or fix it in Inkscape. SVGs that already have the layers are not changed.
+
 ## Machine cross-stitch from the fills layer (`--mode cross`)
 
 The coloured areas of the fills layer are cut into a square grid (2 mm by default); every cell becomes one cross in the colour that covers most of it. The stair-steps are on purpose: it should look like cross-stitch.
@@ -194,3 +208,5 @@ Useful options:
 - `--blob-width 0.9`: blobs wider than this are stitched around their outline
 - `--speck 0.35`, `--spur 1.0`, `--min-piece 1.5`: junk filters
 - `--layer outlines`: which SVG layer to use
+- `--outline-source auto|strokes|ink|edges`: how to make the outlines when the SVG has no `outlines` layer
+- `--save-layers out.svg`: also save the reorganized SVG
