@@ -171,6 +171,15 @@ The thread follows the structure of classic machine cross-stitch files:
 - separate pieces of one colour are joined by travel hidden under crosses of a colour sewn later, up to `--cross-travel` mm (10); farther pieces get a jump with a trim. The colour order is chosen to need as few trims as possible (light to dark on a tie);
 - pieces of fewer than `--cross-min-piece` crosses (2, i.e. single crosses) take the colour around them, so they need no trim.
 
+### Cross-stitch with outlines on top (`--mode cross-outline`)
+
+The crosses first, then the outlines layer on top in a separate `--outline-color` thread (black by default), as running stitch or any `--line` style. Both layers share one frame, and the colours are grown under the lines before the grid is cut, so the cells along a line get a cross instead of a gap.
+
+```
+py svg2pes.py flower.svg --mode cross-outline
+py svg2pes.py flower.svg --mode cross-outline --passes 2 --outline-color #3b2a25
+```
+
 Also used: `--fills-layer`, `--colors` (4), `--min-area`, `--grow`, `--size`. `--cross-cover` (0.5) is the share of a cell that must be coloured to get a cross.
 
 ## Web interface
