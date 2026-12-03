@@ -462,20 +462,21 @@ async function inspect(fresh) {
     if (want !== file) return;             // another file was picked meanwhile
     layers = j.layers; aspect = j.aspect;
     const sel = $('opt_layer'); sel.innerHTML = '';
-    for (const l of layers) sel.add(new Option(l.label === l.id ? l.id : `${l.label} (${l.id})`, l.id));
+    for (const l of layers) sel.add(new Option(l.label === l.id || l.auto ? l.label : `${l.label} (${l.id})`, l.id));
     if (!layers.some(l => l.id === j.layer)) sel.add(new Option(j.layer, j.layer));
     sel.value = j.layer;
     const fsel = $('opt_fills_layer');
     if (fsel) {
       fsel.innerHTML = '';
-      for (const l of layers) fsel.add(new Option(l.label === l.id ? l.id : `${l.label} (${l.id})`, l.id));
+      for (const l of layers) fsel.add(new Option(l.label === l.id || l.auto ? l.label : `${l.label} (${l.id})`, l.id));
       if (!layers.some(l => l.id === j.fills_layer)) fsel.add(new Option(j.fills_layer, j.fills_layer));
       fsel.value = j.fills_layer;
     }
     if (!sizeTouched) fitSize();
     const lname = mode() === 'handfill' ? j.fills_layer : mode() === 'both' ? `${j.fills_layer}" or "${j.layer}` : j.layer;
-    if (aspect === null) setMsgs([['warn', `Nothing found in layer "${lname}". Choose another layer.`]]);
-    else setMsgs([]);
+    const notes = (j.notes || []).map(n => ['ok', 'Layers: ' + esc(n)]);
+    if (aspect === null) setMsgs([['warn', `Nothing found in layer "${lname}". Choose another layer.`], ...notes]);
+    else setMsgs(notes);
   } catch (e) { setMsgs([['err', 'Could not read the file: ' + e.message]]); }
 }
 
@@ -511,6 +512,7 @@ $('go').onclick = async () => {
 };
 
 function colWord(n) { return n === 1 ? 'colour' : 'colours'; }
+function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
 function setMsgs(list) { $('msgs').innerHTML = list.map(([c, t]) => `<li class="${c}">${t}</li>`).join(''); }
 
 function showStats() {
@@ -546,6 +548,7 @@ function showStats() {
   if (pal) msgs.push(['ok', `Done in ${fmt(result.secs, 0)} s. ${s.colors} ${colWord(s.colors)}; the machine will stop ${s.colors - 1} time(s) for a thread change. Jumps with trims: ${s.jumps}.`]);
   else if (s.jumps === 0) msgs.push(['ok', `Done in ${fmt(result.secs, 0)} s. No jumps: everything is sewn in one continuous thread.`]);
   else msgs.push(['warn', `Done in ${fmt(result.secs, 0)} s. Jumps with trims: ${s.jumps}. They are shown as red dashes on the route.`]);
+  for (const n of s.layer_notes || []) msgs.push(['ok', 'Layers: ' + esc(n)]);
   if (s.stops) msgs.push(['warn', `Appliqué: the machine will stop ${s.stops} time(s) so you can place and trim the fabric. Stops are marked on the route with purple squares.`]);
   setMsgs(msgs);
 }

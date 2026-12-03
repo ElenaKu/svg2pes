@@ -19,6 +19,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import svg2pes  # noqa: E402
 import handfill  # noqa: E402
+import layers as layerfix  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'ppmm': 30.0}
 
@@ -31,7 +32,7 @@ class UserError(Exception):
 
 
 # options that are internal to the CLI and never shown in the form
-HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview'}
+HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers'}
 # shown at the top of the form, in this order; everything else goes to "advanced"
 PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'line', 'fill', 'colors', 'hand_style', 'angle',
            'bridge', 'stitch']
@@ -46,6 +47,8 @@ CHOICE_LABELS = {
     'hand_style': {'hatch': 'hatching: sparse light rows',
                    'longshort': 'long-and-short, like hand embroidery',
                    'satin': 'hand satin, denser'},
+    'outline_source': {'auto': 'auto', 'strokes': 'stroked lines', 'ink': 'near-black fills',
+                       'edges': 'borders between colours'},
     'fill': {'none': 'none, outlines only', 'auto': 'auto: satin or tatami',
              'satin': 'satin', 'tatami': 'tatami',
              'contour': 'contour (follows the shape)', 'spiral': 'spiral', 'waves': 'waves',
@@ -59,6 +62,9 @@ CHOICE_LABELS = {
 LABELS = {
     'mode': ('What to embroider', 'The fill is sewn with soft slanted stitches. In "fill and outline" mode the outlines go on top in a separate thread'),
     'layer': ('SVG layer', 'Which layer to take the outlines from'),
+    'outline_source': ('Make missing outlines from',
+                       'Only used when the SVG has no "outlines" layer. Auto: stroked lines if there are any, '
+                       'otherwise near-black fills, otherwise the borders between colours'),
     'size': ('Size, mm', 'Long side of the design'),
     'bridge': ('Longest bridge, mm',
                'Separate pieces are joined by stitches no longer than this. '
@@ -249,8 +255,13 @@ def run(func, *a, **kw):
 
 
 def inspect(path, layer='', fills_layer='', mode='outlines'):
-    """layers of the SVG, the layers to preselect and the design aspect ratio"""
+    """layers of the SVG, the layers to preselect and the design aspect ratio.
+    Missing "outlines" / "fills" layers are offered as automatic ones: the
+    converter makes them (see layers.py)"""
     layers = run(_layers, path)
+    for name in ('fills', 'outlines'):
+        if not run(layerfix.has_layer, path, name):
+            layers = [l for l in layers if l['id'] != name] + [dict(id=name, label=f'{name} (auto)', auto=True)]
     ids = [l['id'] for l in layers]
     defaults = svg2pes.default_options()
 
@@ -258,13 +269,19 @@ def inspect(path, layer='', fills_layer='', mode='outlines'):
         return want if want in ids else (default if default in ids else (ids[0] if ids else default))
     chosen = pick(layer, defaults.get('layer', 'outlines'))
     chosen_fills = pick(fills_layer, defaults.get('fills_layer', 'fills'))
-    aspect = None
+    aspect, notes = None, []
+    lays = layerfix.needed_layers(mode, chosen, chosen_fills)
     try:
-        lays = {'handfill': [chosen_fills], 'both': [chosen_fills, chosen]}.get(mode, [chosen])
-        aspect = run(_aspect, path, *lays)
-    except UserError:
-        pass
-    return {'layers': layers, 'layer': chosen, 'fills_layer': chosen_fills, 'aspect': aspect}
+        src, notes, tmp = run(layerfix.prepare, path, lays)
+        try:
+            aspect = run(_aspect, src, *lays)
+        finally:
+            if tmp:
+                os.remove(tmp)
+    except UserError as e:
+        notes = [e.message]
+    return {'layers': layers, 'layer': chosen, 'fills_layer': chosen_fills, 'aspect': aspect,
+            'notes': notes}
 
 
 def convert(path, opts):
