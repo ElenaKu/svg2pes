@@ -1,0 +1,578 @@
+"""
+crewel.py - Jacobean crewel look: long-and-short stitches that follow the form.
+
+FIRST VERSION (test). Standalone command; not yet in svg2pes.py --mode or the website.
+
+What it does with an SVG that has a `fills` layer (and optionally `outlines`):
+
+  direction field  the stitch direction everywhere comes from the drawing itself:
+                   the orientation of all colour borders (outer shape + shade
+                   streaks), smoothed (structure tensor / edge tangent flow).
+                   Petals point to the flower centre, leaves and stems run
+                   lengthwise. No angle setting.
+  long-and-short   every colour area is covered with evenly spaced curved rows
+                   (0.42 mm apart) along that field; each row is cut into
+                   stitches of random length (2-5.5 mm) with a random start, so
+                   the stitch ends interlock. Row ends reach up to 1.2 mm into
+                   the neighbour colour: tone borders are ragged, like fur.
+  knots            small round solid areas (flower centres, berries) get
+                   imitation French knots (5-spoke stars, 0.75 mm apart).
+  outlines         the outlines layer on top in stem stitch (--line stem).
+  few trims        travel between pieces runs under colours sewn later, under
+                   the outlines and over not-yet-sewn parts of its own colour;
+                   at most 3 mm may show on top. Spots of the colour sewn last
+                   that lie inside other colours (leopard spots) are sewn first
+                   as one extra colour block, so their travel hides too.
+
+    python crewel.py flower.svg                    # -> flower_crewel.pes + previews
+    python crewel.py flower.svg out.pes --colors 8 --no-outline
+
+Writes <out>_preview.png (thread look) and <out>_directions.png (stitch
+direction field). Pure Python (numpy / scipy / scikit-image / opencv-headless /
+pyembroidery). Plain geometry, no AI models.
+"""
+import argparse
+import math
+import os
+import time
+
+import numpy as np
+from scipy import ndimage as ndi
+
+import pyembroidery as pe
+
+import handfill
+import layers
+import svg2pes
+
+ROW_SPACING = 0.42      # mm between rows of long-and-short
+STITCH_MIN, STITCH_MAX = 2.0, 5.5   # mm; Brother machines take far longer, but long floats snag
+OVERSHOOT = 1.2         # mm a row may reach into the neighbour colour (ragged tone border)
+MAX_VISIBLE_TRAVEL = 3.0  # mm of travel on top of sewn work / bare fabric before a trim
+
+
+# ----------------------------------------------------------------------------
+# 1. direction field
+# ----------------------------------------------------------------------------
+def flow_field(cl, ppmm, s_small=2.0, s_large=7.0):
+    """unit stitch direction (ty, tx) per pixel from the colour label map cl"""
+    classes = [-1] + sorted(set(np.unique(cl).tolist()) - {-1})
+    Jxx = np.zeros(cl.shape); Jxy = np.zeros(cl.shape); Jyy = np.zeros(cl.shape)
+    for c in classes:
+        f = ndi.gaussian_filter((cl == c).astype(float), 0.5 * ppmm)
+        gy, gx = np.gradient(f)
+        Jxx += gx * gx; Jxy += gx * gy; Jyy += gy * gy
+
+    def smooth(s):
+        return [ndi.gaussian_filter(a, s * ppmm) for a in (Jxx, Jxy, Jyy)]
+    a, b, d = smooth(s_small)
+    A, B, D = smooth(s_large)
+    # each scale normalised to its typical strength; the large one only fills in
+    ns = np.percentile(a + d, 95) + 1e-12; nl = np.percentile(A + D, 95) + 1e-12
+    a = a / ns + 0.25 * A / nl; b = b / ns + 0.25 * B / nl; d = d / ns + 0.25 * D / nl
+    theta = 0.5 * np.arctan2(2 * b, a - d)          # orientation of the colour gradient
+    return np.stack([np.cos(theta), -np.sin(theta)], -1)   # along the borders
+
+
+class Field:
+    def __init__(self, T, ppmm):
+        self.T = T; self.ppmm = ppmm; self.h, self.w = T.shape[:2]
+
+    def at(self, x, y):
+        i = min(self.h - 1, max(0, int(y * self.ppmm))); j = min(self.w - 1, max(0, int(x * self.ppmm)))
+        ty, tx = self.T[i, j]
+        return tx, ty
+
+    def trace(self, x, y, L, sgn, n=6):
+        pts = [(x, y)]
+        px, py = self.at(x, y); px, py = sgn * px, sgn * py
+        h = L / n
+        for _ in range(n):
+            tx, ty = self.at(x + 0.5 * h * px, y + 0.5 * h * py)
+            if tx * px + ty * py < 0:
+                tx, ty = -tx, -ty
+            x += h * tx; y += h * ty
+            px, py = tx, ty
+            pts.append((x, y))
+        return pts
+
+
+# ----------------------------------------------------------------------------
+# 2. long-and-short: evenly spaced streamlines cut into stitches
+# ----------------------------------------------------------------------------
+class Grid:
+    def __init__(self, cell):
+        self.c = cell; self.d = {}
+
+    def add(self, x, y, lid):
+        self.d.setdefault((int(x / self.c), int(y / self.c)), []).append((x, y, lid))
+
+    def near(self, x, y, r, lid=None):
+        gi, gj = int(x / self.c), int(y / self.c)
+        r2 = r * r
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                for qx, qy, ql in self.d.get((gi + di, gj + dj), ()):
+                    if ql != lid and (qx - x) ** 2 + (qy - y) ** 2 < r2:
+                        return True
+        return False
+
+
+def streamlines(m, allowed_end, F, ppmm, rng, d_sep=ROW_SPACING, h=0.25, max_len=80.0,
+                overshoot=OVERSHOOT):
+    """evenly spaced field lines covering region m (Jobard-Lefer). Line ends may go
+    into allowed_end up to a random `overshoot` mm outside m. Returns [(N,2) mm]."""
+    H, W = m.shape
+    dist_out = ndi.distance_transform_edt(~m) / ppmm
+    G = Grid(d_sep)
+    lines = []
+    d_test = 0.55 * d_sep
+
+    def inside(x, y, lim):
+        i = int(y * ppmm); j = int(x * ppmm)
+        if not (0 <= i < H and 0 <= j < W):
+            return False
+        return bool(m[i, j]) or (bool(allowed_end[i, j]) and dist_out[i, j] <= lim)
+
+    def trace_dir(x, y, sgn, lid, lim):
+        pts = []
+        px, py = F.at(x, y); px, py = sgn * px, sgn * py
+        L = 0.0
+        while L < max_len / 2:
+            tx, ty = F.at(x + 0.5 * h * px, y + 0.5 * h * py)
+            if tx * px + ty * py < 0:
+                tx, ty = -tx, -ty
+            if tx * px + ty * py < 0.5:          # sharp turn (singular point): stop
+                break
+            nx, ny = x + h * tx, y + h * ty
+            if not inside(nx, ny, lim) or G.near(nx, ny, d_test, lid):
+                break
+            x, y = nx, ny; px, py = tx, ty; L += h
+            pts.append((x, y))
+        return pts
+
+    def try_seed(x, y):
+        i = int(y * ppmm); j = int(x * ppmm)
+        if not (0 <= i < H and 0 <= j < W) or not m[i, j] or G.near(x, y, d_sep * 0.95):
+            return None
+        lid = len(lines)
+        a = trace_dir(x, y, 1, lid, rng.uniform(0, overshoot))
+        b = trace_dir(x, y, -1, lid, rng.uniform(0, overshoot))
+        P = np.array(b[::-1] + [(x, y)] + a)
+        if len(P) < 4:
+            return None
+        for q in P:
+            G.add(q[0], q[1], lid)
+        lines.append(P)
+        return P
+
+    if not m.any():
+        return lines
+    cov = np.zeros_like(m)
+    rpx = max(1, int(round(d_sep * ppmm)))
+    for _ in range(6):
+        if lines:     # pixels still far from every line get new seeds
+            cov[:] = False
+            for P in lines:
+                cov[np.clip((P[:, 1] * ppmm).astype(int), 0, H - 1),
+                    np.clip((P[:, 0] * ppmm).astype(int), 0, W - 1)] = True
+            free = m & (ndi.distance_transform_edt(~cov) > rpx * 1.2)
+        else:
+            free = m & (ndi.distance_transform_edt(m) > 1)
+            if not free.any():
+                free = m
+        fy, fx = np.nonzero(free)
+        if len(fx) == 0:
+            break
+        pick = rng.permutation(len(fx))[:max(1, len(fx) // 40 + 1)]
+        queue = [((fx[k] + 0.5) / ppmm, (fy[k] + 0.5) / ppmm) for k in pick]
+        while queue:
+            P = try_seed(*queue.pop())
+            if P is None:
+                continue
+            for k in range(0, len(P), 3):      # seeds beside the new line
+                tx, ty = F.at(*P[k])
+                for s in (1, -1):
+                    queue.append((P[k][0] - s * ty * d_sep, P[k][1] + s * tx * d_sep))
+    return lines
+
+
+def _at(P, cl, s):
+    return np.array([np.interp(s, cl, P[:, 0]), np.interp(s, cl, P[:, 1])])
+
+
+def cut(P, rng, Lmin=STITCH_MIN, Lmax=STITCH_MAX, tol=0.2):
+    """needle points along polyline P: random lengths, random first stitch, every
+    stitch close (tol mm) to the curve"""
+    cl = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(P, axis=0).T))])
+    S = cl[-1]
+    idx = np.arange(len(P))
+    if S < 0.6:
+        return [P[0], P[-1]]
+    pos = [0.0]
+    first = max(0.8, rng.uniform(0.25, 1.0) * Lmax)
+    while True:
+        t = pos[-1] + (rng.uniform(Lmin, Lmax) if len(pos) > 1 else first)
+        while t - pos[-1] > 0.8:           # shorten while the curve bends away from the chord
+            ia = int(math.floor(np.interp(pos[-1], cl, idx))); ib = int(math.ceil(np.interp(min(t, S), cl, idx)))
+            A = _at(P, cl, pos[-1]); B = _at(P, cl, min(t, S))
+            mid = P[ia:ib + 1]
+            ch = B - A
+            dev = (np.abs((mid[:, 0] - A[0]) * ch[1] - (mid[:, 1] - A[1]) * ch[0]).max()
+                   / (np.hypot(*ch) + 1e-9)) if len(mid) else 0
+            if dev <= tol:
+                break
+            t = pos[-1] + 0.7 * (t - pos[-1])
+        if S - t < 0.7:
+            if S - pos[-1] > Lmax * 1.1:
+                pos.append((pos[-1] + S) / 2)
+            pos.append(S)
+            break
+        pos.append(t)
+    return [_at(P, cl, p) for p in pos]
+
+
+# ----------------------------------------------------------------------------
+# 3. knots for small round areas
+# ----------------------------------------------------------------------------
+def split_compact(m, ppmm, max_area=200.0, max_elong=1.6, min_area=12.0, min_solid=0.8):
+    """(long-and-short part, knot part): round solid pieces (centres, berries) get knots"""
+    from skimage.morphology import convex_hull_image
+    lab, _ = ndi.label(m)
+    kn = np.zeros_like(m)
+    for i, sl in enumerate(ndi.find_objects(lab), 1):
+        piece = lab[sl] == i
+        a = piece.sum() / ppmm ** 2
+        if a < min_area or a > max_area:
+            continue
+        ys, xs = np.nonzero(piece)
+        ev = np.linalg.eigvalsh(np.cov(np.vstack([xs, ys])) + 1e-9)
+        if (math.sqrt(ev[1] / ev[0]) <= max_elong
+                and piece.sum() / max(1, convex_hull_image(piece).sum()) >= min_solid):
+            kn[sl] |= piece
+    return m & ~kn, kn
+
+
+def knots(m, ppmm, rng, spacing=0.75, r=0.45, spokes=5):
+    """imitation French knots: small stars (centre-out-centre spokes) packed in m"""
+    if not m.any():
+        return []
+    er = ndi.binary_erosion(m, iterations=max(1, int(0.4 * ppmm)))
+    if not er.any():
+        er = m
+    ys, xs = np.nonzero(er)
+    G = Grid(spacing)
+    out = []
+    for k in rng.permutation(len(xs)):
+        x = (xs[k] + 0.5) / ppmm; y = (ys[k] + 0.5) / ppmm
+        if G.near(x, y, spacing):
+            continue
+        G.add(x, y, 0)
+        a0 = rng.uniform(0, 2 * math.pi)
+        seq = [(x, y)]
+        for j in range(spokes):
+            a = a0 + j * 4 * math.pi / spokes            # star order
+            seq += [(x + r * math.cos(a), y + r * math.sin(a)), (x, y)]
+        out.append(seq)
+    return out
+
+
+# ----------------------------------------------------------------------------
+# 4. sewing order and route
+# ----------------------------------------------------------------------------
+def sew_blocks(cl, order, ppmm, max_area=400.0, min_cover=0.9):
+    """[(colour, mask, is_spot)] in sewing order. Pieces of the colour sewn last that
+    lie inside other colours (spots) become one block sewn before the first of the
+    colours around them, so the travel between spots hides under those colours."""
+    pos = {c: i for i, c in enumerate(order)}
+    rest = {c: (cl == c) for c in order}
+    blocks = []
+    if order:
+        c = order[-1]
+        spot = np.zeros(cl.shape, bool); first_host = None
+        r = max(1, int(round(0.5 * ppmm)))
+        lab, _ = ndi.label(cl == c)
+        for i, sl in enumerate(ndi.find_objects(lab), 1):
+            sl2 = tuple(slice(max(0, s.start - r - 1), s.stop + r + 1) for s in sl)
+            piece = lab[sl2] == i
+            if piece.sum() / ppmm ** 2 > max_area:
+                continue
+            around = cl[sl2][ndi.binary_dilation(piece, iterations=r) & ~piece]
+            if len(around) == 0 or (around < 0).mean() > 1 - min_cover:
+                continue
+            ring = [int(v) for v in np.unique(around) if v >= 0 and v != c]
+            if not ring:
+                continue
+            h = min(pos[v] for v in ring)
+            first_host = h if first_host is None else min(first_host, h)
+            spot[sl2] |= piece
+            rest[c][sl2] &= ~piece
+    for h in order:
+        if order and spot.any() and pos[h] == first_host:
+            blocks.append((order[-1], spot, True))
+        blocks.append((h, rest[h], False))
+    return blocks
+
+
+def route(lines, cost, ppmm_c, start, max_hop=1.0, step=2.0, own=None, sewn_cost=3.0,
+          visible=None, max_visible=MAX_VISIBLE_TRAVEL):
+    """chain the stitch lines of one block into runs (a trim between runs).
+    Greedy nearest free end; a longer hop follows the cheapest path through `cost`
+    (inf = never) and is taken when at most max_visible mm of it shows."""
+    from skimage.graph import MCP_Geometric
+    if not lines:
+        return [], start
+    cost = cost.copy()
+    E = np.array([[l[0], l[-1]] for l in lines], float)
+    free = np.ones(len(lines), bool)
+    pos = np.array(start, float)
+    runs, cur = [], []
+    H, W = cost.shape
+    _, (NI, NJ) = ndi.distance_transform_edt(~np.isfinite(cost), return_indices=True)
+
+    def cell(p):     # nearest cell that travel may use
+        i, j = min(H - 1, max(0, int(p[1] * ppmm_c))), min(W - 1, max(0, int(p[0] * ppmm_c)))
+        return int(NI[i, j]), int(NJ[i, j])
+
+    while free.any():
+        d0 = np.hypot(*(E[:, 0] - pos).T); d1 = np.hypot(*(E[:, 1] - pos).T)
+        d0[~free] = np.inf; d1[~free] = np.inf
+        i = int(np.argmin(np.minimum(d0, d1)))
+        rev = d1[i] < d0[i]
+        path = None
+        if cur and min(d0[i], d1[i]) > max_hop:
+            mcp = MCP_Geometric(cost, fully_connected=True)
+            acc, _ = mcp.find_costs([cell(pos)])
+            best = None
+            for k in np.flatnonzero(free):
+                for e in (0, 1):
+                    cc = acc[cell(E[k, e])]
+                    if np.isfinite(cc) and (best is None or cc < best[0]):
+                        best = (cc, k, e)
+            if best is not None:
+                _, k, e = best
+                tb = np.array(mcp.traceback(cell(E[k, e])))
+                vis = 0.0
+                if visible is not None:
+                    vis = (visible[tb[:, 0], tb[:, 1]].sum()
+                           + 0.2 * (cost[tb[:, 0], tb[:, 1]] == sewn_cost).sum()) / ppmm_c
+                if vis <= max_visible:
+                    path = tb.astype(float)[:, ::-1] / ppmm_c + 0.5 / ppmm_c
+                    i, rev = k, (e == 1)
+            if path is None:
+                runs.append(cur); cur = []
+        l = lines[i][::-1] if rev else lines[i]
+        free[i] = False
+        if path is not None:
+            last = pos
+            for q in path[1:]:
+                if np.hypot(*(q - last)) >= step:
+                    cur.append((q[0], q[1], 'travel')); last = q
+        cur.append((l[0][0], l[0][1], 'stitch'))
+        for q in l[1:]:
+            cur.append((q[0], q[1], 'stitch'))
+        pos = np.array(l[-1], float)
+        if own is not None:          # own colour now sewn here: travel on it would show a bit
+            P = np.asarray(l, float)
+            t = np.linspace(0, 1, max(2, int(np.hypot(*np.diff(P, axis=0).T).sum() * ppmm_c * 2)))
+            for a, b in zip(P[:-1], P[1:]):
+                for u in t:
+                    c = cell(a + (b - a) * u)
+                    if own[c]:
+                        cost[c] = sewn_cost
+    runs.append(cur)
+    return runs, tuple(pos)
+
+
+# ----------------------------------------------------------------------------
+# 5. build
+# ----------------------------------------------------------------------------
+def build(args):
+    """returns pattern, preview points, thread index per point, palette hex, stats, label map, field"""
+    import cv2
+    t0 = time.time()
+    ppmm = 8
+    svg = args.input
+    groups = handfill.fill_groups(svg, args.fills_layer)
+    opolys = None
+    if args.outline and layers.has_layer(svg, args.layer):
+        opolys, _ = svg2pes.outline_polygons(svg, args.layer)
+    allp = np.vstack([p for _, ps in groups for p in ps] + (list(opolys) if opolys else []))
+    bbox = (*allp.min(0), *allp.max(0))
+    cl, palette, w_mm, h_mm, under = handfill.label_map(groups, args.size, ppmm, args.colors, 6.0, 0.3,
+                                                        args.seed, bbox, opolys)
+    if under is None:
+        under = np.zeros(cl.shape, bool)
+    r = int(round(1.0 * ppmm))
+    ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    gap = (cv2.morphologyEx(np.pad((cl >= 0).astype(np.uint8), r), cv2.MORPH_CLOSE, ker)[r:-r, r:-r] > 0) & (cl < 0)
+    T = flow_field(cl, ppmm)
+    F = Field(T, ppmm)
+    inside = cl >= 0
+    rng = np.random.default_rng(args.seed)
+    order = sorted(range(len(palette)), key=lambda c: -handfill._lab(palette[c])[0][0])   # light to dark
+    blocks = sew_blocks(cl, order, ppmm)
+
+    pc = 4; f = ppmm // pc
+    def small(a):
+        return a[::f, ::f]
+
+    U = 10.0
+    cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
+    pat = pe.EmbPattern()
+    sp, ti_, pal_hex = [], [], []
+    stats = dict(stitches_planned=0, trims=0, travel_stitches=0, knot_mm2=0, blocks=0,
+                 spot_block=any(b[2] for b in blocks), width_mm=w_mm, height_mm=h_mm)
+    pos = (cx, cy)
+    for bi, (c, m, is_spot) in enumerate(blocks):
+        later = np.zeros(cl.shape, bool); earlier = np.zeros(cl.shape, bool)
+        spots_done = np.zeros(cl.shape, bool); same_done = np.zeros(cl.shape, bool)
+        for bj, (cj, mj, sj) in enumerate(blocks):
+            if bj > bi:
+                later |= mj
+            elif bj < bi:
+                earlier |= mj
+                if sj:
+                    spots_done |= mj
+                if cj == c:
+                    same_done |= mj
+        mlines, mknots = split_compact(m, ppmm)
+        st = [[tuple(q) for q in cut(P, rng)]
+              for P in streamlines(mlines, inside & ~spots_done, F, ppmm, rng)] if mlines.any() else []
+        st += knots(mknots, ppmm, rng)
+        stats['knot_mm2'] += round(mknots.sum() / ppmm ** 2)
+        if not st:
+            continue
+        cost = np.full(small(cl).shape, np.inf)
+        cost[small(earlier)] = 6.0                 # on top of sewn colours: visible
+        cost[small(gap)] = 40.0                    # narrow bare gaps only
+        cost[small(later)] = 1.0                   # under colours sewn later: hidden
+        cost[small(m)] = 1.5                       # own area, not sewn yet: covered later
+        cost[small(under) & ~small(earlier)] = 1.0     # under the outlines sewn last
+        cost[small(under) & small(earlier)] = 1.5
+        cost[small(same_done)] = 3.0               # same thread already sewn
+        vis = small((earlier & ~same_done) | gap) & ~small(under)
+        # a few start points; keep the route with the fewest trims
+        E = np.array([q for l in st for q in (l[0], l[-1])])
+        best = None
+        for s0 in [pos] + [tuple(E[rng.integers(len(E))]) for _ in range(4)]:
+            runs, p_ = route(st, cost, pc, s0, own=small(m), visible=vis)
+            key = (len(runs), sum(1 for rr in runs for q in rr if q[2] == 'travel'))
+            if best is None or key < best[0]:
+                best = (key, runs, p_)
+            if key[0] == 1:
+                break
+        _, runs, pos = best
+        col = tuple(int(v) for v in palette[c])
+        if pal_hex:
+            pat.add_command(pe.COLOR_CHANGE)
+        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'hex': handfill._hex(col),
+                        'name': f'Thread {len(pal_hex) + 1}'})
+        pal_hex.append(handfill._hex(col)); idx = len(pal_hex) - 1
+        for ri, run in enumerate(runs):
+            if ri > 0:
+                pat.add_command(pe.TRIM)           # between pieces; a colour change cuts anyway
+            clean = [run[0]]
+            for q in run[1:]:                      # needle points closer than 0.3 mm break thread
+                if math.hypot(q[0] - clean[-1][0], q[1] - clean[-1][1]) >= 0.3:
+                    clean.append(q)
+            pat.add_stitch_absolute(pe.JUMP, (clean[0][0] - cx) * U, (clean[0][1] - cy) * U)
+            sp.append((clean[0][0], clean[0][1], 'jump')); ti_.append(idx)
+            for x, y, k in clean:
+                pat.add_stitch_absolute(pe.STITCH, (x - cx) * U, (y - cy) * U)
+                sp.append((x, y, k)); ti_.append(idx)
+        stats['stitches_planned'] += sum(len(x) - 1 for x in st)
+        stats['travel_stitches'] += sum(1 for rr in runs for q in rr if q[2] == 'travel')
+        stats['trims'] += len(runs) - 1
+        stats['blocks'] += 1
+    if not pal_hex:
+        raise SystemExit('nothing to embroider in the fills layer')
+
+    if opolys:
+        o = svg2pes.default_options()
+        o.update(line='stem', deco_step=2.5, bbox=bbox, pearl=0, size=args.size, layer=args.layer)
+        a2 = argparse.Namespace(input=svg, output=None, preview=None, no_preview=True, **o)
+        pat_o, sp_o, st_o, _ = svg2pes.build(a2)
+        col = handfill._hexrgb(args.outline_color)
+        pat.add_command(pe.COLOR_CHANGE)
+        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'hex': handfill._hex(col),
+                        'name': 'Outline'})
+        pal_hex.append(handfill._hex(col)); k = len(pal_hex) - 1
+        body = [s_ for s_ in pat_o.stitches if (s_[2] & pe.COMMAND_MASK) != pe.END]
+        f0 = next(s_ for s_ in body if (s_[2] & pe.COMMAND_MASK) == pe.STITCH)
+        pat.add_stitch_absolute(pe.JUMP, f0[0], f0[1])
+        for x, y, cmd in body:
+            pat.stitches.append([x, y, cmd])
+        sp.append((sp_o[0][0], sp_o[0][1], 'jump')); ti_.append(k)
+        sp.extend(sp_o); ti_.extend([k] * len(sp_o))
+        stats['outline_trims'] = st_o['trims']
+        stats['trims'] += st_o['trims']
+        stats['blocks'] += 1
+    pat.add_command(pe.END)
+    stats['seconds'] = round(time.time() - t0, 1)
+    return pat, sp, ti_, pal_hex, stats, cl, palette, T
+
+
+def directions_png(cl, palette, T, ppmm, path, step_mm=1.6, scale=10):
+    """stitch direction preview: short dark field lines on a pale colour map"""
+    import cv2
+    h, w = cl.shape
+    rgb = np.full(cl.shape + (3,), 255, np.uint8)
+    for c in range(len(palette)):
+        rgb[cl == c] = (np.array(palette[c]) * 0.35 + 255 * 0.65).astype(np.uint8)
+    img = cv2.resize(rgb[:, :, ::-1], (int(w / ppmm * scale), int(h / ppmm * scale)),
+                     interpolation=cv2.INTER_NEAREST)
+    F = Field(T, ppmm)
+    for y in np.arange(step_mm / 2, h / ppmm, step_mm):
+        for x in np.arange(step_mm / 2, w / ppmm, step_mm):
+            if cl[int(y * ppmm), int(x * ppmm)] < 0:
+                continue
+            pts = F.trace(x, y, 0.7 * step_mm, 1, 3)[::-1] + F.trace(x, y, 0.7 * step_mm, -1, 3)[1:]
+            cv2.polylines(img, [(np.array(pts) * scale * 16).astype(np.int32)], False, (40, 40, 40), 1,
+                          cv2.LINE_AA, 4)
+    cv2.imwrite(path, img)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('input', help='SVG file')
+    ap.add_argument('output', nargs='?', help='PES file (default <input>_crewel.pes)')
+    ap.add_argument('--size', type=float, default=95.0, help='longest side, mm (default 95, hoop 4x4")')
+    ap.add_argument('--colors', type=int, default=8, help='number of fill thread colours (default 8)')
+    ap.add_argument('--fills-layer', default='fills', help='layer with the colour areas (default fills)')
+    ap.add_argument('--layer', default='outlines', help='layer with the outlines (default outlines)')
+    ap.add_argument('--no-outline', dest='outline', action='store_false', help='do not sew the outlines')
+    ap.add_argument('--outline-color', default='#3a2a20', help='outline thread colour (default #3a2a20)')
+    ap.add_argument('--seed', type=int, default=1, help='random seed (default 1)')
+    ap.add_argument('--no-preview', action='store_true', help='do not write the preview images')
+    args = ap.parse_args()
+    # only a missing fills layer is made automatically; a drawing without an outlines
+    # layer is sewn without outlines (its dark lines are a fill colour then)
+    src, notes, tmp = layers.prepare(args.input, [args.fills_layer])
+    for n in notes:
+        print('note:', n)
+    out = args.output or os.path.splitext(args.input)[0] + '_crewel.pes'
+    try:
+        a = argparse.Namespace(**vars(args)); a.input = src
+        pat, sp, ti_, pal_hex, stats, cl, palette, T = build(a)
+    finally:
+        if tmp:
+            os.remove(tmp)
+    pe.write_pes(pat, out, {'pes version': 6})
+    stats.update(svg2pes.stitch_stats(pe.read_pes(out)))
+    print(f'wrote {out}')
+    print(f"  size {stats['bbox_mm'][0]:.1f} x {stats['bbox_mm'][1]:.1f} mm, {stats['stitches']} stitches, "
+          f"{stats['blocks']} colour blocks {' '.join(pal_hex)}")
+    print(f"  trims (besides colour changes): {stats['trims']}, knots {stats['knot_mm2']} mm2, "
+          f"max stitch {stats['max_len']:.1f} mm, {stats['seconds']} s")
+    if not args.no_preview:
+        base = os.path.splitext(out)[0]
+        handfill.preview(sp, ti_, pal_hex, cl.shape, 8, base + '_preview.png',
+                         title=f"{os.path.basename(out)}: {stats['stitches']} st, {stats['blocks']} colour blocks, "
+                               f"{stats['trims']} trims")
+        directions_png(cl, palette, T, 8, base + '_directions.png')
+        print(f'previews {base}_preview.png, {base}_directions.png')
+
+
+if __name__ == '__main__':
+    main()
