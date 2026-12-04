@@ -795,7 +795,7 @@ def convert(svg_path, **options):
     args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
     pat, sp, ti, stats, mask, rgb = _build_any(args)
     buf = io.BytesIO()
-    pe.write_pes(pat, buf, {'pes version': 6})
+    pe.write_pes(pat, buf, svg2pes.pes_settings())
     data = buf.getvalue()
     stats.update(svg2pes.stitch_stats(pe.read_pes(io.BytesIO(data))))
     return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti,
@@ -809,7 +809,7 @@ def run_cli(args):
     if not args.preview and not args.no_preview:
         args.preview = os.path.splitext(args.output)[0] + '_preview.png'
     pat, sp, ti, stats, mask, rgb = _build_any(args)
-    pe.write_pes(pat, args.output, {'pes version': 6})
+    pe.write_pes(pat, args.output, svg2pes.pes_settings())
     stats.update(svg2pes.stitch_stats(pe.read_pes(args.output)))
     pal = [p['hex'] for p in stats['palette']]
     print(f"wrote {args.output}")
