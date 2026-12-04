@@ -194,9 +194,11 @@ A chart saved by Pattern Maker for Cross Stitch (`.xsd`) can be given instead of
 py svg2pes.py chart.xsd                        # -> chart_cross.pes and chart_cross_preview.png
 py svg2pes.py chart.xsd --chart-colors 6       # merge similar threads into 6 colours: fewer trims
 py svg2pes.py chart.xsd --size 175             # 5x7" hoop: crosses up to --cross (2 mm)
+py svg2pes.py chart.xsd --chart-region 10,0,47,47   # only a 47 x 47 part in 2 mm crosses (fills a 4x4" hoop)
 ```
 
 - crosses are `--cross` mm (2), made smaller when the chart would not fit `--size` (95 mm, the 4x4" hoop): a 74-cell-tall chart gets 1.3 mm crosses in a 4x4" hoop and 2 mm crosses in a 5x7" hoop. Below 1 mm the program asks for a bigger size;
+- a chart bigger than the hoop can be sewn in parts: `--chart-region X,Y,W,H` (column and row of the top-left cell, counted from 0, width and height in cells) sews only that part, with crosses of exactly `--cross` mm. On the website a frame the size of the hoop appears over the chart picture when the chart does not fit at the chosen cross size; drag it to the part you want (arrow keys move it one cell, Shift+arrow ten), or choose "Sew the whole chart with smaller crosses";
 - half, quarter and petite stitches become full crosses (machine crosses can not be split);
 - back stitches are sewn after the crosses as running stitch in their own colours, one continuous run per connected group of lines; french knots become a small star of stitches;
 - every cross is kept (no merging of single crosses, they are usually eyes and highlights). A chart with many colours can need many trims; `--chart-colors N` merges similar threads (each group takes its most used thread), and with 6 colours or fewer the sewing order is also optimised for the fewest trims;

@@ -134,6 +134,8 @@ LABELS = {
     'chart_colors': ('Merge chart colours down to', 'Cross-stitch charts (.xsd) only: similar threads are '
                      'merged into this many colours, each group takes its most used thread. Fewer colours = '
                      'fewer thread changes and trims. 0: keep every colour of the chart'),
+    'chart_region': ('Part of the chart to sew', 'Cross-stitch charts (.xsd) only: column, row, width, height in '
+                     'chart cells. Set by dragging the hoop frame over the chart; empty = the whole chart'),
     'cross_min_piece': ('Merge pieces smaller than, crosses', 'Tiny pieces take the colour around them, '
                         'so they need no trim. 1: keep everything'),
     # crewel mode (crewel.py)
@@ -310,7 +312,9 @@ def _chart_info(path):
     cells = ch['cells']
     rows = np.flatnonzero((cells >= 0).any(1))
     cols = np.flatnonzero((cells >= 0).any(0))
+    x0 = y0 = 0
     if len(rows):
+        x0, y0 = int(cols[0]), int(rows[0])
         cells = cells[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
     h, w = cells.shape
     pal = np.array([p['rgb'] for p in ch['palette']] + [(255, 255, 255)], np.uint8)
@@ -324,6 +328,7 @@ def _chart_info(path):
             + (f', {len(ch["knots"])} french knots' if ch['knots'] else '')
             + '. It is sewn as machine cross-stitch, one cross per chart cell.')
     return {'layers': [], 'layer': 'outlines', 'fills_layer': 'fills', 'aspect': w / h, 'chart': True,
+            'chart_box': [x0, y0, int(w), int(h)], 'chart_size': [int(ch['width']), int(ch['height'])],
             'notes': [note], 'thumb': 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()}
 
 

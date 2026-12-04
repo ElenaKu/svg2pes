@@ -45,7 +45,7 @@ import svg2pes
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('cross', 'cross_passes', 'cross_cover', 'cross_travel', 'cross_min_piece', 'cross_max_trims',
-                'chart_colors')
+                'chart_colors', 'chart_region')
 # handfill options this mode uses too
 SHARED_DESTS = ('fills_layer', 'colors', 'min_area', 'grow', 'seed')
 OWN_COST = 0.2      # travel over crosses of the same colour (same holes) costs this per cell, under later colours 1
@@ -71,6 +71,10 @@ def add_arguments(ap):
                    help='cross-stitch charts (.xsd) only: merge similar thread colours down to this many '
                         '(each group takes its most used thread). Fewer colours = fewer colour changes and '
                         'trims (default 0 = keep every colour of the chart)')
+    g.add_argument('--chart-region', default='', metavar='X,Y,W,H',
+                   help='cross-stitch charts (.xsd) only: sew just this part of the chart, in chart cells '
+                        '(column, row of the top-left cell, width, height), with crosses of exactly --cross mm. '
+                        'For charts bigger than the hoop; the website sets it with a frame you drag over the chart')
     g.add_argument('--cross-max-trims', type=int, default=10,
                    help='at most this many jumps with trims inside the colours: when there are more, '
                         'the hidden travel gets longer (up to 4x --cross-travel), then small pieces are '
@@ -655,6 +659,60 @@ def merge_chart_colours(palette, cells, lines, knots, k):
     return remap
 
 
+def parse_region(text):
+    """--chart-region 'x,y,w,h' (chart cells) -> (x, y, w, h) or None"""
+    text = str(text).strip()
+    if not text:
+        return None
+    try:
+        x, y, w, h = (int(round(float(v))) for v in text.replace(';', ',').split(','))
+    except ValueError:
+        raise SystemExit('--chart-region must be x,y,width,height in chart cells, e.g. 10,0,47,47')
+    if w <= 0 or h <= 0:
+        raise SystemExit('--chart-region: width and height must be positive')
+    return max(0, x), max(0, y), w, h
+
+
+def _clip_segment(x1, y1, x2, y2, x0, y0, xa, ya):
+    """Liang-Barsky: the part of a segment inside [x0, xa] x [y0, ya], or None"""
+    dx, dy = x2 - x1, y2 - y1
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, x1 - x0), (dx, xa - x1), (-dy, y1 - y0), (dy, ya - y1)):
+        if p == 0:
+            if q < 0:
+                return None
+            continue
+        t = q / p
+        if p < 0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+        if t0 > t1:
+            return None
+    a = (x1 + t0 * dx, y1 + t0 * dy)
+    b = (x1 + t1 * dx, y1 + t1 * dy)
+    return None if a == b else (*a, *b)
+
+
+def chart_part(cells, lines, knots, region):
+    """Cut a part (x, y, w, h in chart cells) out of a chart: crosses inside it, back
+    stitches clipped at its border, knots inside it. Coordinates stay chart coordinates
+    shifted to the part's corner."""
+    x, y, w, h = region
+    rows, cols = cells.shape
+    xa, ya = min(cols, x + w), min(rows, y + h)
+    if x >= xa or y >= ya:
+        raise SystemExit(f'--chart-region is outside the {cols} x {rows} chart')
+    part = cells[y:ya, x:xa]
+    out_lines = []
+    for x1, y1, x2, y2, p in lines:
+        c = _clip_segment(x1, y1, x2, y2, x, y, xa, ya)
+        if c:
+            out_lines.append((c[0] - x, c[1] - y, c[2] - x, c[3] - y, p))
+    out_knots = [(a - x, b - y, p) for a, b, p in knots if x <= a <= xa and y <= b <= ya]
+    return part, out_lines, out_knots
+
+
 def build_chart(args):
     """A hand cross-stitch chart (.xsd): one machine cross per chart cell in the
     chart's own thread colours, back stitches and french knots on top as running stitch."""
@@ -665,9 +723,14 @@ def build_chart(args):
         except xsdpattern.XsdError as e:
             raise SystemExit(str(e))
     cells = chart['cells']
+    lines, knots = chart['lines'], chart['knots']
+    region = parse_region(getattr(args, 'chart_region', '') or '')
+    if region:
+        cells, lines, knots = chart_part(cells, lines, knots, region)
+        if not (cells >= 0).any() and not lines and not knots:
+            raise SystemExit('the chosen part of the chart has no stitches')
     used = np.flatnonzero(np.any(cells >= 0, axis=1))
     usedc = np.flatnonzero(np.any(cells >= 0, axis=0))
-    lines, knots = chart['lines'], chart['knots']
     # crop to what is stitched (crosses, lines and knots)
     xs = [usedc.min(), usedc.max() + 1] if len(usedc) else []
     ys = [used.min(), used.max() + 1] if len(used) else []
@@ -691,7 +754,8 @@ def build_chart(args):
         lines = [(a, b, c, d, int(remap[p])) for a, b, c, d, p in lines]
         knots = [(a, b, int(remap[p])) for a, b, p in knots]
     rows, cols = cells.shape
-    cell = chart_cell(cols, rows, args.cross, args.size)
+    # a chosen part is sewn with crosses of exactly --cross mm (it was picked to fit the hoop)
+    cell = float(args.cross) if region else chart_cell(cols, rows, args.cross, args.size)
     if cell < 1.0:
         raise SystemExit(f'the chart is {cols} x {rows} crosses: in {args.size:g} mm one cross would be '
                          f'{cell:.2f} mm, too small to sew. Use a bigger --size (hoop) or split the chart')
@@ -711,6 +775,7 @@ def build_chart(args):
     for p in stats['palette']:
         p['name'] = names.get(p['hex'].lower(), '')
     stats.update(chart=[int(chart['width']), int(chart['height'])], chart_cropped=[cols, rows],
+                 chart_region=list(region) if region else None,
                  chart_fabric_count=chart['fabric_count'], chart_part_stitches=chart['parts'],
                  cross_fitted=cell < float(args.cross) - 1e-9)
     return pat, sp, ti, stats, mask, rgb
