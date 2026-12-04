@@ -15,6 +15,11 @@ What it does with an SVG that has a `fills` layer (and optionally `outlines`):
                    stitches of random length (2-5.5 mm) with a random start, so
                    the stitch ends interlock. Row ends reach up to 1.2 mm into
                    the neighbour colour: tone borders are ragged, like fur.
+  open fillings    plain areas (one colour, not part of a shaded shape, smooth):
+                   trellis for large ones (diagonal lattice of laid threads,
+                   each crossing tied with a small cross), seeding for middle-
+                   sized ones (pairs of short stitches at random angles).
+                   Kagu-style drawings rarely have such areas.
   knots            small round solid areas (flower centres, berries) get
                    imitation French knots (5-spoke stars, 0.75 mm apart).
   outlines         the outlines layer on top in stem stitch (--line stem).
@@ -52,8 +57,10 @@ STITCH_MIN, STITCH_MAX = 2.0, 5.5   # mm; Brother machines take far longer, but 
 OVERSHOOT = 1.2         # mm a row may reach into the neighbour colour (ragged tone border)
 MAX_VISIBLE_TRAVEL = 3.0  # mm of travel on top of sewn work / bare fabric before a trim
 
+PATTERN_CHOICES = ('auto', 'trellis', 'seeding', 'none')
+
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
-OPTION_DESTS = ('crewel_colors', 'crewel_outline')
+OPTION_DESTS = ('crewel_colors', 'crewel_outline', 'crewel_pattern')
 # options of other modes that this mode uses too
 SHARED_DESTS = ('fills_layer', 'layer', 'seed', 'outline_color')
 
@@ -62,6 +69,10 @@ def add_arguments(ap):
     g = ap.add_argument_group('crewel mode (--mode crewel)')
     g.add_argument('--crewel-colors', type=int, default=8,
                    help='number of fill thread colours in crewel mode (default 8)')
+    g.add_argument('--crewel-pattern', choices=PATTERN_CHOICES, default='auto',
+                   help='open patterned filling for plain areas (one colour, not part of a shaded shape): '
+                        'auto = trellis for the larger ones, seeding for the smaller ones (default); '
+                        'trellis / seeding = that filling for every plain area; none = long-and-short everywhere')
     g.add_argument('--no-crewel-outline', dest='crewel_outline', action='store_false',
                    help='crewel mode: do not sew the outlines layer in stem stitch on top')
     return ap
@@ -294,6 +305,132 @@ def knots(m, ppmm, rng, spacing=0.75, r=0.45, spokes=5):
 
 
 # ----------------------------------------------------------------------------
+# 3b. open patterned fillings: trellis and seeding
+# ----------------------------------------------------------------------------
+def plain_areas(cl, ppmm, mode='auto', min_area=40.0, max_area=300.0, min_width=6.0, min_bare=0.75,
+                trellis_from=120.0, trellis_width=8.0, min_solid=0.75):
+    """(trellis mask, seeding mask). A plain area is one piece of one colour that is
+    not part of a shaded shape: most of its border touches bare fabric or the
+    outlines, not other colours. auto: trellis for the large ones, seeding for
+    the middle-sized ones (smooth shapes only); 'trellis' / 'seeding': every plain area wide
+    enough, whatever its size"""
+    tre = np.zeros(cl.shape, bool); see = np.zeros(cl.shape, bool)
+    if mode == 'none':
+        return tre, see
+    r = max(1, int(round(0.5 * ppmm)))
+    for c in sorted(set(np.unique(cl).tolist()) - {-1}):
+        lab, _ = ndi.label(cl == c)
+        for i, sl in enumerate(ndi.find_objects(lab), 1):
+            sl2 = tuple(slice(max(0, s.start - r - 1), s.stop + r + 1) for s in sl)
+            piece = lab[sl2] == i
+            a = piece.sum() / ppmm ** 2
+            if a < min_area:
+                continue
+            width = 2 * ndi.distance_transform_edt(piece).max() / ppmm
+            if width < min_width:
+                continue
+            if mode == 'auto':        # ragged, branchy shapes look messy with open fillings
+                from skimage.morphology import convex_hull_image
+                if piece.sum() / max(1, convex_hull_image(piece).sum()) < min_solid:
+                    continue
+            around = cl[sl2][ndi.binary_dilation(piece, iterations=r) & ~piece]
+            if len(around) == 0 or (around < 0).mean() < min_bare:
+                continue
+            if mode != 'auto':
+                kind = mode
+            elif a >= trellis_from and width >= trellis_width:
+                kind = 'trellis'           # large plain areas, any size
+            elif a <= max_area:
+                kind = 'seeding'
+            else:
+                continue
+            (tre if kind == 'trellis' else see)[sl2] |= piece
+    return tre, see
+
+
+def _lines_in(m, ppmm, angle, spacing, rng):
+    """straight lines at `angle` (degrees), `spacing` mm apart, clipped to m; [(A, B)] mm"""
+    H, W = m.shape
+    a = math.radians(angle)
+    d = np.array([math.cos(a), math.sin(a)]); n = np.array([-d[1], d[0]])
+    ys, xs = np.nonzero(m)
+    P = np.column_stack([xs, ys]) / ppmm
+    v = P @ n; u = P @ d
+    out = []
+    v0 = v.min() + rng.uniform(0.3, 0.7) * spacing
+    h = 0.5 / ppmm
+    for vv in np.arange(v0, v.max(), spacing):
+        uu = np.arange(u.min() - 1, u.max() + 1, h)
+        pts = np.outer(uu, d) + vv * n
+        jj = np.clip((pts[:, 0] * ppmm).astype(int), 0, W - 1); ii = np.clip((pts[:, 1] * ppmm).astype(int), 0, H - 1)
+        inm = m[ii, jj] & (pts[:, 0] >= 0) & (pts[:, 1] >= 0) & (pts[:, 0] < W / ppmm) & (pts[:, 1] < H / ppmm)
+        rr = np.diff(np.concatenate([[0], inm.astype(np.int8), [0]]))
+        for s, e in zip(np.flatnonzero(rr == 1), np.flatnonzero(rr == -1)):
+            if (e - s) * h >= 1.5:
+                out.append((pts[s], pts[e - 1]))
+    return out
+
+
+def trellis(m, ppmm, rng, spacing=3.2, tie=0.45, max_stitch=5.0):
+    """trellis (lattice) filling: laid threads in a diagonal grid, then a small cross
+    stitch tying each crossing. Returns (laid lines, ties) as needle-point lists"""
+    if not m.any():
+        return [], []
+    er = ndi.binary_erosion(m, iterations=max(1, int(0.35 * ppmm)))
+    if not er.any():
+        return [], []
+    base = rng.uniform(-10, 10)
+    laid, segs = [], []
+    for ang in (45 + base, -45 + base):
+        for A, B in _lines_in(er, ppmm, ang, spacing, rng):
+            L = float(np.hypot(*(B - A)))
+            k = max(1, int(math.ceil(L / max_stitch)))
+            laid.append([tuple(A + (B - A) * t) for t in np.linspace(0, 1, k + 1)])
+            segs.append((A, B))
+    # crossings of the two directions
+    ties = []
+    for i, (A, B) in enumerate(segs):
+        for (C, D) in segs[i + 1:]:
+            r = B - A; s = D - C
+            den = r[0] * s[1] - r[1] * s[0]
+            if abs(den) < 1e-9:
+                continue
+            t = ((C[0] - A[0]) * s[1] - (C[1] - A[1]) * s[0]) / den
+            w = ((C[0] - A[0]) * r[1] - (C[1] - A[1]) * r[0]) / den
+            if 0.05 < t < 0.95 and 0.05 < w < 0.95:
+                X = A + r * t
+                ru = r / np.hypot(*r); su = s / np.hypot(*s)
+                # tie: a small cross over the crossing, along the two bisectors
+                b1 = (ru + su); b1 /= np.hypot(*b1); b2 = (ru - su); b2 /= np.hypot(*b2)
+                ties.append([tuple(X - b1 * tie), tuple(X + b1 * tie), tuple(X - b2 * tie),
+                             tuple(X + b2 * tie)])
+    return laid, ties
+
+
+def seeding(m, ppmm, rng, spacing=1.7, L=1.3, gap=0.35):
+    """seeding: pairs of short parallel stitches at random angles, scattered over m"""
+    if not m.any():
+        return []
+    er = ndi.binary_erosion(m, iterations=max(1, int(0.5 * ppmm)))
+    if not er.any():
+        er = m
+    ys, xs = np.nonzero(er)
+    G = Grid(spacing)
+    out = []
+    for k in rng.permutation(len(xs)):
+        x = (xs[k] + 0.5) / ppmm; y = (ys[k] + 0.5) / ppmm
+        if G.near(x, y, spacing):
+            continue
+        G.add(x, y, 0)
+        a = rng.uniform(0, math.pi)
+        d = np.array([math.cos(a), math.sin(a)]) * L / 2; n = np.array([-d[1], d[0]]) / (L / 2) * gap / 2
+        c = np.array([x, y])
+        # forward, step aside, back: two side-by-side stitches, start and end close together
+        out.append([tuple(c - d - n), tuple(c + d - n), tuple(c + d + n), tuple(c - d + n)])
+    return out
+
+
+# ----------------------------------------------------------------------------
 # 4. sewing order and route
 # ----------------------------------------------------------------------------
 def sew_blocks(cl, order, ppmm, max_area=400.0, min_cover=0.9):
@@ -331,14 +468,18 @@ def sew_blocks(cl, order, ppmm, max_area=400.0, min_cover=0.9):
 
 
 def route(lines, cost, ppmm_c, start, max_hop=1.0, step=2.0, own=None, sewn_cost=3.0,
-          visible=None, max_visible=MAX_VISIBLE_TRAVEL):
+          visible=None, max_visible=MAX_VISIBLE_TRAVEL, join=False):
     """chain the stitch lines of one block into runs (a trim between runs).
     Greedy nearest free end; a longer hop follows the cheapest path through `cost`
-    (inf = never) and is taken when at most max_visible mm of it shows."""
+    (inf = never) and is taken when at most max_visible mm of it shows.
+    join=True: the thread is already at `start` (end of an earlier run); the first
+    run then starts with travel from there when possible, and route() returns
+    (runs, pos, joined) where joined says whether runs[0] continues that run."""
     from skimage.graph import MCP_Geometric
     if not lines:
-        return [], start
+        return ([], start, False) if join else ([], start)
     cost = cost.copy()
+    joined = None
     E = np.array([[l[0], l[-1]] for l in lines], float)
     free = np.ones(len(lines), bool)
     pos = np.array(start, float)
@@ -356,7 +497,10 @@ def route(lines, cost, ppmm_c, start, max_hop=1.0, step=2.0, own=None, sewn_cost
         i = int(np.argmin(np.minimum(d0, d1)))
         rev = d1[i] < d0[i]
         path = None
-        if cur and min(d0[i], d1[i]) > max_hop:
+        hop_ok = bool(cur) or (join and joined is None)
+        if not hop_ok:
+            pass
+        elif min(d0[i], d1[i]) > max_hop:
             mcp = MCP_Geometric(cost, fully_connected=True)
             acc, _ = mcp.find_costs([cell(pos)])
             best = None
@@ -370,15 +514,21 @@ def route(lines, cost, ppmm_c, start, max_hop=1.0, step=2.0, own=None, sewn_cost
                 tb = np.array(mcp.traceback(cell(E[k, e])))
                 vis = 0.0
                 if visible is not None:
-                    vis = (visible[tb[:, 0], tb[:, 1]].sum()
-                           + 0.2 * (cost[tb[:, 0], tb[:, 1]] == sewn_cost).sum()) / ppmm_c
+                    on_sewn = cost[tb[:, 0], tb[:, 1]] == sewn_cost     # along own stitches: barely shows
+                    vis = ((visible[tb[:, 0], tb[:, 1]] & ~on_sewn).sum() + 0.2 * on_sewn.sum()) / ppmm_c
                 if vis <= max_visible:
                     path = tb.astype(float)[:, ::-1] / ppmm_c + 0.5 / ppmm_c
                     i, rev = k, (e == 1)
             if path is None:
-                runs.append(cur); cur = []
+                if cur:
+                    runs.append(cur)
+                cur = []
+                if joined is None:
+                    joined = False
         l = lines[i][::-1] if rev else lines[i]
         free[i] = False
+        if joined is None:
+            joined = join
         if path is not None:
             last = pos
             for q in path[1:]:
@@ -397,7 +547,7 @@ def route(lines, cost, ppmm_c, start, max_hop=1.0, step=2.0, own=None, sewn_cost
                     if own[c]:
                         cost[c] = sewn_cost
     runs.append(cur)
-    return runs, tuple(pos)
+    return (runs, tuple(pos), bool(joined)) if join else (runs, tuple(pos))
 
 
 # ----------------------------------------------------------------------------
@@ -428,6 +578,8 @@ def build(args):
     rng = np.random.default_rng(args.seed)
     order = sorted(range(len(palette)), key=lambda c: -handfill._lab(palette[c])[0][0])   # light to dark
     blocks = sew_blocks(cl, order, ppmm)
+    tre_all, see_all = plain_areas(cl, ppmm, getattr(args, 'crewel_pattern', 'auto'))
+    open_all = tre_all | see_all            # open fillings: fabric shows, no overshoot into them
 
     pc = 4; f = ppmm // pc
     def small(a):
@@ -439,7 +591,8 @@ def build(args):
     sp, ti_, pal_hex = [], [], []
     stats = dict(stitches_planned=0, trims=0, travel_stitches=0, knot_mm2=0, blocks=0,
                  spot_block=any(b[2] for b in blocks), width_mm=w_mm, height_mm=h_mm,
-                 travel_mm=0.0, travel_hidden_mm=0.0, palette=[])
+                 travel_mm=0.0, travel_hidden_mm=0.0, palette=[],
+                 trellis_mm2=round(float(tre_all.sum()) / ppmm ** 2), seeding_mm2=round(float(see_all.sum()) / ppmm ** 2))
     pos = (cx, cy)
     for bi, (c, m, is_spot) in enumerate(blocks):
         later = np.zeros(cl.shape, bool); earlier = np.zeros(cl.shape, bool)
@@ -453,22 +606,26 @@ def build(args):
                     spots_done |= mj
                 if cj == c:
                     same_done |= mj
-        mlines, mknots = split_compact(m, ppmm)
+        mt = m & tre_all; ms = m & see_all
+        mlines, mknots = split_compact(m & ~open_all, ppmm)
         st = [[tuple(q) for q in cut(P, rng)]
-              for P in streamlines(mlines, inside & ~spots_done, F, ppmm, rng)] if mlines.any() else []
+              for P in streamlines(mlines, inside & ~spots_done & ~open_all, F, ppmm, rng)] if mlines.any() else []
         st += knots(mknots, ppmm, rng)
+        laid, ties = trellis(mt, ppmm, rng)
+        st += laid + seeding(ms, ppmm, rng)
         stats['knot_mm2'] += round(mknots.sum() / ppmm ** 2)
-        if not st:
+        if not st and not ties:
             continue
         cost = np.full(small(cl).shape, np.inf)
         cost[small(earlier)] = 6.0                 # on top of sewn colours: visible
         cost[small(gap)] = 40.0                    # narrow bare gaps only
         cost[small(later)] = 1.0                   # under colours sewn later: hidden
         cost[small(m)] = 1.5                       # own area, not sewn yet: covered later
+        cost[small(m & open_all)] = 30.0           # open filling: bare fabric shows between stitches
         cost[small(under) & ~small(earlier)] = 1.0     # under the outlines sewn last
         cost[small(under) & small(earlier)] = 1.5
         cost[small(same_done)] = 3.0               # same thread already sewn
-        vis = small((earlier & ~same_done) | gap) & ~small(under)
+        vis = small((earlier & ~same_done) | gap | (m & open_all)) & ~small(under)
         # a few start points; keep the route with the fewest trims
         E = np.array([q for l in st for q in (l[0], l[-1])])
         best = None
@@ -480,6 +637,17 @@ def build(args):
             if key[0] == 1:
                 break
         _, runs, pos = best
+        if ties:     # trellis ties go on top of the laid threads; travel along those threads
+            tcost = cost.copy()
+            for l in laid:
+                for a_, b_ in zip(l[:-1], l[1:]):
+                    for u_ in np.linspace(0, 1, 12):
+                        q = (np.array(a_) + (np.array(b_) - np.array(a_)) * u_) * pc
+                        tcost[min(tcost.shape[0] - 1, int(q[1])), min(tcost.shape[1] - 1, int(q[0]))] = 3.0
+            truns, pos, joined = route(ties, tcost, pc, pos, own=small(m), visible=vis, join=bool(runs))
+            if joined and runs and truns:
+                runs[-1] = runs[-1] + truns[0]; truns = truns[1:]
+            runs = runs + truns
         col = tuple(int(v) for v in palette[c])
         if pal_hex:
             pat.add_command(pe.COLOR_CHANGE)

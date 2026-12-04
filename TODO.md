@@ -31,15 +31,15 @@ Mapping from the SVG:
         is ragged (stitches of both colours go into each other), not a clean edge. This gives the fur effect.
       - Machine limit: no stitch longer than about 10 mm (set the real limit of the Brother machine); a longer
         one is split, and no needle hole is used too many times.
-- [ ] Middle-sized fills with no shade shapes: a patterned filling (trellis, seeding, brick, burden, cloud,
+- [x] Middle-sized fills with no shade shapes: a patterned filling (trellis and seeding done, `--crewel-pattern`) (trellis, seeding, brick, burden, cloud,
       honeycomb as named in this tradition). Start with trellis and seeding.
 - [x] Small areas: imitation French knots (already in `crossstitch.py`; reuse).
 - [x] Preview that shows stitch direction clearly, so the result can be judged before sewing.
 
 Status 2026-12-03: `crewel.py` (standalone command) does the direction field, long-and-short with ragged tone
 borders, knots in round centres, stem-stitch outlines, at most 10 trims (Elena's limit). Still to do: read the
-book (Gutenberg was down), trellis/seeding fillings, set the real Brother stitch limit (now 6 mm max), add it as a
-mode of svg2pes.py and the website, sew a test.
+book (Gutenberg was down), set the real Brother stitch limit (now 6 mm max), sew a test.
+Done since: `svg2pes.py --mode crewel` and the website (PR #16), trellis and seeding (2026-12-04).
 
 Rules: plain math, no AI models. A minimum of settings: the program picks the stitch type by the size and kind
 of the area. Analysis and a small test on 2-3 Kagu SVGs first, judged by eye, then the full code.
