@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SVG to PES Converter: Free Online Embroidery File Maker</title>
 <meta name="description" content="Free online SVG to PES converter for Brother and Baby Lock embroidery machines. Turns SVG line art into running stitch with no jumps, plus fills, cross-stitch and crewel. Runs in your browser, nothing is uploaded.">
+<meta name="author" content="Elena Kuznetsova">
 <meta name="robots" content="index, follow">
 <link rel="canonical" href="https://elenaku.github.io/svg2pes/">
 <meta name="theme-color" content="#c2185b">
@@ -34,7 +35,9 @@
   "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
   "featureList": ["SVG to PES conversion", "Running stitch with no jumps", "Hoops from 4x4 to 8x12 inches", "Hand-style colour fill", "Machine cross-stitch", "Crewel long-and-short", "Stitch-by-stitch preview"],
   "image": "https://elenaku.github.io/svg2pes/static/og.png",
-  "codeRepository": "https://github.com/ElenaKu/svg2pes"
+  "codeRepository": "https://github.com/ElenaKu/svg2pes",
+  "author": {"@type": "Person", "name": "Elena Kuznetsova", "url": "https://github.com/ElenaKu"},
+  "creator": {"@type": "Person", "name": "Elena Kuznetsova", "url": "https://github.com/ElenaKu"}
 }
 </script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 26 L12 8 L18 22 L28 6' fill='none' stroke='%23c2185b' stroke-width='3' stroke-dasharray='4 2' stroke-linecap='round'/%3E%3C/svg%3E">
@@ -132,8 +135,9 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
 #about ul { padding-left: 20px; margin: 6px 0; }
 #about dt { font-weight: 600; margin-top: 10px; }
 #about dd { margin: 2px 0 0; color: var(--muted); }
-#about a { color: var(--accent); }
-@media (max-width: 900px) { #about { padding: 4px 16px 24px; } footer { padding: 0 16px 24px; } }
+#about a, .credit a { color: var(--accent); }
+.credit { color: var(--muted); font-size: 13px; padding: 0 24px 28px; margin: 0; }
+@media (max-width: 900px) { #about { padding: 4px 16px 24px; } footer { padding: 0 16px 24px; } .credit { padding: 0 16px 24px; } }
 </style>
 </head>
 <body>
@@ -248,11 +252,16 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
     <dd>No. The conversion runs in your browser; the first visit downloads the converter once, which can take a minute.</dd>
     <dt>Which machines and programs open the files?</dt>
     <dd>The output is PES version 6: Brother and Baby Lock machines, PE-Design, Embrilliance and Ink/Stitch.</dd>
+    <dt>How can I send feedback?</dt>
+    <dd>Ideas, problems and examples are welcome: <a href="https://github.com/ElenaKu/svg2pes/issues/new?template=feedback.md">send feedback on GitHub</a> (a free GitHub account is needed).</dd>
     <dt>What kind of SVG works best?</dt>
     <dd>Clean line art with black strokes or outlines. Coloured areas are used by the fill, cross-stitch and crewel modes.</dd>
   </dl>
 </article>
 <footer id="foot">Files are processed only during conversion and are never stored.</footer>
+<p class="credit">Made by <a href="https://github.com/ElenaKu" rel="author">Elena Kuznetsova</a>
+  · <a href="https://github.com/ElenaKu/svg2pes/issues/new?template=feedback.md">Send feedback or report a problem</a>
+  · <a href="https://github.com/ElenaKu/svg2pes">Source code on GitHub</a></p>
 
 <script src="static/config.js"></script>
 <script>
