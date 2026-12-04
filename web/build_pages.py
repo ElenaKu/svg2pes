@@ -47,6 +47,8 @@ def main(out):
     with open(os.path.join(out, 'index.html'), 'w', encoding='utf-8') as f:
         f.write(html)
     shutil.copy(os.path.join(ROOT, 'web/static/og.png'), static)
+    # Google Search Console ownership file, must be served at the site root
+    shutil.copy(os.path.join(ROOT, 'web/static/google2935bab37ff3248f.html'), out)
     write_seo_files(out)
     shutil.copy(os.path.join(ROOT, 'web/static/worker.js'), static)
     with open(os.path.join(static, 'config.js'), 'w') as f:
