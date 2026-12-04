@@ -9,13 +9,28 @@ next to it and config.js switches the page to the browser backend.
 options.json (the form) is generated here so the form appears before Python
 has finished loading in the browser.
 """
+import datetime
 import json
 import os
 import shutil
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SITE_URL = 'https://elenaku.github.io/svg2pes/'
+# Google Search Console: paste the content="..." value of its HTML-tag verification here
+GOOGLE_SITE_VERIFICATION = ''
 SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'crossstitch.py', 'crewel.py', 'layers.py', 'web/core.py']
+
+
+def write_seo_files(out):
+    """sitemap.xml for search engines (submit it in Google Search Console).
+    robots.txt is only read at the domain root, so a project site cannot set one."""
+    today = datetime.date.today().isoformat()
+    with open(os.path.join(out, 'sitemap.xml'), 'w', encoding='utf-8') as f:
+        f.write('<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                '  <url><loc>%s</loc><lastmod>%s</lastmod></url>\n'
+                '</urlset>\n' % (SITE_URL, today))
 
 
 def main(out):
@@ -24,7 +39,15 @@ def main(out):
         shutil.rmtree(out)
     static = os.path.join(out, 'static')
     os.makedirs(static)
-    shutil.copy(os.path.join(ROOT, 'web/static/index.html'), out)
+    with open(os.path.join(ROOT, 'web/static/index.html'), encoding='utf-8') as f:
+        html = f.read()
+    if GOOGLE_SITE_VERIFICATION:
+        tag = '<meta name="google-site-verification" content="%s">\n' % GOOGLE_SITE_VERIFICATION
+        html = html.replace('<title>', tag + '<title>', 1)
+    with open(os.path.join(out, 'index.html'), 'w', encoding='utf-8') as f:
+        f.write(html)
+    shutil.copy(os.path.join(ROOT, 'web/static/og.png'), static)
+    write_seo_files(out)
     shutil.copy(os.path.join(ROOT, 'web/static/worker.js'), static)
     with open(os.path.join(static, 'config.js'), 'w') as f:
         f.write("window.SVG2PES = { backend: 'browser', py: 'py/', static: 'static/' };\n")
