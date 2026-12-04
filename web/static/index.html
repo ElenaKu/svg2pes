@@ -95,6 +95,8 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 #hoopFrame { position: absolute; border: 2px dashed #c2185b; border-radius: 6px; cursor: grab; box-sizing: border-box;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, .8) inset; }
 #hoopFrame.drag { cursor: grabbing; }
+#hoopHandle { position: absolute; right: 1px; bottom: 1px; width: 20px; height: 20px; border-radius: 50%;
+  background: #c2185b; border: 3px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); cursor: nwse-resize; touch-action: none; }
 #chartPick .choice { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 4px; font-size: 14px; }
 #chartPick .row2 { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
 #thumbLayers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -181,14 +183,19 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <div id="chartBox">
           <img id="chartImg" alt="The cross-stitch chart. Press to choose another file" draggable="false" tabindex="0" role="button">
           <div class="shade" id="sh0"></div><div class="shade" id="sh1"></div><div class="shade" id="sh2"></div><div class="shade" id="sh3"></div>
-          <div id="hoopFrame" role="slider" tabindex="0" aria-label="Part of the chart that fits the hoop. Drag it, or use the arrow keys"></div>
+          <div id="hoopFrame" role="slider" tabindex="0" aria-label="Part of the chart that fits the hoop. Drag it or use the arrow keys; drag its corner or press + and - to change its size"><div id="hoopHandle" title="Drag to make the part bigger or smaller"></div></div>
         </div>
         <div id="chartFit" style="display:none">
           <div class="choice" role="radiogroup" aria-label="Chart bigger than the hoop">
             <label><input type="radio" name="chartFit" value="part" checked> <span id="cfPart">Sew a part of the chart</span></label>
             <label><input type="radio" name="chartFit" value="whole"> <span id="cfWhole">Sew the whole chart with smaller crosses</span></label>
           </div>
-          <div class="row2" id="cfTools"><span class="hint" id="cfPos" style="margin:0"></span></div>
+          <div class="row2" id="cfTools">
+            <button class="small" type="button" id="cfSmaller" title="Smaller part, bigger crosses">Smaller part</button>
+            <span>crosses <b id="cfCross"></b></span>
+            <button class="small" type="button" id="cfBigger" title="Bigger part, smaller crosses">Bigger part</button>
+            <span class="hint" id="cfPos" style="margin:0"></span>
+          </div>
         </div>
         <div class="hint" id="chartHint"></div>
       </div>
@@ -495,7 +502,7 @@ async function initOptions() {
   const hoop = load('hoop'); if (hoop) { $('hoop').value = hoop.sel; $('hoopW').value = hoop.w; $('hoopH').value = hoop.h; }
   $('hoopCustom').style.display = $('hoop').value === 'custom' ? 'flex' : 'none';
   $('opt_size').addEventListener('input', () => { sizeTouched = true; chartLayout(); });
-  if ($('opt_cross')) $('opt_cross').addEventListener('input', () => { if (chart) { centerFrame(); chartLayout(); } });
+  if ($('opt_cross')) $('opt_cross').addEventListener('input', () => { if (chart) { chart.c = crossMax(); centerFrame(); chartLayout(); } });
   $('opt_layer').addEventListener('change', () => inspect());
   if ($('opt_fills_layer')) $('opt_fills_layer').addEventListener('change', () => inspect());
   if ($('opt_mode')) $('opt_mode').addEventListener('change', () => { applyMode(); inspect(); });
@@ -644,24 +651,28 @@ async function inspect(fresh) {
 }
 
 // ------------------------------------------------------------------ chart bigger than the hoop
-// A frame the size of the hoop (at the chosen cross size) is dragged over the chart picture;
-// only the cells inside it are sewn (option chart_region, in chart cells).
-let chart = null;          // {box: [x0, y0, w, h] stitched area in chart cells, fx, fy: frame corner in it}
+// A frame the size of the hoop is dragged over the chart picture; only the cells inside it are
+// sewn (option chart_region, in chart cells). Dragging its corner makes it bigger or smaller:
+// the part always fills the hoop, so a bigger part means smaller crosses, from the "cross size"
+// setting (2 mm) down to CROSS_MIN.
+const CROSS_MIN = 1.0;
+let chart = null;          // {box: [x0, y0, w, h] stitched area in chart cells, fx, fy: frame corner in it, c: cross mm}
 function showChart(j) {
-  chart = { box: j.chart_box, fx: 0, fy: 0 };
-  $('chartImg').onload = () => { centerFrame(); chartLayout(); };
+  chart = { box: j.chart_box, fx: 0, fy: 0, c: crossMax() };
+  $('chartImg').onload = () => { chart.c = crossMax(); centerFrame(); chartLayout(); };
   $('chartImg').src = j.thumb;
   $('chartPick').classList.add('on');
   pictureShown(true);
 }
-function chartCap() {              // crosses that fit the hoop at the chosen cross size: [cols, rows]
-  const [W, H] = hoopField();
-  const c = Math.max(0.5, Number($('opt_cross') && $('opt_cross').value) || 2);
-  return [Math.max(1, Math.floor((W - 2 * MARGIN) / c + 1e-6)), Math.max(1, Math.floor((H - 2 * MARGIN) / c + 1e-6))];
-}
-function chartBig() { const [cw, ch] = chartCap(); return chart.box[2] > cw || chart.box[3] > ch; }
+function field() { const [W, H] = hoopField(); return [W - 2 * MARGIN, H - 2 * MARGIN]; }
+function crossMax() { return Math.max(CROSS_MIN, Number($('opt_cross') && $('opt_cross').value) || 2); }
+function capAt(c) { const [w, h] = field(); return [Math.max(1, Math.floor(w / c + 1e-6)), Math.max(1, Math.floor(h / c + 1e-6))]; }
+// smallest useful cross: below it the frame would already hold the whole chart
+function crossLow() { const [w, h] = field(); return Math.min(crossMax(), Math.max(CROSS_MIN, Math.min(w / chart.box[2], h / chart.box[3]))); }
+function clampCross() { chart.c = Math.min(crossMax(), Math.max(crossLow(), chart.c)); }
+function chartBig() { const [cw, ch] = capAt(crossMax()); return chart.box[2] > cw || chart.box[3] > ch; }
 function partMode() { return chartBig() && document.querySelector('input[name=chartFit]:checked').value === 'part'; }
-function frameSize() { const [cw, ch] = chartCap(); return [Math.min(cw, chart.box[2]), Math.min(ch, chart.box[3])]; }
+function frameSize() { const [cw, ch] = capAt(chart.c); return [Math.min(cw, chart.box[2]), Math.min(ch, chart.box[3])]; }
 function centerFrame() {
   const [fw, fh] = frameSize();
   chart.fx = Math.max(0, Math.round((chart.box[2] - fw) / 2)); chart.fy = Math.max(0, Math.round((chart.box[3] - fh) / 2));
@@ -670,43 +681,53 @@ function clampFrame() {
   const [fw, fh] = frameSize();
   chart.fx = Math.min(Math.max(0, chart.fx), chart.box[2] - fw); chart.fy = Math.min(Math.max(0, chart.fy), chart.box[3] - fh);
 }
+function partCross() { return Math.floor(chart.c * 100 + 1e-6) / 100; }   // what is sent: never larger than shown
 function chartLayout() {
   if (!chart) return;
-  const big = chartBig(), part = partMode();
-  const [cw, ch] = chartCap(), [W, H] = hoopField();
-  const cross = Number($('opt_cross').value) || 2;
+  clampCross();
+  const big = chartBig(), part = partMode(), cmax = crossMax();
+  const [W, H] = hoopField();
+  const [cw, ch] = capAt(cmax);
   // the whole chart is sized to --size (longest side), like the converter does
-  const fitWhole = Math.min(cross, (Number($('opt_size').value) || Math.min(W, H) - 2 * MARGIN) / Math.max(chart.box[2], chart.box[3]));
+  const fitWhole = Math.min(cmax, (Number($('opt_size').value) || Math.min(W, H) - 2 * MARGIN) / Math.max(chart.box[2], chart.box[3]));
+  const [fw, fh] = frameSize();
   $('chartFit').style.display = big ? '' : 'none';
-  $('cfPart').textContent = `Sew a part of the chart: ${Math.min(cw, chart.box[2])} × ${Math.min(ch, chart.box[3])} crosses of ${fmt(cross)} mm (drag the frame)`;
+  $('cfPart').textContent = `Sew a part of the chart: ${fw} × ${fh} crosses of ${fmt(partCross(), 2)} mm`;
   $('cfWhole').textContent = `Sew the whole chart with smaller crosses (about ${fmt(fitWhole, 2)} mm)`;
   $('cfTools').style.display = part ? '' : 'none';
   $('capHint').textContent = part ? 'Drag the frame to choose the part; tap the picture outside it to choose another file'
                                   : 'Tap the picture to choose another file';
   $('chartHint').textContent = big
-    ? `The chart is ${chart.box[2]} × ${chart.box[3]} crosses; the hoop holds ${cw} × ${ch} crosses of ${fmt(cross)} mm.`
-    : `The whole chart fits the hoop with crosses of ${fmt(cross)} mm.`;
+    ? `The chart is ${chart.box[2]} × ${chart.box[3]} crosses; the hoop holds ${cw} × ${ch} crosses of ${fmt(cmax)} mm. `
+      + (part ? `Drag the frame's corner: a bigger part gets smaller crosses (down to ${fmt(Math.max(CROSS_MIN, crossLow()), 2)} mm), a smaller part bigger ones (up to ${fmt(cmax)} mm).` : '')
+    : `The whole chart fits the hoop with crosses of ${fmt(cmax)} mm.`;
   const img = $('chartImg'), s = img.clientWidth / chart.box[2];
   const fr = $('hoopFrame'), sh = [0, 1, 2, 3].map(i => $('sh' + i));
   if (!part) { fr.style.display = 'none'; sh.forEach(e => (e.style.display = 'none')); }
   else {
     clampFrame();
-    const [fw, fh] = frameSize();
     const L = chart.fx * s, T = chart.fy * s, R = (chart.fx + fw) * s, B = (chart.fy + fh) * s, IW = img.clientWidth, IH = img.clientHeight;
     Object.assign(fr.style, { display: '', left: L + 'px', top: T + 'px', width: (R - L) + 'px', height: (B - T) + 'px' });
     const box = (e, l, t, w, h) => Object.assign(e.style, { display: '', left: l + 'px', top: t + 'px', width: Math.max(0, w) + 'px', height: Math.max(0, h) + 'px' });
     box(sh[0], 0, 0, IW, T); box(sh[1], 0, B, IW, IH - B); box(sh[2], 0, T, L, B - T); box(sh[3], R, T, IW - R, B - T);
-    $('cfPos').textContent = `columns ${chart.box[0] + chart.fx + 1}–${chart.box[0] + chart.fx + fw}, rows ${chart.box[1] + chart.fy + 1}–${chart.box[1] + chart.fy + fh}`;
+    $('cfPos').textContent = `columns ${chart.box[0] + chart.fx + 1}–${chart.box[0] + chart.fx + fw}, rows ${chart.box[1] + chart.fy + 1}–${chart.box[1] + chart.fy + fh} · ${fmt(fw * partCross(), 0)} × ${fmt(fh * partCross(), 0)} mm`;
+    $('cfCross').textContent = `${fmt(partCross(), 2)} mm`;
   }
-  if ($('opt_chart_region')) {
-    const [fw, fh] = frameSize();
-    $('opt_chart_region').value = part ? `${chart.box[0] + chart.fx},${chart.box[1] + chart.fy},${fw},${fh}` : '';
-  }
+  if ($('opt_chart_region')) $('opt_chart_region').value = part ? `${chart.box[0] + chart.fx},${chart.box[1] + chart.fy},${fw},${fh}` : '';
+}
+function setCross(c, anchor) {     // anchor: keep this chart point (cells) under the same spot of the frame
+  const [fw0, fh0] = frameSize();
+  const ax = anchor ? anchor[0] : 0, ay = anchor ? anchor[1] : 0;
+  chart.c = c; clampCross();
+  const [fw, fh] = frameSize();
+  chart.fx = Math.round(chart.fx + (fw0 - fw) * ax); chart.fy = Math.round(chart.fy + (fh0 - fh) * ay);
+  chartLayout();
 }
 (() => {
-  const fr = $('hoopFrame');
-  let start = null;
+  const fr = $('hoopFrame'), hd = $('hoopHandle');
+  let start = null, rs = null;
   fr.addEventListener('pointerdown', e => {
+    if (e.target === hd) return;
     fr.setPointerCapture(e.pointerId); fr.classList.add('drag');
     start = { x: e.clientX, y: e.clientY, fx: chart.fx, fy: chart.fy };
   });
@@ -718,12 +739,45 @@ function chartLayout() {
   });
   const end = () => { start = null; fr.classList.remove('drag'); };
   fr.addEventListener('pointerup', end); fr.addEventListener('pointercancel', end);
+  // corner handle: the frame grows or shrinks from its top-left corner, the cross size follows
+  hd.addEventListener('pointerdown', e => {
+    e.stopPropagation(); hd.setPointerCapture(e.pointerId);
+    const r = fr.getBoundingClientRect();
+    rs = { x: e.clientX, y: e.clientY, w: r.width, h: r.height, c: chart.c, fx: chart.fx, fy: chart.fy };
+  });
+  hd.addEventListener('pointermove', e => {
+    if (!rs) return;
+    const k = Math.max(0.05, ((rs.w + e.clientX - rs.x) / rs.w + (rs.h + e.clientY - rs.y) / rs.h) / 2);
+    chart.fx = rs.fx; chart.fy = rs.fy;
+    chart.c = rs.c / k; clampCross(); chartLayout();
+  });
+  const rend = () => { rs = null; };
+  hd.addEventListener('pointerup', rend); hd.addEventListener('pointercancel', rend);
+  hd.addEventListener('click', e => e.stopPropagation());
+  // mouse wheel over the frame, two-finger pinch on the picture: same, around the centre
+  fr.addEventListener('wheel', e => { e.preventDefault(); setCross(chart.c * Math.exp(e.deltaY * 0.0015), [0.5, 0.5]); }, { passive: false });
+  const touches = new Map(); let pinch0 = null;
+  $('chartBox').addEventListener('pointerdown', e => { if (e.pointerType === 'touch') touches.set(e.pointerId, [e.clientX, e.clientY]); });
+  $('chartBox').addEventListener('pointermove', e => {
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, [e.clientX, e.clientY]);
+    if (touches.size !== 2 || !partMode()) return;
+    const [a, b] = [...touches.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (!pinch0) { pinch0 = { d, c: chart.c }; start = null; return; }
+    setCross(pinch0.c * pinch0.d / Math.max(10, d), [0.5, 0.5]);
+  });
+  const tend = e => { touches.delete(e.pointerId); if (touches.size < 2) pinch0 = null; };
+  $('chartBox').addEventListener('pointerup', tend); $('chartBox').addEventListener('pointercancel', tend);
   fr.addEventListener('keydown', e => {
+    if (e.key === '+' || e.key === '=') { e.preventDefault(); setCross(chart.c - 0.05, [0.5, 0.5]); return; }
+    if (e.key === '-' || e.key === '_') { e.preventDefault(); setCross(chart.c + 0.05, [0.5, 0.5]); return; }
     const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (!d) return;
     e.preventDefault(); const k = e.shiftKey ? 10 : 1;
     chart.fx += d[0] * k; chart.fy += d[1] * k; chartLayout();
   });
+  $('cfBigger').onclick = () => setCross(chart.c - 0.1, [0.5, 0.5]);
+  $('cfSmaller').onclick = () => setCross(chart.c + 0.1, [0.5, 0.5]);
   document.querySelectorAll('input[name=chartFit]').forEach(r => r.addEventListener('change', chartLayout));
   new ResizeObserver(chartLayout).observe($('chartImg'));
   ['hoop', 'hoopW', 'hoopH'].forEach(id => $(id).addEventListener('input', () => { if (chart) { clampFrame(); chartLayout(); } }));
@@ -735,6 +789,7 @@ $('go').onclick = async () => {
   if (chart) chartLayout();               // writes the chosen part into the options
   const opts = collect();
   store('opts', Object.assign({}, opts, { chart_region: '' }));
+  if (chart && partMode()) opts.cross = partCross();   // the part fills the hoop with the frame's cross size
   $('go').disabled = true; $('busy').classList.add('on');
   const t0 = Date.now();
   let t1 = BROWSER && !pyReady ? 0 : t0;     // conversion time excludes loading the program
