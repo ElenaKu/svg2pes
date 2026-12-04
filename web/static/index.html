@@ -177,7 +177,8 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <strong id="fname">Drop an SVG or XSD file here</strong>
         <span id="fsub">or tap to choose one</span>
       </div>
-      <input type="file" id="file" accept=".svg,.xsd,image/svg+xml">
+      <!-- no "accept" filter: phones grey out .xsd (it has no registered file type); the file is checked after picking -->
+      <input type="file" id="file">
       <div class="hint" id="dropHint">Also reads hand cross-stitch charts from Pattern Maker (.xsd)</div>
       <div id="chartPick">
         <div id="chartBox">
@@ -389,7 +390,8 @@ const api = BROWSER ? {
   },
 };
 // cross-stitch charts (.xsd) are binary: sent to the worker as bytes, SVGs as text
-const isChart = f => /\.xsd$/i.test(f.name);
+// a chart is recognised by its first bytes (phones may hand over files without the .xsd ending)
+const isChart = f => f._chart !== undefined ? f._chart : /\.xsd$/i.test(f.name);
 async function fileData(f) { return isChart(f) ? new Uint8Array(await f.arrayBuffer()) : f.text(); }
 async function post(url, fd) {
   const r = await fetch(url, { method: 'POST', body: fd });
@@ -564,7 +566,14 @@ for (const id of ['thumb', 'chartImg'])
 chooseOnTap($('thumb'), $('thumbWrap'));
 chooseOnTap($('chartBox'), $('chartPick'));
 
-function pick(f) {
+async function pick(f) {
+  let head = new Uint8Array(0);
+  try { head = new Uint8Array(await f.slice(0, 65536).arrayBuffer()); } catch (e) { /* unreadable: inspect reports it */ }
+  f._chart = head[0] === 0x10 && head[1] === 0x05;
+  if (!f._chart && head.length && !new TextDecoder('utf-8', { fatal: false }).decode(head).includes('<svg')) {
+    setMsgs([['err', `“${esc(f.name)}” is not an SVG drawing or an XSD cross-stitch chart. Choose an .svg or .xsd file.`]]);
+    return;
+  }
   file = f; result = null;
   $('fname').textContent = f.name;
   $('fsub').textContent = (f.size / 1024).toFixed(0) + ' KB · tap to choose another';
