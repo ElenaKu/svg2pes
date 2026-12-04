@@ -170,6 +170,8 @@ The thread follows the structure of classic machine cross-stitch files:
 - every cross has the `\` leg on top;
 - separate pieces of one colour are joined by travel hidden under crosses of a colour sewn later, up to `--cross-travel` mm (10); farther pieces get a jump with a trim. The colour order is chosen to need as few trims as possible (light to dark on a tie);
 - pieces of fewer than `--cross-min-piece` crosses (2, i.e. single crosses) take the colour around them, so they need no trim.
+- at most `--cross-max-trims` (10) jumps with trims: when a design needs more, the hidden travel gets longer (up to 4x `--cross-travel`) and then small pieces are merged into the colour around them, step by step, until it fits;
+- the fills layer usually has thin gaps where the drawing has lines. In a grid they would turn into stair-steps of missing crosses, which sew out as light lines of bare fabric, so the colours are grown under the outlines layer first (even when the outlines are not sewn), and single empty cells inside an area get the colour around them.
 
 ### Cross-stitch with outlines on top (`--mode cross-outline`)
 

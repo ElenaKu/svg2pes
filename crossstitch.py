@@ -44,7 +44,7 @@ import handfill
 import svg2pes
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
-OPTION_DESTS = ('cross', 'cross_passes', 'cross_cover', 'cross_travel', 'cross_min_piece')
+OPTION_DESTS = ('cross', 'cross_passes', 'cross_cover', 'cross_travel', 'cross_min_piece', 'cross_max_trims')
 # handfill options this mode uses too
 SHARED_DESTS = ('fills_layer', 'colors', 'min_area', 'grow', 'seed')
 OWN_COST = 0.2      # travel over crosses of the same colour (same holes) costs this per cell, under later colours 1
@@ -66,6 +66,10 @@ def add_arguments(ap):
     g.add_argument('--cross-min-piece', type=int, default=2,
                    help='pieces of one colour with fewer crosses than this take the colour around them, '
                         'so they need no jump and trim (default 2: single crosses; 1 = keep all)')
+    g.add_argument('--cross-max-trims', type=int, default=10,
+                   help='at most this many jumps with trims inside the colours: when there are more, '
+                        'the hidden travel gets longer (up to 4x --cross-travel), then small pieces are '
+                        'merged into the colour around them (default 10; 0 = no limit)')
     return ap
 
 
@@ -93,6 +97,27 @@ def cell_grid(cl, n_colours, ppmm, cell, w_mm, h_mm, cover):
             if len(filled) and len(filled) >= cover * full:
                 cells[j, i] = np.bincount(filled, minlength=n_colours).argmax()
     return cells, gx, gy
+
+
+def fill_small_holes(cells, max_cells=2):
+    """Empty cells enclosed by crosses, in holes of at most max_cells, take the most
+    common colour around them: a missing cross in a solid area shows as bare fabric."""
+    empty = cells < 0
+    holes = empty & ndi.binary_fill_holes(~empty)
+    if not holes.any():
+        return cells
+    cells = cells.copy()
+    lab, n = ndi.label(holes)
+    sizes = np.bincount(lab.ravel())
+    for idx in range(1, n + 1):
+        if sizes[idx] > max_cells:
+            continue
+        m = lab == idx
+        around = cells[ndi.binary_dilation(m) & ~m]
+        around = around[around >= 0]
+        if len(around):
+            cells[m] = np.bincount(around).argmax()
+    return cells
 
 
 # ----------------------------------------------------------------------------
@@ -328,19 +353,44 @@ def build(args):
     cover = min(1.0, max(0.05, float(args.cross_cover)))
     ppmm = min(float(args.ppmm), 12.0)
     groups = getattr(args, 'groups', None) or handfill.fill_groups(args.input, args.fills_layer)
+    under = getattr(args, 'under_polys', None)
+    if under is None:
+        # the fills layer leaves gaps where the drawing has lines; in a grid of crosses those gaps
+        # become stair-steps of missing crosses (bare fabric lines), so the colours are grown
+        # under the outlines even when the outlines are not sewn
+        try:
+            under, _ = svg2pes.outline_polygons(args.input, args.layer)
+            under = list(under) or None
+        except SystemExit:
+            under = None
     cl, palette, w_mm, h_mm, _ = handfill.label_map(groups, args.size, ppmm, max(1, args.colors),
                                                     args.min_area, args.grow, args.seed,
-                                                    getattr(args, 'bbox', None),
-                                                    getattr(args, 'under_polys', None))
-    cells, gx, gy = cell_grid(cl, len(palette), ppmm, cell, w_mm, h_mm, cover)
-    cells = merge_specks(cells, int(args.cross_min_piece))
-    if not (cells >= 0).any():
+                                                    getattr(args, 'bbox', None), under)
+    grid, gx, gy = cell_grid(cl, len(palette), ppmm, cell, w_mm, h_mm, cover)
+    grid = fill_small_holes(grid)
+    if not (grid >= 0).any():
         raise SystemExit('nothing to embroider in the fills layer (try a smaller --cross)')
-    budget = float(args.cross_travel) / (cell * math.sqrt(2))     # in cells crossed under later colours
-
     lab = handfill._lab(palette)
-    order = colour_order(cells, [c for c in sorted(range(len(palette)), key=lambda c: -lab[c][0])
-                                 if (cells == c).any()], passes, budget)
+    max_trims = int(getattr(args, 'cross_max_trims', 0) or 0)
+    min_piece = int(args.cross_min_piece)
+    travel = float(args.cross_travel)
+    # tries in order until the trims fit: longer hidden travel first, then merging small pieces
+    tries = [(travel, min_piece)]
+    if max_trims > 0:
+        tries += [(t, min_piece) for t in (2 * travel, 4 * travel) if t > 0]
+        tries += [(max(4 * travel, 10.0), mp) for mp in range(min_piece + 1, min_piece + 6)]
+    for travel_mm, mp in tries:
+        cells = merge_specks(grid, mp)
+        budget = travel_mm / (cell * math.sqrt(2))     # in cells crossed under later colours
+        order = colour_order(cells, [c for c in sorted(range(len(palette)), key=lambda c: -lab[c][0])
+                                     if (cells == c).any()], passes, budget)
+        routes, pos = [], None
+        for ti, c in enumerate(order):
+            pieces, pos = colour_route(cells, c, np.isin(cells, order[ti + 1:]), pos, passes, budget)
+            routes.append(pieces)
+        trims = sum(len(p) - 1 for p in routes)
+        if max_trims <= 0 or trims <= max_trims:
+            break
     cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
     U = 10.0
     pat = pe.EmbPattern()
@@ -355,10 +405,8 @@ def build(args):
     def put(cmd, x, y):
         pat.add_stitch_absolute(cmd, (x - cx) * U, (y - cy) * U)
 
-    pos = None
-    for ti, c in enumerate(order):
-        later = np.isin(cells, order[ti + 1:])
-        pieces, pos = colour_route(cells, c, later, pos, passes, budget)
+    stats.update(cross_travel_used=travel_mm, cross_min_piece_used=mp)
+    for ti, (c, pieces) in enumerate(zip(order, routes)):
         col = tuple(int(v) for v in palette[c])
         if ti:
             pat.add_command(pe.COLOR_CHANGE)

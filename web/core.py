@@ -127,6 +127,8 @@ LABELS = {
     'cross_cover': ('Cross when cell is filled at least', 'Share of a grid cell, 0..1, that must be coloured to get a cross'),
     'cross_travel': ('Hidden travel up to, mm', 'Separate pieces of one colour are joined under crosses of a colour '
                      'sewn later. Farther apart: jump with trim. 0: always trim'),
+    'cross_max_trims': ('Most trims', 'When a design needs more jumps with trims, travel is hidden further '
+                        'and then small pieces are merged until it fits. 0: no limit'),
     'cross_min_piece': ('Merge pieces smaller than, crosses', 'Tiny pieces take the colour around them, '
                         'so they need no trim. 1: keep everything'),
     # crewel mode (crewel.py)
