@@ -40,6 +40,7 @@ SKIP = {'defs', 'clipPath', 'mask', 'symbol', 'marker', 'pattern', 'metadata', '
         'style', 'script', 'linearGradient', 'radialGradient', 'filter', 'namedview'}
 INHERITED = ('fill', 'stroke', 'stroke-width', 'visibility', 'fill-rule')
 INK_L, INK_CHROMA = 15.0, 30.0    # CIELAB: darker and greyer than this counts as ink
+INK_L_DARK, INK_L_GAP = 25.0, 15.0  # or: the darkest colour, if this dark and this far below the rest
 BACKGROUND_COVER = 0.85           # a filled shape covering this much of the canvas
 EDGE_PX = 1200                    # raster size (long side) for the edges source
 LINE_FRAC = 0.0035                # outline width as a share of the long side (~0.33 mm at 95 mm)
@@ -154,6 +155,7 @@ def read(svg_path):
                 p = None
             if p is not None and len(p):
                 p = p * m
+                p.reify()                         # apply the transform to the points (as_subpaths ignores it)
                 fill = _color(st.get('fill', 'black'))          # SVG default fill is black
                 if tag in ('line', 'polyline'):
                     fill = None if tag == 'line' else fill
@@ -192,10 +194,29 @@ def has_layer(svg_path, layer):
     return False
 
 
-def _is_ink(rgb):
+def _lab1(rgb):
     from skimage.color import rgb2lab
-    L, a, b = rgb2lab(np.asarray(rgb, float).reshape(1, 1, 3) / 255.0).reshape(3)
+    return rgb2lab(np.asarray(rgb, float).reshape(1, 1, 3) / 255.0).reshape(3)
+
+
+def _is_ink(rgb):
+    L, a, b = _lab1(rgb)
     return L < INK_L and math.hypot(a, b) < INK_CHROMA
+
+
+def ink_colours(colours):
+    """the fill colours that look like the ink of the line art: near-black ones,
+    or else one dark colour (e.g. very dark green or brown) that is clearly
+    darker than all the others"""
+    colours = list(dict.fromkeys(colours))
+    ink = [c for c in colours if _is_ink(c)]
+    if ink or not colours:
+        return set(ink)
+    Ls = sorted((_lab1(c)[0], c) for c in colours)
+    L0, c0 = Ls[0]
+    if L0 < INK_L_DARK and (len(Ls) == 1 or Ls[1][0] - L0 >= INK_L_GAP):
+        return {c0}
+    return set()
 
 
 def _hex(rgb):
@@ -347,7 +368,8 @@ def reorganize(svg_path, out_path, outline_source='auto'):
         outline_items = [it for it in rest if 'outlines' in it.layers]
     else:
         strokes = [it for it in rest if it.stroke is not None and it.width > 0]
-        ink = [it for it in fills if _is_ink(it.fill)]
+        inkc = ink_colours([it.fill for it in fills])
+        ink = [it for it in fills if it.fill in inkc]
         if fills or strokes:
             bb = [b for b in (it.bbox(tol) for it in fills + strokes) if b is not None]
             bx0, by0 = np.min([b[0] for b in bb], 0); bx1, by1 = np.max([b[1] for b in bb], 0)
@@ -355,17 +377,22 @@ def reorganize(svg_path, out_path, outline_source='auto'):
         src = outline_source
         if src == 'auto':
             src = 'strokes' if strokes else 'ink' if ink else 'edges'
+        cs = ', '.join(sorted({_hex(it.fill) for it in ink}))
         if src == 'strokes':
             if not strokes:
                 raise SystemExit('the SVG has no stroked lines to use as outlines')
             outline_d = outlines_from_strokes(strokes, min_w, tol)
-            notes.append(f'"outlines" layer was missing: made from {len(strokes)} stroked line(s)')
+            msg = f'"outlines" layer was missing: made from {len(strokes)} stroked line(s)'
+            if outline_source == 'auto' and ink:
+                # dark details drawn as fills (eyes, dots) belong to the line art too
+                outline_items = ink
+                msg += f' and the dark fill colour {cs}'
+            notes.append(msg)
         elif src == 'ink':
             if not ink:
-                raise SystemExit('the SVG has no near-black fills to use as outlines')
+                raise SystemExit('the SVG has no dark fills to use as outlines')
             outline_items = ink
-            cs = sorted({_hex(it.fill) for it in ink})
-            notes.append(f'"outlines" layer was missing: made from the dark fill colour(s) {", ".join(cs)}')
+            notes.append(f'"outlines" layer was missing: made from the dark fill colour(s) {cs}')
         else:
             if not fills:
                 raise SystemExit('the SVG has no filled shapes to trace outlines from')
