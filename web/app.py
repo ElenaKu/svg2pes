@@ -63,9 +63,10 @@ async def _save_upload(file: UploadFile) -> str:
     data = await file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, f'File is larger than {MAX_UPLOAD // (1024 * 1024)} MB')
-    if b'<svg' not in data[:65536]:
-        raise HTTPException(400, 'This does not look like an SVG file')
-    fd, path = tempfile.mkstemp(suffix='.svg')
+    chart = data[:2] == b'\x10\x05'          # Pattern Maker .xsd cross-stitch chart
+    if not chart and b'<svg' not in data[:65536]:
+        raise HTTPException(400, 'This does not look like an SVG file or an .xsd cross-stitch chart')
+    fd, path = tempfile.mkstemp(suffix='.xsd' if chart else '.svg')
     with os.fdopen(fd, 'wb') as f:
         f.write(data)
     return path
