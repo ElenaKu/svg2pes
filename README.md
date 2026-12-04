@@ -1,6 +1,8 @@
-# SVG → PES: outlines in running stitch
+# SVG to PES embroidery converter (free, online)
 
-**Online, no install:** https://elenaku.github.io/svg2pes/ (runs entirely in your browser, works on a phone too).
+Convert SVG line art into a PES embroidery file for Brother and Baby Lock machines: running-stitch outlines with no jumps, plus line styles, fills, hand-style colour fill, machine cross-stitch and crewel.
+
+**Use it online, no install:** https://elenaku.github.io/svg2pes/ (free, runs entirely in your browser, works on a phone too; your files are never uploaded).
 
 ## Quality criteria built into the program
 

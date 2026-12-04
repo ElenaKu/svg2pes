@@ -3,7 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SVG → PES</title>
+<title>SVG to PES Converter: Free Online Embroidery File Maker</title>
+<meta name="description" content="Free online SVG to PES converter for Brother and Baby Lock embroidery machines. Turns SVG line art into running stitch with no jumps, plus fills, cross-stitch and crewel. Runs in your browser, nothing is uploaded.">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://elenaku.github.io/svg2pes/">
+<meta name="theme-color" content="#c2185b">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SVG to PES">
+<meta property="og:title" content="SVG to PES Converter: free online embroidery file maker">
+<meta property="og:description" content="Turn SVG line art into a PES embroidery file for Brother machines: running stitch with no jumps, fills, cross-stitch, crewel. Free, in your browser.">
+<meta property="og:url" content="https://elenaku.github.io/svg2pes/">
+<meta property="og:image" content="https://elenaku.github.io/svg2pes/static/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SVG to PES: a flower drawn in running stitch">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "SVG to PES Converter",
+  "alternateName": "svg2pes",
+  "url": "https://elenaku.github.io/svg2pes/",
+  "description": "Free in-browser converter from SVG vector drawings to PES embroidery files for Brother and Baby Lock machines: running-stitch outlines with no jumps, hand-style colour fills, machine cross-stitch and crewel.",
+  "applicationCategory": "DesignApplication",
+  "operatingSystem": "Any (web browser)",
+  "browserRequirements": "Requires JavaScript and WebAssembly",
+  "inLanguage": "en",
+  "isAccessibleForFree": true,
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+  "featureList": ["SVG to PES conversion", "Running stitch with no jumps", "Hoops from 4x4 to 8x12 inches", "Hand-style colour fill", "Machine cross-stitch", "Crewel long-and-short", "Stitch-by-stitch preview"],
+  "image": "https://elenaku.github.io/svg2pes/static/og.png",
+  "codeRepository": "https://github.com/ElenaKu/svg2pes"
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 26 L12 8 L18 22 L28 6' fill='none' stroke='%23c2185b' stroke-width='3' stroke-dasharray='4 2' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -93,12 +126,20 @@ button.small { padding: 4px 9px; font-size: 13px; }
 .dl { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 .dl button.go { background: var(--ok); border-color: var(--ok); color: #fff; font-weight: 600; }
 footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
+#about { max-width: 900px; padding: 4px 24px 28px; color: var(--ink); }
+#about h2 { margin-top: 22px; }
+#about p, #about li { color: var(--muted); }
+#about ul { padding-left: 20px; margin: 6px 0; }
+#about dt { font-weight: 600; margin-top: 10px; }
+#about dd { margin: 2px 0 0; color: var(--muted); }
+#about a { color: var(--accent); }
+@media (max-width: 900px) { #about { padding: 4px 16px 24px; } footer { padding: 0 16px 24px; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>SVG → PES</h1>
-  <p>SVG outlines to running-stitch embroidery, with no jumps</p>
+  <h1>SVG → PES embroidery converter</h1>
+  <p>Free and online: SVG line art to a Brother PES file in running stitch, with no jumps</p>
 </header>
 <main>
   <section>
@@ -179,6 +220,38 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
     </div>
   </section>
 </main>
+<article id="about">
+  <h2>About this SVG to PES converter</h2>
+  <p>Convert an SVG drawing into a PES embroidery file for Brother, Baby Lock and other machines that read PES.
+  The converter is free, needs no install or sign-up, and runs entirely in your browser on a computer or a phone:
+  your file never leaves your device. You see a stitch-by-stitch preview before you download.</p>
+  <h2>How to convert SVG to PES</h2>
+  <ul>
+    <li>Choose an SVG file: line art, a coloring page, a logo outline or a drawing exported from Inkscape or Illustrator.</li>
+    <li>Pick your hoop (4×4″, 5×7″, 6×10″, 8×8″, 8×12″ or a custom size) and a stitch style.</li>
+    <li>Press Convert, check the preview and download the PES file for your embroidery machine.</li>
+  </ul>
+  <h2>Stitch styles</h2>
+  <ul>
+    <li>Running-stitch outlines with no jumps and no trims: one continuous route, tie-ins and tie-offs, needle points on every corner.</li>
+    <li>Line styles: triple stitch, stem stitch, narrow and variable-width satin, filigree, zigzag, feather and blanket stitch.</li>
+    <li>Fills for solid shapes: satin, tatami, contour, spiral, waves, grid, light sparse fill and appliqué.</li>
+    <li>Hand-style colour fill (hatching, long-and-short, hand satin) from the coloured areas of the SVG.</li>
+    <li>Machine cross-stitch: the colours become a grid of crosses, optionally with an outline on top.</li>
+    <li>Crewel embroidery: long-and-short stitches along the shapes, French knots and stem-stitch outlines.</li>
+  </ul>
+  <h2>Questions</h2>
+  <dl>
+    <dt>Is it free?</dt>
+    <dd>Yes. There are no limits, accounts or watermarks. The code is open source on <a href="https://github.com/ElenaKu/svg2pes">GitHub</a>.</dd>
+    <dt>Is my SVG uploaded to a server?</dt>
+    <dd>No. The conversion runs in your browser; the first visit downloads the converter once, which can take a minute.</dd>
+    <dt>Which machines and programs open the files?</dt>
+    <dd>The output is PES version 6: Brother and Baby Lock machines, PE-Design, Embrilliance and Ink/Stitch.</dd>
+    <dt>What kind of SVG works best?</dt>
+    <dd>Clean line art with black strokes or outlines. Coloured areas are used by the fill, cross-stitch and crewel modes.</dd>
+  </dl>
+</article>
 <footer id="foot">Files are processed only during conversion and are never stored.</footer>
 
 <script src="static/config.js"></script>
