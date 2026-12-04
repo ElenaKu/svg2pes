@@ -49,7 +49,10 @@ CHOICE_LABELS = {
              'cross': 'machine cross-stitch from the fills layer',
              'cross-outline': 'cross-stitch and outline: crosses first, then outlines on top',
              'crewel': 'crewel: long-and-short along the form, knots, stem-stitch outlines'},
-    'crewel_pattern': {'auto': 'auto: trellis or seeding by size', 'trellis': 'trellis everywhere it fits',
+    'crewel_pattern': {'auto': 'auto: a different filling for each large area, seeding for small ones',
+                       'trellis': 'trellis (tied with crosses) everywhere it fits',
+                       'lattice': 'lattice tied with French knots everywhere it fits',
+                       'brick': 'brick (small satin blocks) everywhere it fits',
                        'seeding': 'seeding everywhere it fits', 'none': 'none: long-and-short everywhere'},
     'cross_passes': {4: 'bold: each arm sewn 3 times, like floss', 2: 'light: each arm once'},
     'hand_style': {'hatch': 'hatching: sparse light rows',
@@ -139,7 +142,8 @@ LABELS = {
     # crewel mode (crewel.py)
     'crewel_colors': ('Thread colours', 'Similar shades are merged into this many fill colours'),
     'crewel_pattern': ('Open fillings for plain areas', 'Plain areas are one colour and not part of a shaded shape. '
-                       'Auto: trellis (a lattice tied at the crossings) for large ones, seeding for middle-sized ones'),
+                       'Auto: large ones take trellis, lattice with knots and brick in turn, '
+                       'middle-sized ones seeding (fillings from Jacobean crewel work)'),
     'crewel_outline': ('Sew the outlines in stem stitch', 'Only when the SVG has an "outlines" layer; '
                        'without one the dark lines are sewn as a fill colour'),
     'seed': ('Random pattern variant', 'A different number gives a different pattern of irregularities'),

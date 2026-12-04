@@ -935,6 +935,32 @@ def build(args):
     return pat, stitch_pts, stats, mask
 
 
+# Longest stitch any machine is given. The PES format itself allows 204.7 mm, but
+# machine heads move at most 12.1 mm (ternary-coded, Tajima) or 12.7 mm (binary,
+# Barudan) per stitch (Wilcom, "Stitch & jump length settings"). Brother does not
+# publish a figure, so the smaller one is used: the writer splits any longer stitch.
+# The modes themselves stay far below it (running stitch <= 3 mm, crewel <= 5.5 mm,
+# satin columns are split by their own code), so this is only a safety net.
+MACHINE_MAX_STITCH_MM = 12.1
+
+
+def pes_settings():
+    """settings for pe.write_pes (a fresh dict: the writer adds keys to it)"""
+    return {'pes version': 6, 'max_stitch': int(MACHINE_MAX_STITCH_MM * 10)}
+
+
+def needle_hits(pat, cell_mm=0.3):
+    """(most needle penetrations in one 0.3 mm spot, number of spots hit 6+ times).
+    Brother warns that 3+ stitches on top of each other can break thread or needle;
+    knots and pearls hit their centre on purpose (5-6 and up to 32 times)"""
+    from collections import Counter
+    c = Counter((int(round(x / (cell_mm * 10))), int(round(y / (cell_mm * 10))))
+                for x, y, cmd in pat.stitches if (cmd & pe.COMMAND_MASK) == pe.STITCH)
+    if not c:
+        return 0, 0
+    return max(c.values()), sum(1 for v in c.values() if v >= 6)
+
+
 def stitch_stats(pat):
     st = [(x, y) for x, y, c in pat.stitches if (c & pe.COMMAND_MASK) == pe.STITCH]
     d = []; prev = None
@@ -948,9 +974,10 @@ def stitch_stats(pat):
             prev = None
     d = np.array(d); d = d[d > 0.05]
     x0, y0, x1, y1 = pat.bounds()
+    hmax, h6 = needle_hits(pat)
     return dict(stitches=len(st), min_len=float(d.min()), max_len=float(d.max()),
                 median_len=float(np.median(d)), short_lt_1mm=int((d < 1.0).sum()),
-                bbox_mm=((x1 - x0) / 10, (y1 - y0) / 10))
+                bbox_mm=((x1 - x0) / 10, (y1 - y0) / 10), needle_hits_max=hmax, spots_hit_6plus=h6)
 
 
 def preview(stitch_pts, mask, ppmm, path, title=''):
@@ -1119,7 +1146,7 @@ def convert(svg_path, **options):
             args = argparse.Namespace(input=src, output=None, preview=None, no_preview=True, **opts)
             pat, sp, stats, mask = build(args)
             buf = io.BytesIO()
-            pe.write_pes(pat, buf, {'pes version': 6})
+            pe.write_pes(pat, buf, pes_settings())
             data = buf.getvalue()
             stats.update(stitch_stats(pe.read_pes(io.BytesIO(data))))
             res = dict(pes=data, stats=stats, stitch_pts=sp, mask=mask)
@@ -1181,7 +1208,7 @@ def main():
 
 def run_outlines(args, name):
     pat, sp, stats, mask = build(args)
-    pe.write_pes(pat, args.output, {'pes version': 6})
+    pe.write_pes(pat, args.output, pes_settings())
     # also verify by reading back
     back = pe.read(args.output)
     ss = stitch_stats(back)

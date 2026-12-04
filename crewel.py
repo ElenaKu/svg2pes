@@ -15,11 +15,18 @@ What it does with an SVG that has a `fills` layer (and optionally `outlines`):
                    stitches of random length (2-5.5 mm) with a random start, so
                    the stitch ends interlock. Row ends reach up to 1.2 mm into
                    the neighbour colour: tone borders are ragged, like fur.
-  open fillings    plain areas (one colour, not part of a shaded shape, smooth):
-                   trellis for large ones (diagonal lattice of laid threads,
-                   each crossing tied with a small cross), seeding for middle-
-                   sized ones (pairs of short stitches at random angles).
-                   Kagu-style drawings rarely have such areas.
+  open fillings    plain areas (one colour, not part of a shaded shape, smooth),
+                   after Fitzwilliam & Hands, "Jacobean Embroidery" (1912):
+                   large ones take in turn
+                     trellis  diagonal grid of laid threads, each crossing tied
+                              with a small cross, a cross in every other
+                              square (plate 17);
+                     lattice  the same grid tied with French knots at the
+                              crossings, a knot in every other square
+                              (plates 3 and 18);
+                     brick    small satin blocks in staggered rows (plate 10);
+                   middle-sized ones get seeding (pairs of short stitches at
+                   random angles). Kagu-style drawings rarely have such areas.
   knots            small round solid areas (flower centres, berries) get
                    imitation French knots (5-spoke stars, 0.75 mm apart).
   outlines         the outlines layer on top in stem stitch (--line stem).
@@ -57,7 +64,8 @@ STITCH_MIN, STITCH_MAX = 2.0, 5.5   # mm; Brother machines take far longer, but 
 OVERSHOOT = 1.2         # mm a row may reach into the neighbour colour (ragged tone border)
 MAX_VISIBLE_TRAVEL = 3.0  # mm of travel on top of sewn work / bare fabric before a trim
 
-PATTERN_CHOICES = ('auto', 'trellis', 'seeding', 'none')
+PATTERN_CHOICES = ('auto', 'trellis', 'lattice', 'brick', 'seeding', 'none')
+LARGE_PATTERNS = ('trellis', 'lattice', 'brick')   # auto: large plain areas take these in turn
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('crewel_colors', 'crewel_outline', 'crewel_pattern')
@@ -71,8 +79,10 @@ def add_arguments(ap):
                    help='number of fill thread colours in crewel mode (default 8)')
     g.add_argument('--crewel-pattern', choices=PATTERN_CHOICES, default='auto',
                    help='open patterned filling for plain areas (one colour, not part of a shaded shape): '
-                        'auto = trellis for the larger ones, seeding for the smaller ones (default); '
-                        'trellis / seeding = that filling for every plain area; none = long-and-short everywhere')
+                        'auto = trellis, lattice and brick in turn for the larger ones (every leaf a different '
+                        'filling, as in Jacobean work), seeding for the smaller ones (default); '
+                        'trellis / lattice / brick / seeding = that filling for every plain area; '
+                        'none = long-and-short everywhere')
     g.add_argument('--no-crewel-outline', dest='crewel_outline', action='store_false',
                    help='crewel mode: do not sew the outlines layer in stem stitch on top')
     return ap
@@ -295,12 +305,7 @@ def knots(m, ppmm, rng, spacing=0.75, r=0.45, spokes=5):
         if G.near(x, y, spacing):
             continue
         G.add(x, y, 0)
-        a0 = rng.uniform(0, 2 * math.pi)
-        seq = [(x, y)]
-        for j in range(spokes):
-            a = a0 + j * 4 * math.pi / spokes            # star order
-            seq += [(x + r * math.cos(a), y + r * math.sin(a)), (x, y)]
-        out.append(seq)
+        out.append(_star(x, y, r, spokes, rng))
     return out
 
 
@@ -308,16 +313,18 @@ def knots(m, ppmm, rng, spacing=0.75, r=0.45, spokes=5):
 # 3b. open patterned fillings: trellis and seeding
 # ----------------------------------------------------------------------------
 def plain_areas(cl, ppmm, mode='auto', min_area=40.0, max_area=300.0, min_width=6.0, min_bare=0.75,
-                trellis_from=120.0, trellis_width=8.0, min_solid=0.75):
-    """(trellis mask, seeding mask). A plain area is one piece of one colour that is
-    not part of a shaded shape: most of its border touches bare fabric or the
-    outlines, not other colours. auto: trellis for the large ones, seeding for
-    the middle-sized ones (smooth shapes only); 'trellis' / 'seeding': every plain area wide
-    enough, whatever its size"""
-    tre = np.zeros(cl.shape, bool); see = np.zeros(cl.shape, bool)
+                large_from=120.0, large_width=8.0, min_solid=0.75):
+    """{kind: mask} for the open fillings (kinds as in PATTERN_CHOICES). A plain area is
+    one piece of one colour that is not part of a shaded shape: most of its border
+    touches bare fabric or the outlines, not other colours. auto: the large ones take
+    trellis, lattice and brick in turn (largest first, so neighbouring leaves differ, as
+    in the book's plates), the middle-sized ones seeding (smooth shapes only); any other
+    mode: that filling for every plain area wide enough, whatever its size"""
+    out = {k: np.zeros(cl.shape, bool) for k in PATTERN_CHOICES[1:-1]}
     if mode == 'none':
-        return tre, see
+        return out
     r = max(1, int(round(0.5 * ppmm)))
+    large = []
     for c in sorted(set(np.unique(cl).tolist()) - {-1}):
         lab, _ = ndi.label(cl == c)
         for i, sl in enumerate(ndi.find_objects(lab), 1):
@@ -337,19 +344,19 @@ def plain_areas(cl, ppmm, mode='auto', min_area=40.0, max_area=300.0, min_width=
             if len(around) == 0 or (around < 0).mean() < min_bare:
                 continue
             if mode != 'auto':
-                kind = mode
-            elif a >= trellis_from and width >= trellis_width:
-                kind = 'trellis'           # large plain areas, any size
+                out[mode][sl2] |= piece
+            elif a >= large_from and width >= large_width:
+                large.append((a, sl2, piece))      # large plain areas, any size
             elif a <= max_area:
-                kind = 'seeding'
-            else:
-                continue
-            (tre if kind == 'trellis' else see)[sl2] |= piece
-    return tre, see
+                out['seeding'][sl2] |= piece
+    for k, (a, sl2, piece) in enumerate(sorted(large, key=lambda t: -t[0])):
+        out[LARGE_PATTERNS[k % len(LARGE_PATTERNS)]][sl2] |= piece
+    return out
 
 
-def _lines_in(m, ppmm, angle, spacing, rng):
-    """straight lines at `angle` (degrees), `spacing` mm apart, clipped to m; [(A, B)] mm"""
+def _lines_in(m, ppmm, angle, spacing, rng, v0=None):
+    """straight lines at `angle` (degrees), `spacing` mm apart, clipped to m; [(A, B)] mm.
+    v0: offset of the first line along the normal (mm), else random"""
     H, W = m.shape
     a = math.radians(angle)
     d = np.array([math.cos(a), math.sin(a)]); n = np.array([-d[1], d[0]])
@@ -357,7 +364,10 @@ def _lines_in(m, ppmm, angle, spacing, rng):
     P = np.column_stack([xs, ys]) / ppmm
     v = P @ n; u = P @ d
     out = []
-    v0 = v.min() + rng.uniform(0.3, 0.7) * spacing
+    if v0 is None:
+        v0 = v.min() + rng.uniform(0.3, 0.7) * spacing
+    else:
+        v0 = v0 + math.ceil((v.min() - v0) / spacing) * spacing
     h = 0.5 / ppmm
     for vv in np.arange(v0, v.max(), spacing):
         uu = np.arange(u.min() - 1, u.max() + 1, h)
@@ -371,40 +381,124 @@ def _lines_in(m, ppmm, angle, spacing, rng):
     return out
 
 
-def trellis(m, ppmm, rng, spacing=3.2, tie=0.45, max_stitch=5.0):
-    """trellis (lattice) filling: laid threads in a diagonal grid, then a small cross
-    stitch tying each crossing. Returns (laid lines, ties) as needle-point lists"""
-    if not m.any():
-        return [], []
+def _grid(m, ppmm, rng, spacing, max_stitch=5.0):
+    """laid threads of a diagonal grid inside m (eroded a little). Returns (laid lines
+    as needle-point lists, crossings [(X, unit dir 1, unit dir 2)], square centres
+    [(X, parity)]); parity alternates like a chess board"""
     er = ndi.binary_erosion(m, iterations=max(1, int(0.35 * ppmm)))
     if not er.any():
-        return [], []
+        return [], [], []
+    H, W = er.shape
     base = rng.uniform(-10, 10)
-    laid, segs = [], []
+    laid, fam = [], []
     for ang in (45 + base, -45 + base):
-        for A, B in _lines_in(er, ppmm, ang, spacing, rng):
+        a = math.radians(ang)
+        d = np.array([math.cos(a), math.sin(a)]); n = np.array([-d[1], d[0]])
+        v0 = rng.uniform(0, spacing)
+        for A, B in _lines_in(er, ppmm, ang, spacing, rng, v0=v0):
             L = float(np.hypot(*(B - A)))
             k = max(1, int(math.ceil(L / max_stitch)))
             laid.append([tuple(A + (B - A) * t) for t in np.linspace(0, 1, k + 1)])
-            segs.append((A, B))
-    # crossings of the two directions
-    ties = []
-    for i, (A, B) in enumerate(segs):
-        for (C, D) in segs[i + 1:]:
-            r = B - A; s = D - C
-            den = r[0] * s[1] - r[1] * s[0]
-            if abs(den) < 1e-9:
-                continue
-            t = ((C[0] - A[0]) * s[1] - (C[1] - A[1]) * s[0]) / den
-            w = ((C[0] - A[0]) * r[1] - (C[1] - A[1]) * r[0]) / den
-            if 0.05 < t < 0.95 and 0.05 < w < 0.95:
-                X = A + r * t
-                ru = r / np.hypot(*r); su = s / np.hypot(*s)
-                # tie: a small cross over the crossing, along the two bisectors
-                b1 = (ru + su); b1 /= np.hypot(*b1); b2 = (ru - su); b2 /= np.hypot(*b2)
-                ties.append([tuple(X - b1 * tie), tuple(X + b1 * tie), tuple(X - b2 * tie),
-                             tuple(X + b2 * tie)])
+        fam.append((d, n, v0))
+    (d1, n1, o1), (d2, n2, o2) = fam
+    M = np.array([n1, n2]); Mi = np.linalg.inv(M)
+    ys, xs = np.nonzero(er)
+    P = np.column_stack([xs, ys]) / ppmm
+    v1, v2 = P @ n1, P @ n2
+    def ok(X):
+        j, i = int(X[0] * ppmm), int(X[1] * ppmm)
+        return 0 <= i < H and 0 <= j < W and er[i, j]
+    cross, cent = [], []
+    k1s = range(int(math.floor((v1.min() - o1) / spacing)), int(math.ceil((v1.max() - o1) / spacing)) + 1)
+    k2s = range(int(math.floor((v2.min() - o2) / spacing)), int(math.ceil((v2.max() - o2) / spacing)) + 1)
+    for k1 in k1s:
+        for k2 in k2s:
+            X = Mi @ np.array([o1 + k1 * spacing, o2 + k2 * spacing])
+            if ok(X):
+                cross.append((X, d1, d2))
+            C = Mi @ np.array([o1 + (k1 + 0.5) * spacing, o2 + (k2 + 0.5) * spacing])
+            if ok(C):
+                cent.append((C, (k1 + k2) % 2))
+    return laid, cross, cent
+
+
+def _cross(X, d1, d2, r):
+    """a small cross stitch over X along the bisectors of d1 and d2"""
+    b1 = d1 + d2; b1 = b1 / np.hypot(*b1); b2 = d1 - d2; b2 = b2 / np.hypot(*b2)
+    # arm 1, back to the centre over its own thread, arm 2: a clean "x" with no
+    # diagonal link stitch between the arms
+    return [tuple(X - b1 * r), tuple(X + b1 * r), tuple(X), tuple(X - b2 * r), tuple(X + b2 * r)]
+
+
+def _star(x, y, r, spokes, rng):
+    """imitation French knot: centre-out-centre spokes in star order"""
+    a0 = rng.uniform(0, 2 * math.pi)
+    seq = [(x, y)]
+    for j in range(spokes):
+        a = a0 + j * 4 * math.pi / spokes
+        seq += [(x + r * math.cos(a), y + r * math.sin(a)), (x, y)]
+    return seq
+
+
+def trellis(m, ppmm, rng, spacing=3.2, tie=0.45):
+    """trellis (plate 17): laid threads in a diagonal grid, each crossing tied with a
+    small cross stitch, and a cross stitch in the centre of every other square.
+    Returns (laid lines, ties) as needle-point lists; ties are sewn on top"""
+    if not m.any():
+        return [], []
+    laid, cross, cent = _grid(m, ppmm, rng, spacing)
+    ties = [_cross(X, a, b, tie) for X, a, b in cross]
+    if cross:
+        _, a, b = cross[0]
+        ties += [_cross(C, a + b, a - b, 0.55) for C, par in cent if par == 0]   # upright "+" in the square
     return laid, ties
+
+
+def lattice(m, ppmm, rng, spacing=3.2, r=0.5):
+    """lattice couched with French knots (plates 3 and 18): the trellis grid, a knot
+    tying every crossing and a knot in the centre of every other square"""
+    if not m.any():
+        return [], []
+    laid, cross, cent = _grid(m, ppmm, rng, spacing)
+    tops = [_star(X[0], X[1], r, 5, rng) for X, _, _ in cross]
+    tops += [_star(C[0], C[1], r, 5, rng) for C, par in cent if par == 0]
+    return laid, tops
+
+
+def brick(m, ppmm, rng, length=2.8, height=1.2, gap=1.0, row_gap=1.0, step=0.4):
+    """open brick filling (plate 10): small satin blocks (`length` x `height` mm, short
+    zigzag stitches across the height) in rows along the long axis of the area, every
+    other row shifted half a brick"""
+    if not m.any():
+        return []
+    er = ndi.binary_erosion(m, iterations=max(1, int(0.4 * ppmm)))
+    if not er.any():
+        return []
+    H, W = er.shape
+    ys, xs = np.nonzero(er)
+    P = (np.column_stack([xs, ys]) + 0.5) / ppmm
+    c0 = P.mean(0)
+    w, V = np.linalg.eigh(np.cov((P - c0).T))
+    d = V[:, 1]; n = np.array([-d[1], d[0]])          # rows along the long axis
+    u = (P - c0) @ d; v = (P - c0) @ n
+    pitch_u = length + gap; pitch_v = height + row_gap
+    def inside(Q):
+        j, i = int(Q[0] * ppmm), int(Q[1] * ppmm)
+        return 0 <= i < H and 0 <= j < W and er[i, j]
+    out = []
+    v0 = v.min() + rng.uniform(0, pitch_v)
+    u0 = rng.uniform(0, pitch_u)
+    for ri, vv in enumerate(np.arange(v0, v.max(), pitch_v)):
+        shift = u0 + (pitch_u / 2 if ri % 2 else 0)
+        for uu in np.arange(u.min() - pitch_u + (shift % pitch_u), u.max(), pitch_u):
+            k = max(4, int(round(2 * length / step)))
+            # satin block: zigzag between the two long sides, one stitch per half step
+            pts = [c0 + d * t + n * (vv + (-1 if j % 2 == 0 else 1) * height / 2)
+                   for j, t in enumerate(np.linspace(uu, uu + length, k + 1))]
+            # keep only whole bricks inside the area
+            if all(inside(q) for q in pts[::3] + [pts[-1]]):
+                out.append([tuple(q) for q in pts])
+    return out
 
 
 def seeding(m, ppmm, rng, spacing=1.7, L=1.3, gap=0.35):
@@ -578,8 +672,10 @@ def build(args):
     rng = np.random.default_rng(args.seed)
     order = sorted(range(len(palette)), key=lambda c: -handfill._lab(palette[c])[0][0])   # light to dark
     blocks = sew_blocks(cl, order, ppmm)
-    tre_all, see_all = plain_areas(cl, ppmm, getattr(args, 'crewel_pattern', 'auto'))
-    open_all = tre_all | see_all            # open fillings: fabric shows, no overshoot into them
+    open_m = plain_areas(cl, ppmm, getattr(args, 'crewel_pattern', 'auto'))
+    open_all = np.zeros(cl.shape, bool)     # open fillings: fabric shows, no overshoot into them
+    for v_ in open_m.values():
+        open_all |= v_
 
     pc = 4; f = ppmm // pc
     def small(a):
@@ -592,7 +688,7 @@ def build(args):
     stats = dict(stitches_planned=0, trims=0, travel_stitches=0, knot_mm2=0, blocks=0,
                  spot_block=any(b[2] for b in blocks), width_mm=w_mm, height_mm=h_mm,
                  travel_mm=0.0, travel_hidden_mm=0.0, palette=[],
-                 trellis_mm2=round(float(tre_all.sum()) / ppmm ** 2), seeding_mm2=round(float(see_all.sum()) / ppmm ** 2))
+                 **{k + '_mm2': round(float(v_.sum()) / ppmm ** 2) for k, v_ in open_m.items()})
     pos = (cx, cy)
     for bi, (c, m, is_spot) in enumerate(blocks):
         later = np.zeros(cl.shape, bool); earlier = np.zeros(cl.shape, bool)
@@ -606,13 +702,14 @@ def build(args):
                     spots_done |= mj
                 if cj == c:
                     same_done |= mj
-        mt = m & tre_all; ms = m & see_all
         mlines, mknots = split_compact(m & ~open_all, ppmm)
         st = [[tuple(q) for q in cut(P, rng)]
               for P in streamlines(mlines, inside & ~spots_done & ~open_all, F, ppmm, rng)] if mlines.any() else []
         st += knots(mknots, ppmm, rng)
-        laid, ties = trellis(mt, ppmm, rng)
-        st += laid + seeding(ms, ppmm, rng)
+        laid, ties = trellis(m & open_m['trellis'], ppmm, rng)
+        laid2, tops2 = lattice(m & open_m['lattice'], ppmm, rng)
+        laid += laid2; ties += tops2
+        st += laid + seeding(m & open_m['seeding'], ppmm, rng) + brick(m & open_m['brick'], ppmm, rng)
         stats['knot_mm2'] += round(mknots.sum() / ppmm ** 2)
         if not st and not ties:
             continue
@@ -637,7 +734,7 @@ def build(args):
             if key[0] == 1:
                 break
         _, runs, pos = best
-        if ties:     # trellis ties go on top of the laid threads; travel along those threads
+        if ties:     # trellis ties / lattice knots go on top of the laid threads; travel along those threads
             tcost = cost.copy()
             for l in laid:
                 for a_, b_ in zip(l[:-1], l[1:]):
@@ -673,7 +770,7 @@ def build(args):
                     stats['travel_mm'] += d
                     py_ = min(cl.shape[0] - 1, int((a[1] + b[1]) / 2 * ppmm))
                     px_ = min(cl.shape[1] - 1, int((a[0] + b[0]) / 2 * ppmm))
-                    if later[py_, px_] or under[py_, px_] or m[py_, px_]:
+                    if later[py_, px_] or under[py_, px_] or (m[py_, px_] and not open_all[py_, px_]):
                         stats['travel_hidden_mm'] += d
         stats['palette'].append(dict(hex=handfill._hex(col), area_mm2=round(float(m.sum()) / ppmm ** 2, 1),
                                      runs=len(runs), spots=bool(is_spot)))
@@ -726,7 +823,7 @@ def convert(svg_path, **options):
     args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
     pat, sp, ti_, pal_hex, stats, cl, palette, T = build(args)
     buf = io.BytesIO()
-    pe.write_pes(pat, buf, {'pes version': 6})
+    pe.write_pes(pat, buf, svg2pes.pes_settings())
     data = buf.getvalue()
     stats.update(svg2pes.stitch_stats(pe.read_pes(io.BytesIO(data))))
     return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti_, palette=pal_hex,
@@ -737,13 +834,16 @@ def run_cli(args):
     """svg2pes.py --mode crewel and crewel.py: write the PES and the two previews"""
     out = args.output or os.path.splitext(args.input)[0] + '_crewel.pes'
     pat, sp, ti_, pal_hex, stats, cl, palette, T = build(args)
-    pe.write_pes(pat, out, {'pes version': 6})
+    pe.write_pes(pat, out, svg2pes.pes_settings())
     stats.update(svg2pes.stitch_stats(pe.read_pes(out)))
     print(f'wrote {out}')
     print(f"  size {stats['bbox_mm'][0]:.1f} x {stats['bbox_mm'][1]:.1f} mm, {stats['stitches']} stitches, "
           f"{stats['blocks']} colour blocks {' '.join(pal_hex)}")
     print(f"  trims (besides colour changes): {stats['trims']}, knots {stats['knot_mm2']} mm2, "
           f"max stitch {stats['max_len']:.1f} mm, {stats['seconds']} s")
+    print(f"  open fillings mm2: " + ', '.join(f"{k} {stats[k + '_mm2']}" for k in PATTERN_CHOICES[1:-1]))
+    print(f"  needle: at most {stats['needle_hits_max']} hits in one 0.3 mm spot, "
+          f"{stats['spots_hit_6plus']} spots hit 6+ times (knot centres)")
     if not args.no_preview:
         base = os.path.splitext(args.preview or out)[0]
         if base.endswith('_preview'):

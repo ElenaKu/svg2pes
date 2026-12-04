@@ -20,6 +20,13 @@ Reference: Fitzwilliam and Hands, "Jacobean Embroidery" (public domain),
 https://www.gutenberg.org/files/18971/18971-h/18971-h.htm. Read it first and take the stitch plans from its
 plates; check the list of filling patterns below against the book.
 
+Read 2026-12-04. The text names stitches per plate but gives no spacing or lengths (the diagrams are images).
+Fillings it shows: trellis with a cross in the centre (plate 17), a lattice of laid threads couched with French
+knots at the crossings (plate 18 II), a diaper with a French knot in every other square (plate 3), brick stitch
+(plate 10), French knot masses (plates 17, 23), long-and-short / shading stitch for large leaves and animals,
+stem stitch for outlines and veins. Seeding, burden, cloud and honeycomb are NOT in this book (they are later
+names); left out for now.
+
 Mapping from the SVG:
 
 - [x] Outlines layer: stem stitch or back stitch (the outline of flowers and leaves in this style).
@@ -29,17 +36,23 @@ Mapping from the SVG:
       - Random stitch length inside limits; rows shifted so that the ends go into each other.
       - Shade shapes that lie on a base fill become tone bands of the same area: the border between two bands
         is ragged (stitches of both colours go into each other), not a clean edge. This gives the fur effect.
-      - Machine limit: no stitch longer than about 10 mm (set the real limit of the Brother machine); a longer
-        one is split, and no needle hole is used too many times.
-- [x] Middle-sized fills with no shade shapes: a patterned filling (trellis and seeding done, `--crewel-pattern`) (trellis, seeding, brick, burden, cloud,
-      honeycomb as named in this tradition). Start with trellis and seeding.
+      - [x] Machine limit: no stitch longer than about 10 mm (set the real limit of the Brother machine); a longer
+        one is split, and no needle hole is used too many times. Done: every mode writes with a 12.1 mm limit
+        (machine heads move 12.1-12.7 mm per stitch; Brother publishes no figure), crewel stitches stay
+        <= 5.5 mm (+ overshoot). Stats `needle_hits_max` / `spots_hit_6plus` show needle holes used many
+        times: only knot centres (5-6 hits by design, up to 9 where knots touch).
+- [x] Middle-sized fills with no shade shapes: a patterned filling (`--crewel-pattern`): trellis with crosses at
+      the crossings and in every other square (plate 17), lattice tied with French knots (plates 3, 18), brick
+      (plate 10), seeding. Auto gives the large plain areas trellis, lattice and brick in turn, so neighbouring
+      leaves get different fillings as in the plates. Burden, cloud, honeycomb: not in the book, not done.
 - [x] Small areas: imitation French knots (already in `crossstitch.py`; reuse).
 - [x] Preview that shows stitch direction clearly, so the result can be judged before sewing.
 
 Status 2026-12-03: `crewel.py` (standalone command) does the direction field, long-and-short with ragged tone
 borders, knots in round centres, stem-stitch outlines, at most 10 trims (Elena's limit). Still to do: read the
 book (Gutenberg was down), set the real Brother stitch limit (now 6 mm max), sew a test.
-Done since: `svg2pes.py --mode crewel` and the website (PR #16), trellis and seeding (2026-12-04).
+Done since: `svg2pes.py --mode crewel` and the website (PR #16), trellis and seeding (2026-12-04), the book read,
+lattice and brick fillings, stitch limit and needle-hole check (2026-12-04). Left: sew a test (Elena).
 
 Rules: plain math, no AI models. A minimum of settings: the program picks the stitch type by the size and kind
 of the area. Analysis and a small test on 2-3 Kagu SVGs first, judged by eye, then the full code.
