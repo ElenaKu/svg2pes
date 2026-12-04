@@ -62,6 +62,9 @@ body { margin: 0; background: var(--bg); color: var(--ink);
 header { padding: 18px 24px 6px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
 header h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
 header p { margin: 0; color: var(--muted); }
+header .accepts { flex-basis: 100%; margin: 6px 0 2px; font-size: 19px; font-weight: 600; color: var(--ink); }
+header .accepts b { display: inline-block; padding: 1px 9px; margin: 0 2px; border-radius: 6px; background: var(--accent); color: #fff; font-size: 17px; letter-spacing: .02em; }
+header .accepts span { font-weight: 400; color: var(--muted); font-size: 15px; }
 main { display: grid; grid-template-columns: 340px 1fr; gap: 18px; padding: 12px 24px 32px; align-items: start; }
 @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px 16px 24px; } header { padding: 16px 16px 4px; } }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
@@ -71,6 +74,13 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
   color: var(--muted); transition: border-color .15s, background .15s; }
 #drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 #drop strong { color: var(--ink); display: block; word-break: break-all; }
+#drop.loaded { display: none; }
+#thumb, #chartImg { cursor: pointer; }
+#thumbWrap.over #thumb, #chartPick.over #chartBox { outline: 2px dashed var(--accent); outline-offset: 2px; }
+#fileCap { display: none; margin-top: 6px; font-size: 13px; color: var(--muted); }
+#fileCap.on { display: block; }
+#fileCap strong { color: var(--ink); word-break: break-all; }
+#fileCap button { margin-left: 6px; }
 #file { display: none; }
 #thumbWrap { display: none; margin-top: 10px; }
 #thumbWrap.on { display: block; }
@@ -155,20 +165,21 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
 <header>
   <h1>SVG → PES embroidery converter</h1>
   <p>Free and online: SVG line art to a Brother PES file in running stitch, with no jumps</p>
+  <div class="accepts">Accepts <b>SVG</b> drawings and <b>XSD</b> cross-stitch charts <span>(Pattern Maker)</span></div>
 </header>
 <main>
   <section>
     <div class="panel">
       <h2>1. File</h2>
       <div id="drop" tabindex="0" role="button" aria-label="Choose an SVG file or a cross-stitch chart">
-        <strong id="fname">Drop an SVG here</strong>
+        <strong id="fname">Drop an SVG or XSD file here</strong>
         <span id="fsub">or tap to choose one</span>
       </div>
       <input type="file" id="file" accept=".svg,.xsd,image/svg+xml">
-      <div class="hint">Also reads hand cross-stitch charts from Pattern Maker (.xsd)</div>
+      <div class="hint" id="dropHint">Also reads hand cross-stitch charts from Pattern Maker (.xsd)</div>
       <div id="chartPick">
         <div id="chartBox">
-          <img id="chartImg" alt="The cross-stitch chart" draggable="false">
+          <img id="chartImg" alt="The cross-stitch chart. Press to choose another file" draggable="false" tabindex="0" role="button">
           <div class="shade" id="sh0"></div><div class="shade" id="sh1"></div><div class="shade" id="sh2"></div><div class="shade" id="sh3"></div>
           <div id="hoopFrame" role="slider" tabindex="0" aria-label="Part of the chart that fits the hoop. Drag it, or use the arrow keys"></div>
         </div>
@@ -182,9 +193,11 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <div class="hint" id="chartHint"></div>
       </div>
       <div id="thumbWrap">
-        <img id="thumb" alt="Preview of the chosen SVG">
+        <img id="thumb" alt="Preview of the chosen SVG. Press to choose another file" tabindex="0" role="button">
         <div id="thumbLayers" role="group" aria-label="Show layer"></div>
       </div>
+      <div id="fileCap"><strong id="capName"></strong> <span id="capSub"></span>
+        <div id="capHint">Tap the picture to choose another file</div></div>
       <button class="primary" id="go" disabled>Convert</button>
       <div class="hint" id="loadState" style="display:none" role="status"></div>
     </div>
@@ -518,12 +531,40 @@ drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefau
 drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
 drop.ondragleave = () => drop.classList.remove('over');
 drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) pick(e.dataTransfer.files[0]); };
-$('file').onchange = e => { if (e.target.files[0]) pick(e.target.files[0]); };
+$('file').onchange = e => { if (e.target.files[0]) pick(e.target.files[0]); e.target.value = ''; };
+
+// once a file is loaded its picture takes the place of the drop box: a tap on the picture
+// (or dropping a file on it) chooses another file. On a chart, dragging the hoop frame does not.
+function pictureShown(on) {
+  drop.classList.toggle('loaded', on);
+  $('dropHint').style.display = on ? 'none' : '';
+  $('fileCap').classList.toggle('on', on);
+}
+function chooseOnTap(el, wrap) {
+  let down = null;
+  el.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+  el.addEventListener('click', e => {
+    if (e.target.closest('#hoopFrame')) return;
+    if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;   // a drag, not a tap
+    $('file').click();
+  });
+  wrap.addEventListener('dragover', e => { e.preventDefault(); wrap.classList.add('over'); });
+  wrap.addEventListener('dragleave', () => wrap.classList.remove('over'));
+  wrap.addEventListener('drop', e => { e.preventDefault(); wrap.classList.remove('over'); if (e.dataTransfer.files[0]) pick(e.dataTransfer.files[0]); });
+}
+for (const id of ['thumb', 'chartImg'])
+  $(id).addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
+chooseOnTap($('thumb'), $('thumbWrap'));
+chooseOnTap($('chartBox'), $('chartPick'));
 
 function pick(f) {
   file = f; result = null;
   $('fname').textContent = f.name;
   $('fsub').textContent = (f.size / 1024).toFixed(0) + ' KB · tap to choose another';
+  $('capName').textContent = f.name;
+  $('capSub').textContent = '· ' + Math.max(1, Math.round(f.size / 1024)) + ' KB';
+  $('capHint').textContent = 'Tap the picture to choose another file';
+  pictureShown(false);
   $('go').disabled = false;
   setMsgs([]);
   chart = null; $('chartPick').classList.remove('on');
@@ -538,6 +579,7 @@ function pick(f) {
 // preview of the uploaded SVG itself, rendered in the browser (as <img>: no scripts run)
 let thumbSvg = null, thumbUrl = null;
 async function showThumb(f) {
+  const want = f;
   $('thumbWrap').classList.remove('on'); $('thumbLayers').innerHTML = ''; thumbSvg = null;
   try {
     const doc = new DOMParser().parseFromString(await f.text(), 'image/svg+xml');
@@ -557,6 +599,7 @@ async function showThumb(f) {
     }
     renderThumb('');
     $('thumbWrap').classList.add('on');
+    if (want === file) pictureShown(true);
   } catch (e) { /* the server's inspect reports unreadable files */ }
 }
 function renderThumb(only) {
@@ -609,6 +652,7 @@ function showChart(j) {
   $('chartImg').onload = () => { centerFrame(); chartLayout(); };
   $('chartImg').src = j.thumb;
   $('chartPick').classList.add('on');
+  pictureShown(true);
 }
 function chartCap() {              // crosses that fit the hoop at the chosen cross size: [cols, rows]
   const [W, H] = hoopField();
@@ -637,6 +681,8 @@ function chartLayout() {
   $('cfPart').textContent = `Sew a part of the chart: ${Math.min(cw, chart.box[2])} × ${Math.min(ch, chart.box[3])} crosses of ${fmt(cross)} mm (drag the frame)`;
   $('cfWhole').textContent = `Sew the whole chart with smaller crosses (about ${fmt(fitWhole, 2)} mm)`;
   $('cfTools').style.display = part ? '' : 'none';
+  $('capHint').textContent = part ? 'Drag the frame to choose the part; tap the picture outside it to choose another file'
+                                  : 'Tap the picture to choose another file';
   $('chartHint').textContent = big
     ? `The chart is ${chart.box[2]} × ${chart.box[3]} crosses; the hoop holds ${cw} × ${ch} crosses of ${fmt(cross)} mm.`
     : `The whole chart fits the hoop with crosses of ${fmt(cross)} mm.`;
