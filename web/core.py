@@ -131,6 +131,9 @@ LABELS = {
                      'sewn later. Farther apart: jump with trim. 0: always trim'),
     'cross_max_trims': ('Most trims', 'When a design needs more jumps with trims, travel is hidden further '
                         'and then small pieces are merged until it fits. 0: no limit'),
+    'chart_colors': ('Merge chart colours down to', 'Cross-stitch charts (.xsd) only: similar threads are '
+                     'merged into this many colours, each group takes its most used thread. Fewer colours = '
+                     'fewer thread changes and trims. 0: keep every colour of the chart'),
     'cross_min_piece': ('Merge pieces smaller than, crosses', 'Tiny pieces take the colour around them, '
                         'so they need no trim. 1: keep everything'),
     # crewel mode (crewel.py)
@@ -295,10 +298,41 @@ def run(func, *a, **kw):
         raise UserError(422, f'Conversion error: {type(e).__name__}: {e}')
 
 
+def _chart_info(path):
+    """inspect() for a cross-stitch chart: size, colours and a picture of the chart"""
+    import xsdpattern
+    from PIL import Image
+    with open(path, 'rb') as f:
+        try:
+            ch = xsdpattern.read_xsd(f.read())
+        except xsdpattern.XsdError as e:
+            raise UserError(422, str(e))
+    cells = ch['cells']
+    rows = np.flatnonzero((cells >= 0).any(1))
+    cols = np.flatnonzero((cells >= 0).any(0))
+    if len(rows):
+        cells = cells[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
+    h, w = cells.shape
+    pal = np.array([p['rgb'] for p in ch['palette']] + [(255, 255, 255)], np.uint8)
+    k = max(1, min(8, 400 // max(w, h)))
+    img = Image.fromarray(pal[cells]).resize((w * k, h * k), Image.NEAREST)
+    buf = io.BytesIO()
+    img.save(buf, 'PNG', optimize=True)
+    used = len(set(cells[cells >= 0].ravel().tolist()) | {l[4] for l in ch['lines']})
+    note = (f'Cross-stitch chart: {w} × {h} crosses, {used} thread colours'
+            + (f', {len(ch["lines"])} back stitches' if ch['lines'] else '')
+            + (f', {len(ch["knots"])} french knots' if ch['knots'] else '')
+            + '. It is sewn as machine cross-stitch, one cross per chart cell.')
+    return {'layers': [], 'layer': 'outlines', 'fills_layer': 'fills', 'aspect': w / h, 'chart': True,
+            'notes': [note], 'thumb': 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()}
+
+
 def inspect(path, layer='', fills_layer='', mode='outlines'):
     """layers of the SVG, the layers to preselect and the design aspect ratio.
     Missing "outlines" / "fills" layers are offered as automatic ones: the
     converter makes them (see layers.py)"""
+    if crossstitch.is_chart(path):
+        return run(_chart_info, path)
     layers = run(_layers, path)
     for name in ('fills', 'outlines'):
         if not run(layerfix.has_layer, path, name):

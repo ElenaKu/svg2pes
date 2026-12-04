@@ -44,7 +44,8 @@ import handfill
 import svg2pes
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
-OPTION_DESTS = ('cross', 'cross_passes', 'cross_cover', 'cross_travel', 'cross_min_piece', 'cross_max_trims')
+OPTION_DESTS = ('cross', 'cross_passes', 'cross_cover', 'cross_travel', 'cross_min_piece', 'cross_max_trims',
+                'chart_colors')
 # handfill options this mode uses too
 SHARED_DESTS = ('fills_layer', 'colors', 'min_area', 'grow', 'seed')
 OWN_COST = 0.2      # travel over crosses of the same colour (same holes) costs this per cell, under later colours 1
@@ -66,6 +67,10 @@ def add_arguments(ap):
     g.add_argument('--cross-min-piece', type=int, default=2,
                    help='pieces of one colour with fewer crosses than this take the colour around them, '
                         'so they need no jump and trim (default 2: single crosses; 1 = keep all)')
+    g.add_argument('--chart-colors', type=int, default=0,
+                   help='cross-stitch charts (.xsd) only: merge similar thread colours down to this many '
+                        '(each group takes its most used thread). Fewer colours = fewer colour changes and '
+                        'trims (default 0 = keep every colour of the chart)')
     g.add_argument('--cross-max-trims', type=int, default=10,
                    help='at most this many jumps with trims inside the colours: when there are more, '
                         'the hidden travel gets longer (up to 4x --cross-travel), then small pieces are '
@@ -340,6 +345,73 @@ def colour_order(cells, light_to_dark, passes, budget, max_search=6):
     return best[full][1]
 
 
+
+def backstitch_routes(lines, knots, cell, gx, gy, lab, pos=None, max_len=2.5):
+    """Back stitches and french knots of a chart as running stitch, one thread per
+    colour (light to dark): [(colour, [piece, ...])], piece = [(x_mm, y_mm), ...].
+    Each connected group of lines is one continuous run (lines that end in more
+    than two places are partly sewn twice, along the same holes); long straight
+    stitches are split to max_len."""
+    import networkx as nx
+    by_colour = {}
+    for x1, y1, x2, y2, c in lines:
+        a, b = (int(round(x1 * 2)), int(round(y1 * 2))), (int(round(x2 * 2)), int(round(y2 * 2)))
+        if a != b:
+            by_colour.setdefault(c, [[], []])[0].append((a, b))
+    for x, y, c in knots:
+        by_colour.setdefault(c, [[], []])[1].append((x, y))
+
+    def mm(q):
+        return (gx + q[0] * cell / 2, gy + q[1] * cell / 2)
+
+    out = []
+    for c in sorted(by_colour, key=lambda c: -lab[c][0]):
+        segs, kn = by_colour[c]
+        G = nx.Graph()
+        G.add_edges_from(segs)
+        runs = []
+        for comp in nx.connected_components(G):
+            H = G.subgraph(comp).copy()
+            if not nx.is_eulerian(H) and not nx.has_eulerian_path(H):
+                H = nx.eulerize(H)
+            src = None
+            if not nx.is_eulerian(H):
+                src = next(n for n in H if H.degree(n) % 2)
+            edges = list(nx.eulerian_path(H, source=src))
+            path = [edges[0][0]] + [v for _, v in edges]
+            pts = [mm(path[0])]
+            for q in path[1:]:
+                a, b = np.array(pts[-1]), np.array(mm(q))
+                n = max(1, math.ceil(math.hypot(*(b - a)) / max_len - 1e-9))
+                pts += [tuple(a + (b - a) * k / n) for k in range(1, n + 1)]
+            runs.append(pts)
+        r = 0.45
+        for x, y in kn:
+            p = np.array((gx + x * cell, gy + y * cell))
+            star = [p]
+            for d in ((r, 0), (0, r), (-r, 0), (0, -r), (r, 0)):
+                star += [p + d, p]
+            runs.append([tuple(q) for q in star])
+        # nearest-neighbour order, each run may be sewn in either direction
+        ordered = []
+        while runs:
+            if pos is None:
+                k, rev = 0, False
+            else:
+                best = None
+                for i, rr in enumerate(runs):
+                    for rev, q in ((False, rr[0]), (True, rr[-1])):
+                        d = (q[0] - pos[0]) ** 2 + (q[1] - pos[1]) ** 2
+                        if best is None or d < best[0]:
+                            best = (d, i, rev)
+                _, k, rev = best
+            rr = runs.pop(k)
+            rr = rr[::-1] if rev else rr
+            ordered.append(rr)
+            pos = rr[-1]
+        out.append((c, ordered))
+    return out
+
 # ----------------------------------------------------------------------------
 # 3. build
 # ----------------------------------------------------------------------------
@@ -370,7 +442,20 @@ def build(args):
     grid = fill_small_holes(grid)
     if not (grid >= 0).any():
         raise SystemExit('nothing to embroider in the fills layer (try a smaller --cross)')
-    lab = handfill._lab(palette)
+    return sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, cl.shape)
+
+
+def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape, lines=(), knots=(),
+              keep_crosses=False):
+    """Route and write the crosses of a cell grid (colour index per cell, -1 empty).
+    gx, gy: position of grid column/row 0 in the raster frame, mm (1 mm margin);
+    shape: raster frame size in px at ppmm (for the preview picture).
+    lines: back stitches [(x1, y1, x2, y2, colour)] in cell units, sewn after the crosses;
+    knots: french knots [(x, y, colour)] in cell units.
+    keep_crosses: never recolour small pieces to save trims (charts: every cross is drawn
+    on purpose), only make the hidden travel longer."""
+    palette = [tuple(int(v) for v in p) for p in palette]
+    lab = handfill._lab(np.array(palette, float))
     max_trims = int(getattr(args, 'cross_max_trims', 0) or 0)
     min_piece = int(args.cross_min_piece)
     travel = float(args.cross_travel)
@@ -378,7 +463,10 @@ def build(args):
     tries = [(travel, min_piece)]
     if max_trims > 0:
         tries += [(t, min_piece) for t in (2 * travel, 4 * travel) if t > 0]
-        tries += [(max(4 * travel, 10.0), mp) for mp in range(min_piece + 1, min_piece + 6)]
+        if keep_crosses:
+            tries += [(8 * travel, min_piece)] if travel > 0 else []
+        else:
+            tries += [(max(4 * travel, 10.0), mp) for mp in range(min_piece + 1, min_piece + 6)]
     for travel_mm, mp in tries:
         cells = merge_specks(grid, mp)
         budget = travel_mm / (cell * math.sqrt(2))     # in cells crossed under later colours
@@ -438,10 +526,44 @@ def build(args):
                                      runs=len(pieces)))
         stats['colors'] += 1
         stats['runs'] += len(pieces)
+    extra = backstitch_routes(lines, knots, cell, gx, gy, lab, pos=mm(pos) if pos else None)
+    nthreads = len(order)
+    for c, pieces in extra:
+        col = palette[c]
+        pat.add_command(pe.COLOR_CHANGE)
+        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'name': f'Thread {nthreads + 1}',
+                        'hex': handfill._hex(col)})
+        ti = nthreads
+        nthreads += 1
+        for pi, pts in enumerate(pieces):
+            pts = np.array(pts, float)
+            put(pe.JUMP, *pts[0])
+            stitch_pts.append((float(pts[0][0]), float(pts[0][1]), 'jump')); thread_idx.append(ti)
+            if pi:
+                stats['jumps'] += 1; stats['trims'] += 1
+            put(pe.STITCH, *pts[0])
+            stitch_pts.append((float(pts[0][0]), float(pts[0][1]), 'start')); thread_idx.append(ti)
+            if len(pts) > 2:
+                for q in svg2pes.lock(pts, True):
+                    put(pe.STITCH, *q)
+            for a, b in zip(pts[:-1], pts[1:]):
+                put(pe.STITCH, *b)
+                stitch_pts.append((float(b[0]), float(b[1]), 'line')); thread_idx.append(ti)
+                stats['total_mm'] += math.hypot(*(b - a))
+            if len(pts) > 2:
+                for q in svg2pes.lock(pts, False):
+                    put(pe.STITCH, *q)
+            pat.add_command(pe.TRIM)
+        stats['palette'].append(dict(hex=handfill._hex(col), crosses=0, area_mm2=0.0, runs=len(pieces),
+                                     outline=True))
+        stats['colors'] += 1
+        stats['runs'] += len(pieces)
+    stats['back_stitches'] = len(lines)
+    stats['knots'] = len(knots)
     pat.add_command(pe.END)
 
     # what the crosses cover, as a picture in the raster frame (for previews and the web page)
-    h, w = cl.shape
+    h, w = shape
     yy = np.floor((np.arange(h) / ppmm - gy) / cell).astype(int)
     xx = np.floor((np.arange(w) / ppmm - gx) / cell).astype(int)
     ok = (yy[:, None] >= 0) & (yy[:, None] < cells.shape[0]) & (xx[None] >= 0) & (xx[None] < cells.shape[1])
@@ -449,6 +571,13 @@ def build(args):
     rgb = np.full((h, w, 3), 255, np.uint8)
     for c in order:
         rgb[lbl == c] = palette[c]
+    if extra:
+        import cv2
+        for c, pieces in extra:
+            for pts in pieces:
+                p = np.round(np.array(pts) * ppmm).astype(np.int32)
+                cv2.polylines(rgb, [p.reshape(-1, 1, 2)], False, tuple(int(v) for v in palette[c]),
+                              max(1, int(round(0.35 * ppmm))))
     return pat, stitch_pts, thread_idx, stats, lbl >= 0, rgb
 
 
@@ -492,7 +621,104 @@ def build_with_outlines(args):
     return pat, sp, ti, stats, mask_f | lines, rgb
 
 
+CHART_EXTS = ('.xsd',)
+
+
+def is_chart(path):
+    """True for hand cross-stitch chart files (Pattern Maker .xsd) instead of an SVG"""
+    return str(path).lower().endswith(CHART_EXTS)
+
+
+def chart_cell(width, height, cross, size):
+    """Cross size for a chart of width x height cells: --cross, made smaller when the
+    chart would be larger than --size (the longest side, mm). Never above --cross."""
+    return min(float(cross), float(size) / max(width, height))
+
+
+def merge_chart_colours(palette, cells, lines, knots, k):
+    """Map every chart colour to the most used colour of its group when the chart uses
+    more than k colours (weighted k-means in CIELAB). Returns an index array or None."""
+    use = np.bincount(cells[cells >= 0].ravel(), minlength=len(palette)).astype(float)
+    for *_, p in lines:
+        use[p] += 0.5
+    for *_, p in knots:
+        use[p] += 0.5
+    present = np.flatnonzero(use > 0)
+    if k <= 0 or len(present) <= k:
+        return None
+    a, _ = handfill.reduce_palette([palette[i]['rgb'] for i in present], use[present], k)
+    remap = np.arange(len(palette))
+    for g in set(a.tolist()):
+        members = present[a == g]
+        head = members[np.argmax(use[members])]
+        remap[members] = head
+    return remap
+
+
+def build_chart(args):
+    """A hand cross-stitch chart (.xsd): one machine cross per chart cell in the
+    chart's own thread colours, back stitches and french knots on top as running stitch."""
+    import xsdpattern
+    with open(args.input, 'rb') as f:
+        try:
+            chart = xsdpattern.read_xsd(f.read())
+        except xsdpattern.XsdError as e:
+            raise SystemExit(str(e))
+    cells = chart['cells']
+    used = np.flatnonzero(np.any(cells >= 0, axis=1))
+    usedc = np.flatnonzero(np.any(cells >= 0, axis=0))
+    lines, knots = chart['lines'], chart['knots']
+    # crop to what is stitched (crosses, lines and knots)
+    xs = [usedc.min(), usedc.max() + 1] if len(usedc) else []
+    ys = [used.min(), used.max() + 1] if len(used) else []
+    for x1, y1, x2, y2, _ in lines:
+        xs += [math.floor(min(x1, x2)), math.ceil(max(x1, x2))]
+        ys += [math.floor(min(y1, y2)), math.ceil(max(y1, y2))]
+    for x, y, _ in knots:
+        xs += [math.floor(x), math.ceil(x)]
+        ys += [math.floor(y), math.ceil(y)]
+    if not xs:
+        raise SystemExit('the chart has no stitches')
+    x0, x1_, y0, y1_ = int(min(xs)), int(max(xs)), int(min(ys)), int(max(ys))
+    x1_, y1_ = max(x1_, x0 + 1), max(y1_, y0 + 1)
+    cells = cells[y0:y1_, x0:x1_]
+    lines = [(a - x0, b - y0, c - x0, d - y0, p) for a, b, c, d, p in lines]
+    knots = [(a - x0, b - y0, p) for a, b, p in knots]
+    merged = merge_chart_colours(chart['palette'], cells, lines, knots, int(getattr(args, 'chart_colors', 0) or 0))
+    if merged is not None:
+        remap = merged
+        cells = np.where(cells >= 0, remap[np.clip(cells, 0, None)], -1)
+        lines = [(a, b, c, d, int(remap[p])) for a, b, c, d, p in lines]
+        knots = [(a, b, int(remap[p])) for a, b, p in knots]
+    rows, cols = cells.shape
+    cell = chart_cell(cols, rows, args.cross, args.size)
+    if cell < 1.0:
+        raise SystemExit(f'the chart is {cols} x {rows} crosses: in {args.size:g} mm one cross would be '
+                         f'{cell:.2f} mm, too small to sew. Use a bigger --size (hoop) or split the chart')
+    passes = int(args.cross_passes)
+    ppmm = min(float(args.ppmm), 12.0)
+    w_mm, h_mm = cols * cell, rows * cell
+    shape = (int(math.ceil((h_mm + 2) * ppmm)), int(math.ceil((w_mm + 2) * ppmm)))
+    palette = [p['rgb'] for p in chart['palette']] or [(0, 0, 0)]
+    a = argparse.Namespace(**vars(args))
+    # every cross of a chart is drawn on purpose (eyes, highlights): keep single crosses
+    a.cross_min_piece = 1
+    pat, sp, ti, stats, mask, rgb = sew_cells(a, cells, palette, cell, passes, ppmm, 1.0, 1.0, w_mm, h_mm,
+                                              shape, lines, knots, keep_crosses=True)
+    names = {}
+    for p in chart['palette']:
+        names[p['hex'].lower()] = (p['number'] + ' ' + p['name']).strip()
+    for p in stats['palette']:
+        p['name'] = names.get(p['hex'].lower(), '')
+    stats.update(chart=[int(chart['width']), int(chart['height'])], chart_cropped=[cols, rows],
+                 chart_fabric_count=chart['fabric_count'], chart_part_stitches=chart['parts'],
+                 cross_fitted=cell < float(args.cross) - 1e-9)
+    return pat, sp, ti, stats, mask, rgb
+
+
 def _build_any(args):
+    if is_chart(args.input):
+        return build_chart(args)
     return build_with_outlines(args) if getattr(args, 'mode', 'cross') == 'cross-outline' else build(args)
 
 
@@ -524,6 +750,11 @@ def run_cli(args):
     stats.update(svg2pes.stitch_stats(pe.read_pes(args.output)))
     pal = [p['hex'] for p in stats['palette']]
     print(f"wrote {args.output}")
+    if 'chart' in stats:
+        print(f"  chart {stats['chart'][0]} x {stats['chart'][1]} cells, stitched area "
+              f"{stats['chart_cropped'][0]} x {stats['chart_cropped'][1]}"
+              + (f", crosses made {stats['cross_mm']:.2f} mm to fit --size {args.size:g} mm"
+                 if stats['cross_fitted'] else ''))
     print(f"  size {stats['bbox_mm'][0]:.1f} x {stats['bbox_mm'][1]:.1f} mm, grid {stats['grid'][0]} x "
           f"{stats['grid'][1]} of {stats['cross_mm']:g} mm, {stats['crosses']} crosses, "
           f"every arm covered {stats['cross_passes']}x")
@@ -532,7 +763,8 @@ def run_cli(args):
     if 'outline_jumps' in stats:
         print(f"  outlines on top ({args.line}): {stats['outline_mm'] / 10:.1f} cm, jumps+trims {stats['outline_jumps']}")
     for p in stats['palette']:
-        print(f"    {p['hex']}  " + ('outlines' if p.get('outline') else f"{p['crosses']} crosses, pieces {p['runs']}"))
+        print(f"    {p['hex']}  " + ('outlines' if p.get('outline') else f"{p['crosses']} crosses, pieces {p['runs']}")
+              + (f"  {p['name']}" if p.get('name') else ''))
     if args.preview:
         handfill.preview(sp, ti, pal, mask.shape, min(float(args.ppmm), 12.0), args.preview,
                          title=f"{os.path.basename(args.output)}: {stats['stitches']} st, "

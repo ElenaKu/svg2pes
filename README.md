@@ -1,6 +1,6 @@
 # SVG to PES embroidery converter (free, online)
 
-Convert SVG line art into a PES embroidery file for Brother and Baby Lock machines: running-stitch outlines with no jumps, plus line styles, fills, hand-style colour fill, machine cross-stitch and crewel.
+Convert SVG line art into a PES embroidery file for Brother and Baby Lock machines: running-stitch outlines with no jumps, plus line styles, fills, hand-style colour fill, machine cross-stitch and crewel. Hand cross-stitch charts from Pattern Maker (`.xsd`) are turned into machine cross-stitch too.
 
 **Use it online, no install:** https://elenaku.github.io/svg2pes/ (free, runs entirely in your browser, works on a phone too; your files are never uploaded).
 
@@ -185,6 +185,22 @@ py svg2pes.py flower.svg --mode cross-outline --passes 2 --outline-color #3b2a25
 ```
 
 Also used: `--fills-layer`, `--colors` (4), `--min-area`, `--grow`, `--size`. `--cross-cover` (0.5) is the share of a cell that must be coloured to get a cross.
+
+### Hand cross-stitch charts (Pattern Maker `.xsd`)
+
+A chart saved by Pattern Maker for Cross Stitch (`.xsd`) can be given instead of an SVG, on the command line and on the website. It is always sewn as machine cross-stitch: one cross per chart cell, in the chart's own thread colours (the threads are listed with their numbers and names).
+
+```
+py svg2pes.py chart.xsd                        # -> chart_cross.pes and chart_cross_preview.png
+py svg2pes.py chart.xsd --chart-colors 6       # merge similar threads into 6 colours: fewer trims
+py svg2pes.py chart.xsd --size 175             # 5x7" hoop: crosses up to --cross (2 mm)
+```
+
+- crosses are `--cross` mm (2), made smaller when the chart would not fit `--size` (95 mm, the 4x4" hoop): a 74-cell-tall chart gets 1.3 mm crosses in a 4x4" hoop and 2 mm crosses in a 5x7" hoop. Below 1 mm the program asks for a bigger size;
+- half, quarter and petite stitches become full crosses (machine crosses can not be split);
+- back stitches are sewn after the crosses as running stitch in their own colours, one continuous run per connected group of lines; french knots become a small star of stitches;
+- every cross is kept (no merging of single crosses, they are usually eyes and highlights). A chart with many colours can need many trims; `--chart-colors N` merges similar threads (each group takes its most used thread), and with 6 colours or fewer the sewing order is also optimised for the fewest trims;
+- only Pattern Maker v4 and newer files are read. The layout of the format follows the reverse-engineered description by the [Embroiderly](https://github.com/embroidery-space/embroiderly) project. `.saga` files from the Cross Stitch Saga app are encrypted and can not be read.
 
 ## Web interface
 

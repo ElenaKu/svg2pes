@@ -1019,7 +1019,7 @@ def preview(stitch_pts, mask, ppmm, path, title=''):
 def build_parser():
     """all converter options; the web UI builds its form from this parser"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('input'); ap.add_argument('output', nargs='?', help='default: same name as input, .pes')
+    ap.add_argument('input', help='SVG drawing, or a Pattern Maker cross-stitch chart (.xsd)'); ap.add_argument('output', nargs='?', help='default: same name as input, .pes')
     ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'crewel'], default='outlines',
                     help='outlines: running stitch along the outlines layer (default); '
                          'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py); '
@@ -1095,6 +1095,13 @@ def convert(svg_path, **options):
     if unknown:
         raise ValueError(f'unknown option(s): {", ".join(sorted(unknown))}')
     opts.update(options)
+    import crossstitch
+    if crossstitch.is_chart(svg_path):
+        # a hand cross-stitch chart (.xsd): always machine cross-stitch, no SVG layers
+        opts['mode'] = 'cross'
+        res = crossstitch.convert(svg_path, **opts)
+        res['stats']['layer_notes'] = []
+        return res
     src, notes, tmp = layers.prepare(svg_path, layers.needed_layers(opts['mode'], opts['layer'],
                                                                     opts['fills_layer']),
                                      opts['outline_source'])
@@ -1143,6 +1150,11 @@ def prepare_layers(args):
 
 def main():
     args = build_parser().parse_args()
+    import crossstitch
+    if crossstitch.is_chart(args.input):
+        # a hand cross-stitch chart (.xsd): always machine cross-stitch
+        args.mode = 'cross'
+        return crossstitch.run_cli(args)
     if not args.output:
         suffix = {'handfill': '_hand.pes', 'both': '_both.pes', 'cross': '_cross.pes',
                   'cross-outline': '_cross_outline.pes', 'crewel': '_crewel.pes'}.get(args.mode, '.pes')

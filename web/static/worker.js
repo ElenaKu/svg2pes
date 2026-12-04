@@ -6,6 +6,7 @@
 //   {id, cmd: 'options'}                 option schema (same as GET /api/options)
 //   {id, cmd: 'inspect', svg, layer, fills_layer, mode}   (same as POST /api/inspect)
 //   {id, cmd: 'convert', svg, options}   (same as POST /api/convert)
+// svg is the SVG text, or a Uint8Array with a Pattern Maker .xsd chart.
 // Replies: {id, ok: true, result} | {id, ok: false, error}; while loading also
 // {progress: 'text', pct: 0..100}.
 'use strict';
@@ -15,7 +16,7 @@ const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`
 const PACKAGES = ['numpy', 'scipy', 'scikit-image', 'networkx', 'shapely', 'pillow',
                   'opencv-python', 'micropip'];
 const PYPI = ['pyembroidery==1.5.1', 'svgelements==1.9.6'];
-const SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'crossstitch.py', 'crewel.py', 'layers.py', 'web/core.py'];
+const SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'crossstitch.py', 'crewel.py', 'layers.py', 'xsdpattern.py', 'web/core.py'];
 
 let py = null, loading = null;
 
@@ -73,6 +74,12 @@ function call(fn, ...args) {
 }
 
 function writeSvg(svg) {
+  if (svg instanceof Uint8Array) {         // binary cross-stitch chart (.xsd)
+    if (svg.length > 15 * 1024 * 1024) throw new Error('File is larger than 15 MB');
+    if (svg[0] !== 0x10 || svg[1] !== 0x05) throw new Error('This does not look like a Pattern Maker .xsd chart');
+    py.FS.writeFile('/tmp/in.xsd', svg);
+    return '/tmp/in.xsd';
+  }
   if (svg.length > 15 * 1024 * 1024) throw new Error('File is larger than 15 MB');
   if (!svg.slice(0, 65536).includes('<svg')) throw new Error('This does not look like an SVG file');
   py.FS.writeFile('/tmp/in.svg', svg);

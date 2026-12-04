@@ -149,11 +149,12 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
   <section>
     <div class="panel">
       <h2>1. File</h2>
-      <div id="drop" tabindex="0" role="button" aria-label="Choose an SVG file">
+      <div id="drop" tabindex="0" role="button" aria-label="Choose an SVG file or a cross-stitch chart">
         <strong id="fname">Drop an SVG here</strong>
         <span id="fsub">or tap to choose one</span>
       </div>
-      <input type="file" id="file" accept=".svg,image/svg+xml">
+      <input type="file" id="file" accept=".svg,.xsd,image/svg+xml">
+      <div class="hint">Also reads hand cross-stitch charts from Pattern Maker (.xsd)</div>
       <div id="thumbWrap">
         <img id="thumb" alt="Preview of the chosen SVG">
         <div id="thumbLayers" role="group" aria-label="Show layer"></div>
@@ -324,10 +325,10 @@ const api = BROWSER ? {
     return wcall('options');
   },
   async inspect(f, layer, fills_layer, mode) {
-    return wcall('inspect', { svg: await f.text(), layer, fills_layer, mode });
+    return wcall('inspect', { svg: await fileData(f), layer, fills_layer, mode });
   },
   async convert(f, options) {
-    return wcall('convert', { svg: await f.text(), options });
+    return wcall('convert', { svg: await fileData(f), options });
   },
 } : {
   async options() { return (await fetch('api/options')).json(); },
@@ -341,6 +342,9 @@ const api = BROWSER ? {
     return post('api/convert', fd);
   },
 };
+// cross-stitch charts (.xsd) are binary: sent to the worker as bytes, SVGs as text
+const isChart = f => /\.xsd$/i.test(f.name);
+async function fileData(f) { return isChart(f) ? new Uint8Array(await f.arrayBuffer()) : f.text(); }
 async function post(url, fd) {
   const r = await fetch(url, { method: 'POST', body: fd });
   const j = await r.json().catch(() => ({ detail: r.statusText }));
@@ -495,7 +499,10 @@ function pick(f) {
   $('fsub').textContent = (f.size / 1024).toFixed(0) + ' KB · tap to choose another';
   $('go').disabled = false;
   setMsgs([]);
-  showThumb(f);
+  if (isChart(f)) {                         // a cross-stitch chart is always sewn as machine cross-stitch
+    if ($('opt_mode')) { $('opt_mode').value = 'cross'; applyMode(); }
+    $('thumbWrap').classList.remove('on'); $('thumbLayers').innerHTML = ''; thumbSvg = null;
+  } else showThumb(f);
   inspect(true);
 }
 
@@ -543,6 +550,7 @@ async function inspect(fresh) {
                                 fresh || !$('opt_fills_layer') ? '' : $('opt_fills_layer').value, mode());
     if (want !== file) return;             // another file was picked meanwhile
     layers = j.layers; aspect = j.aspect;
+    if (j.thumb) { $('thumb').src = j.thumb; $('thumbWrap').classList.add('on'); }
     const sel = $('opt_layer'); sel.innerHTML = '';
     for (const l of layers) sel.add(new Option(l.label === l.id || l.auto ? l.label : `${l.label} (${l.id})`, l.id));
     if (!layers.some(l => l.id === j.layer)) sel.add(new Option(j.layer, j.layer));
@@ -557,7 +565,8 @@ async function inspect(fresh) {
     if (!sizeTouched) fitSize();
     const lname = ['handfill', 'cross', 'crewel'].includes(mode()) ? j.fills_layer : ['both', 'cross-outline'].includes(mode()) ? `${j.fills_layer}" or "${j.layer}` : j.layer;
     const notes = (j.notes || []).map(n => ['ok', 'Layers: ' + esc(n)]);
-    if (aspect === null) setMsgs([['warn', `Nothing found in layer "${lname}". Choose another layer.`], ...notes]);
+    if (j.chart) setMsgs((j.notes || []).map(n => ['ok', esc(n)]));
+    else if (aspect === null) setMsgs([['warn', `Nothing found in layer "${lname}". Choose another layer.`], ...notes]);
     else setMsgs(notes);
   } catch (e) { setMsgs([['err', 'Could not read the file: ' + e.message]]); }
 }
@@ -635,6 +644,12 @@ function showStats() {
   else if (s.jumps === 0) msgs.push(['ok', `Done in ${fmt(result.secs, 0)} s. No jumps: everything is sewn in one continuous thread.`]);
   else msgs.push(['warn', `Done in ${fmt(result.secs, 0)} s. Jumps with trims: ${s.jumps}. They are shown as red dashes on the route.`]);
   for (const n of s.layer_notes || []) msgs.push(['ok', 'Layers: ' + esc(n)]);
+  if (s.chart) {
+    msgs.push(['ok', `Chart ${s.chart[0]} × ${s.chart[1]}: ${int(s.crosses)} crosses` + (s.back_stitches ? `, ${int(s.back_stitches)} back stitches sewn on top as running stitch` : '')
+      + (s.knots ? `, ${int(s.knots)} french knots` : '') + '.']);
+    if (s.cross_fitted) msgs.push(['warn', `Crosses were made ${fmt(s.cross_mm, 2)} mm so the chart fits the hoop. A bigger hoop gives bigger crosses (up to the “size of one cross” setting).`]);
+    if (s.jumps > 10) msgs.push(['warn', `Many trims (${s.jumps}). Fewer thread colours (Advanced: “merge chart colours”) means fewer trims; 6 or fewer colours also gets the best sewing order.`]);
+  }
   if (s.stops) msgs.push(['warn', `Appliqué: the machine will stop ${s.stops} time(s) so you can place and trim the fabric. Stops are marked on the route with purple squares.`]);
   setMsgs(msgs);
 }
@@ -645,7 +660,7 @@ function download(blob, name) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-const baseName = () => (file ? file.name.replace(/\.svg$/i, '') : 'design');
+const baseName = () => (file ? file.name.replace(/\.(svg|xsd)$/i, '') : 'design');
 $('dlPes').onclick = () => {
   const bin = atob(result.pes), u8 = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
