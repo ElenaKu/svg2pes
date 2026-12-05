@@ -68,8 +68,10 @@ of the area. Analysis and a small test on 2-3 Kagu SVGs first, judged by eye, th
 
 - [x] Split a design bigger than the hoop into parts, one PES per hooping, part count from the size
       (`--hoopings`, `hooping.py`, website option). Cross-stitch: irregular staircase seam that prefers colour
-      borders, shared seam crosses ("/" in the earlier part, "\\" in the later one), a check of two closing
-      legs and a stop at the start of every later part. Other modes: rectangles with overlap and "+" marks.
+      borders, shared seam crosses ("/" in the earlier part, "\\" in the later one), a check of closing legs
+      at both ends of each seam (2 at each end, no lock stitches) and a stop at the start of every later part. Other modes: rectangles with overlap and "+" marks.
 - [x] Printable plan: numbered parts, order, hoop centre per part, checks.
 - [ ] Elena: sew a 2 x 1 test in two hoopings and measure the real error at the seam.
 - [ ] Check on the Brother: step of the design shift on the screen, small rotation possible?
+- [ ] Outlines (cross-outline) are cut at the middle of the staircase with 1 mm overlap, not given whole to the
+      later part; change if the seam shows.

@@ -267,8 +267,9 @@ def _far_pair(pts):
 
 
 def check_cells(cells, block, first, b, a):
-    """Two seam crosses of hooping b next to hooping a, as far apart as possible (one shows
-    a shift, both a turn); of one colour (one thread) when that keeps 2/3 of the distance"""
+    """Seam crosses of hooping b next to hooping a for the check: the two ends as far apart
+    as possible (one shows a shift, both a turn), of one colour (one thread) when that keeps
+    2/3 of the distance, and next to each end one more seam cross (2 legs at each end)"""
     js, is_ = np.nonzero((block == b) & (first == a))
     if len(js) < 2:
         return []
@@ -286,9 +287,16 @@ def check_cells(cells, block, first, b, a):
         d = math.dist(sub[p2], sub[q2])
         if best is None or d > best[0]:
             best = (d, sub[p2], sub[q2])
-    if best is not None and best[0] >= 0.66 * far:
-        return [best[1], best[2]]
-    return [pts[p], pts[q]]
+    ends = [best[1], best[2]] if best is not None and best[0] >= 0.66 * far else [pts[p], pts[q]]
+    # "a few closing legs at both ends of the seam": the nearest seam cross to each end as well
+    out = []
+    for e in ends:
+        out.append(e)
+        rest = [t for t in pts if t not in ends and t not in out and math.dist(t, e) <= 3]
+        if rest:
+            same = [t for t in rest if cells[t[1], t[0]] == cells[e[1], e[0]]]
+            out.append(min(same or rest, key=lambda t: math.dist(t, e)))
+    return out
 
 
 def seam_mark_cells(block, a, b):
@@ -851,7 +859,7 @@ def plan_lines(result, base):
                  f'{i["colors"]} thread blocks, {p["design_trims"]} jumps with trims in the design.' + ('' if p['fits'] else ' DOES NOT FIT THE HOOP.'))
         if p['checks']:
             for a_, pts in p['checks']:
-                L.append(f'   Check first: thread 1 sews the top leg of 2 seam crosses next to part '
+                L.append(f'   Check first: thread 1 sews the top leg of {len(pts)} seam crosses at both ends of the seam with part '
                          f'{by_block.get(a_, "?")} (at ' + ', '.join(f'x {x:.0f} y {y:.0f}' for x, y in pts)
                          + '), no lock stitches, then the machine stops. The legs must close the half crosses '
                            'of the earlier part into exact crosses. Not exact: pull the thread out, move the design '
