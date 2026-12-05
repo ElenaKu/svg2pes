@@ -160,6 +160,12 @@ def _rgb(lab):
 
 def reduce_palette(rgbs, weights, k, seed=1):
     """weighted k-means in CIELAB. Returns (assignment per input colour, palette rgb (k,3))"""
+    distinct = sorted(set(tuple(int(v) for v in c) for c in rgbs))
+    if len(distinct) <= max(1, k):
+        # no more colours than threads: keep them exactly (k-means could merge two of them
+        # when its random start picks the same colour twice)
+        idx = {c: i for i, c in enumerate(distinct)}
+        return np.array([idx[tuple(int(v) for v in c)] for c in rgbs]), np.array(distinct, int)
     X = _lab(rgbs); w = np.asarray(weights, float)
     k = max(1, min(k, len(X)))
     rng = np.random.default_rng(seed)
@@ -745,8 +751,10 @@ def build_both(args):
     import cv2
     groups = fill_groups(args.input, args.fills_layer)
     opolys, _ = svg2pes.outline_polygons(args.input, args.layer)
-    allp = np.vstack([p for _, ps in groups for p in ps] + list(opolys))
-    bbox = (*allp.min(0), *allp.max(0))
+    bbox = getattr(args, 'bbox', None)      # set for one hooping of a large design (hooping.py)
+    if bbox is None:
+        allp = np.vstack([p for _, ps in groups for p in ps] + list(opolys))
+        bbox = (*allp.min(0), *allp.max(0))
     a1 = argparse.Namespace(**vars(args)); a1.bbox = bbox; a1.under_polys = opolys; a1.groups = groups
     pat, sp, ti, stats, mask_f, rgb = build(a1)
     a2 = argparse.Namespace(**vars(args)); a2.bbox = bbox

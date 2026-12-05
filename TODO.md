@@ -63,3 +63,13 @@ of the area. Analysis and a small test on 2-3 Kagu SVGs first, judged by eye, th
       it is fully in main, run it with the real libraries, sew it.
 - [x] Take apart the reference file (done: PR #7) with the filigree Christmas tree (stitch density, direction, how the pearls
       are built) and compare with svg2pes output. Needs the file from Elena.
+
+## 4. Large designs in several hoopings (Elena 2026-12-03, task queue)
+
+- [x] Split a design bigger than the hoop into parts, one PES per hooping, part count from the size
+      (`--hoopings`, `hooping.py`, website option). Cross-stitch: irregular staircase seam that prefers colour
+      borders, shared seam crosses ("/" in the earlier part, "\\" in the later one), a check of two closing
+      legs and a stop at the start of every later part. Other modes: rectangles with overlap and "+" marks.
+- [x] Printable plan: numbered parts, order, hoop centre per part, checks.
+- [ ] Elena: sew a 2 x 1 test in two hoopings and measure the real error at the seam.
+- [ ] Check on the Brother: step of the design shift on the screen, small rotation possible?

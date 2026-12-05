@@ -139,11 +139,20 @@ def cell_corners(i, j):
     return (2 * i, 2 * j), (2 * i + 2, 2 * j), (2 * i, 2 * j + 2), (2 * i + 2, 2 * j + 2)   # TL TR BL BR
 
 
-def cell_sequence(i, j, e, passes):
+# kind of a cell in a part of a design sewn in several hoopings (hooping.py):
+FULL, FWD, BACK = 0, 1, 2   # whole cross; only the bottom "/" leg; only the top "\\" leg
+
+
+def cell_sequence(i, j, e, passes, kind=FULL):
     """Closed walk through cell (i, j) from grid corner e back to e that covers each
-    half-arm exactly `passes` times; "/" is sewn first, "\\" ends on top."""
+    half-arm exactly `passes` times; "/" is sewn first, "\\" ends on top.
+    kind FWD / BACK: a half cross on a seam between two hoopings, only "/" (from BL
+    or TR) or only "\\" (from TL or BR), sewn back and forth along the same holes."""
     tl, tr, bl, br = cell_corners(i, j)
     c = (2 * i + 1, 2 * j + 1)
+    if kind != FULL:
+        e2 = {bl: tr, tr: bl, tl: br, br: tl}[e]
+        return [e, e2, e, e2, e] if passes == 4 else [e, e2, e]
     if e in (bl, tr):                       # entering on the "/" leg
         e2 = tr if e == bl else bl
         b1, b2 = tl, br
@@ -157,6 +166,20 @@ def cell_sequence(i, j, e, passes):
     return [e, c, b1, b2, c, e2, c, e]
 
 
+def corner_ok(kinds, i, j, p):
+    """can the thread enter cell (i, j) at grid corner p? (half crosses only at the
+    ends of their one leg)"""
+    k = 0 if kinds is None else kinds[j, i]
+    if k == FULL:
+        return True
+    tl, tr, bl, br = cell_corners(i, j)
+    return p in ((bl, tr) if k == FWD else (tl, br))
+
+
+def cell_entries(kinds, i, j):
+    return [q for q in cell_corners(i, j) if corner_ok(kinds, i, j, q)]
+
+
 def cells_at(p, rows, cols):
     """grid cells (col, row) that have grid corner p as a corner"""
     ci, cj = p[0] // 2, p[1] // 2
@@ -164,7 +187,7 @@ def cells_at(p, rows, cols):
             if 0 <= i < cols and 0 <= j < rows]
 
 
-def sew_piece(own, done, start, entry, passes):
+def sew_piece(own, done, start, entry, passes, kinds=None):
     """Depth-first walk over the touching cells of `own` (bool rows x cols) from cell
     `start`, entering at grid corner `entry`. Every cell is sewn by cell_sequence();
     whenever the needle is at a grid corner, the not yet sewn cells around that
@@ -174,21 +197,23 @@ def sew_piece(own, done, start, entry, passes):
     rows, cols = own.shape
     out = [entry]
     done[start[1], start[0]] = True
-    stack = [[cell_sequence(start[0], start[1], entry, passes), 0, None]]
+    kind = (lambda q: FULL if kinds is None else kinds[q[1], q[0]])
+    stack = [[cell_sequence(start[0], start[1], entry, passes, kind(start)), 0, None]]
     while stack:
         f = stack[-1]
         seq, k = f[0], f[1]
         p = seq[k]
         if f[2] is None:
             f[2] = [] if p[0] % 2 else [q for q in cells_at(p, rows, cols)
-                                        if own[q[1], q[0]] and not done[q[1], q[0]]]
+                                        if own[q[1], q[0]] and not done[q[1], q[0]]
+                                        and corner_ok(kinds, q[0], q[1], p)]
         kids = f[2]
         while kids and done[kids[-1][1], kids[-1][0]]:
             kids.pop()
         if kids:
             q = kids.pop()
             done[q[1], q[0]] = True
-            stack.append([cell_sequence(q[0], q[1], p, passes), 0, None])
+            stack.append([cell_sequence(q[0], q[1], p, passes, kind(q)), 0, None])
             continue
         f[1] = k + 1
         if f[1] == len(seq):
@@ -199,7 +224,7 @@ def sew_piece(own, done, start, entry, passes):
     return out
 
 
-def hidden_path(p, cost, targets, budget):
+def hidden_path(p, cost, targets, budget, kinds=None):
     """Cheapest walk from grid corner p to a corner in `targets`, moving corner ->
     centre -> corner through cells with a finite cost[row, col] (cells of crosses
     sewn later, which cover the thread, and crosses of this colour already sewn,
@@ -225,7 +250,15 @@ def hidden_path(p, cost, targets, budget):
             w = cost[j, i]
             if not np.isfinite(w):
                 continue
-            for b in cell_corners(i, j):
+            ends = cell_corners(i, j)
+            if kinds is not None and kinds[j, i] != FULL:
+                # a half cross on a hooping seam: travel only along its other leg, which the other
+                # hooping sews on top ("\\" of a "/" cell) or which is sewn already ("/" of a "\\" cell)
+                tl, tr, bl, br = ends
+                ends = (tl, br) if kinds[j, i] == FWD else (bl, tr)
+                if a not in ends:
+                    continue
+            for b in ends:
                 nd = d + w
                 if b != a and nd <= budget + 1e-9 and nd < best.get(b, math.inf):
                     best[b] = nd
@@ -263,11 +296,14 @@ def merge_specks(cells, min_cells):
     return cells
 
 
-def colour_route(cells, colour, later, pos, passes, budget):
+def colour_route(cells, colour, later, pos, passes, budget, kinds=None):
     """All crosses of one colour as pieces of continuous thread:
-    [[(point, kind), ...], ...], kind 'cross' or 'travel'. pos: last point or None."""
+    [[(point, kind), ...], ...], kind 'cross' or 'travel'. pos: last point or None.
+    kinds: FULL / FWD / BACK per cell (half crosses on hooping seams), None = all full;
+    travel crosses a half cross only along its other leg (see hidden_path)."""
     rows, cols = cells.shape
     own = cells == colour
+    half = np.zeros(cells.shape, bool) if kinds is None else kinds != FULL
     done = np.zeros_like(own)
     comp, n = ndi.label(own, structure=np.ones((3, 3), int))
 
@@ -275,14 +311,14 @@ def colour_route(cells, colour, later, pos, passes, budget):
         js, is_ = np.nonzero(mask)
         pts = set()
         for i, j in zip(is_.tolist(), js.tolist()):
-            pts.update(cell_corners(i, j))
+            pts.update(cell_entries(kinds, i, j))
         return pts
 
     def nearest_start(pos):
         js, is_ = np.nonzero(own & ~done)
         best = None
         for i, j in zip(is_.tolist(), js.tolist()):
-            for q in cell_corners(i, j):
+            for q in cell_entries(kinds, i, j):
                 d = 0 if pos is None else (q[0] - pos[0]) ** 2 + (q[1] - pos[1]) ** 2
                 key = (d, q[1], q[0])
                 if best is None or key < best[0]:
@@ -291,28 +327,27 @@ def colour_route(cells, colour, later, pos, passes, budget):
 
     pieces = []
     piece = None
-    left = n
-    while left:
+    while (own & ~done).any():
         path = None
         if piece is not None and budget > 0:
-            cost = np.where(later, 1.0, np.where(done, OWN_COST, np.inf))
-            path = hidden_path(pos, cost, corners_of(own & ~done), budget)
+            cost = np.where(half & (cells >= 0), 1.0, np.where(later, 1.0, np.where(done, OWN_COST, np.inf)))
+            path = hidden_path(pos, cost, corners_of(own & ~done), budget, kinds)
         if path:
             piece += [(q, 'travel') for q in path]
             entry = path[-1]
-            start = next(q for q in cells_at(entry, rows, cols) if own[q[1], q[0]] and not done[q[1], q[0]])
+            start = next(q for q in cells_at(entry, rows, cols) if own[q[1], q[0]] and not done[q[1], q[0]]
+                         and corner_ok(kinds, q[0], q[1], entry))
         else:
             start, entry = nearest_start(pos)
             piece = [(entry, 'start')]
             pieces.append(piece)
-        pts = sew_piece(comp == comp[start[1], start[0]], done, start, entry, passes)
+        pts = sew_piece(comp == comp[start[1], start[0]], done, start, entry, passes, kinds)
         piece += [(q, 'cross') for q in pts[1:]]
         pos = pts[-1]
-        left -= 1
     return pieces, pos
 
 
-def colour_order(cells, light_to_dark, passes, budget, max_search=6):
+def colour_order(cells, light_to_dark, passes, budget, max_search=6, kinds=None):
     """Sewing order of the colours. The crosses do not overlap, so the order only
     decides which colours can hide travel under the ones sewn after them: pick the
     order with the fewest pieces (= trims), on a tie the one closest to light ->
@@ -327,7 +362,7 @@ def colour_order(cells, light_to_dark, passes, budget, max_search=6):
     def pieces(c, later):
         key = (c, later)
         if key not in memo:
-            memo[key] = len(colour_route(cells, c, np.isin(cells, list(later)), None, passes, budget)[0])
+            memo[key] = len(colour_route(cells, c, np.isin(cells, list(later)), None, passes, budget, kinds)[0])
         return memo[key]
 
     # best[R] = (cost, order) for sewing the set R first, everything else after it
@@ -450,14 +485,15 @@ def build(args):
 
 
 def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape, lines=(), knots=(),
-              keep_crosses=False):
+              keep_crosses=False, kinds=None):
     """Route and write the crosses of a cell grid (colour index per cell, -1 empty).
     gx, gy: position of grid column/row 0 in the raster frame, mm (1 mm margin);
     shape: raster frame size in px at ppmm (for the preview picture).
     lines: back stitches [(x1, y1, x2, y2, colour)] in cell units, sewn after the crosses;
     knots: french knots [(x, y, colour)] in cell units.
     keep_crosses: never recolour small pieces to save trims (charts: every cross is drawn
-    on purpose), only make the hidden travel longer."""
+    on purpose), only make the hidden travel longer.
+    kinds: FULL / FWD / BACK per cell, for a part of a design sewn in several hoopings."""
     palette = [tuple(int(v) for v in p) for p in palette]
     lab = handfill._lab(np.array(palette, float))
     max_trims = int(getattr(args, 'cross_max_trims', 0) or 0)
@@ -475,10 +511,10 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
         cells = merge_specks(grid, mp)
         budget = travel_mm / (cell * math.sqrt(2))     # in cells crossed under later colours
         order = colour_order(cells, [c for c in sorted(range(len(palette)), key=lambda c: -lab[c][0])
-                                     if (cells == c).any()], passes, budget)
+                                     if (cells == c).any()], passes, budget, kinds=kinds)
         routes, pos = [], None
         for ti, c in enumerate(order):
-            pieces, pos = colour_route(cells, c, np.isin(cells, order[ti + 1:]), pos, passes, budget)
+            pieces, pos = colour_route(cells, c, np.isin(cells, order[ti + 1:]), pos, passes, budget, kinds)
             routes.append(pieces)
         trims = sum(len(p) - 1 for p in routes)
         if max_trims <= 0 or trims <= max_trims:
@@ -593,8 +629,10 @@ def build_with_outlines(args):
     import cv2
     groups = handfill.fill_groups(args.input, args.fills_layer)
     opolys, _ = svg2pes.outline_polygons(args.input, args.layer)
-    allp = np.vstack([p for _, ps in groups for p in ps] + list(opolys))
-    bbox = (*allp.min(0), *allp.max(0))
+    bbox = getattr(args, 'bbox', None)      # set for one hooping of a large design (hooping.py)
+    if bbox is None:
+        allp = np.vstack([p for _, ps in groups for p in ps] + list(opolys))
+        bbox = (*allp.min(0), *allp.max(0))
     a1 = argparse.Namespace(**vars(args)); a1.bbox = bbox; a1.under_polys = opolys; a1.groups = groups
     pat, sp, ti, stats, mask_f, rgb = build(a1)
     a2 = argparse.Namespace(**vars(args)); a2.bbox = bbox
@@ -713,9 +751,10 @@ def chart_part(cells, lines, knots, region):
     return part, out_lines, out_knots
 
 
-def build_chart(args):
-    """A hand cross-stitch chart (.xsd): one machine cross per chart cell in the
-    chart's own thread colours, back stitches and french knots on top as running stitch."""
+def chart_data(args):
+    """Read a hand cross-stitch chart (.xsd), cut the chosen part (--chart-region), crop it
+    to what is stitched and merge colours (--chart-colors). Returns dict(cells, lines,
+    knots, palette (rgb list), chart (as read), region)."""
     import xsdpattern
     with open(args.input, 'rb') as f:
         try:
@@ -753,6 +792,23 @@ def build_chart(args):
         cells = np.where(cells >= 0, remap[np.clip(cells, 0, None)], -1)
         lines = [(a, b, c, d, int(remap[p])) for a, b, c, d, p in lines]
         knots = [(a, b, int(remap[p])) for a, b, p in knots]
+    palette = [p['rgb'] for p in chart['palette']] or [(0, 0, 0)]
+    return dict(cells=cells, lines=lines, knots=knots, palette=palette, chart=chart, region=region)
+
+
+def chart_names(chart):
+    """{hex: 'number name'} of the chart's threads"""
+    names = {}
+    for p in chart['palette']:
+        names[p['hex'].lower()] = (p['number'] + ' ' + p['name']).strip()
+    return names
+
+
+def build_chart(args):
+    """A hand cross-stitch chart (.xsd): one machine cross per chart cell in the
+    chart's own thread colours, back stitches and french knots on top as running stitch."""
+    d = chart_data(args)
+    cells, lines, knots, chart, region = d['cells'], d['lines'], d['knots'], d['chart'], d['region']
     rows, cols = cells.shape
     # a chosen part is sewn with crosses of exactly --cross mm (it was picked to fit the hoop)
     cell = float(args.cross) if region else chart_cell(cols, rows, args.cross, args.size)
@@ -763,15 +819,13 @@ def build_chart(args):
     ppmm = min(float(args.ppmm), 12.0)
     w_mm, h_mm = cols * cell, rows * cell
     shape = (int(math.ceil((h_mm + 2) * ppmm)), int(math.ceil((w_mm + 2) * ppmm)))
-    palette = [p['rgb'] for p in chart['palette']] or [(0, 0, 0)]
+    palette = d['palette']
     a = argparse.Namespace(**vars(args))
     # every cross of a chart is drawn on purpose (eyes, highlights): keep single crosses
     a.cross_min_piece = 1
     pat, sp, ti, stats, mask, rgb = sew_cells(a, cells, palette, cell, passes, ppmm, 1.0, 1.0, w_mm, h_mm,
                                               shape, lines, knots, keep_crosses=True)
-    names = {}
-    for p in chart['palette']:
-        names[p['hex'].lower()] = (p['number'] + ' ' + p['name']).strip()
+    names = chart_names(chart)
     for p in stats['palette']:
         p['name'] = names.get(p['hex'].lower(), '')
     stats.update(chart=[int(chart['width']), int(chart['height'])], chart_cropped=[cols, rows],
