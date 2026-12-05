@@ -1102,6 +1102,8 @@ def build_parser():
     crossstitch.add_arguments(ap)
     import crewel
     crewel.add_arguments(ap)
+    import hooping
+    hooping.add_arguments(ap)
     return ap
 
 
@@ -1118,6 +1120,8 @@ def convert(svg_path, **options):
     layer, ...); unknown names raise ValueError.
     Returns dict(pes=bytes, stats=dict, stitch_pts=[(x_mm, y_mm, kind)], mask=ndarray)"""
     opts = default_options()
+    # bbox: (x0, y0, x1, y1) in SVG units, the frame of one hooping of a large design (hooping.py)
+    opts['bbox'] = None
     unknown = set(options) - set(opts)
     if unknown:
         raise ValueError(f'unknown option(s): {", ".join(sorted(unknown))}')
@@ -1177,6 +1181,10 @@ def prepare_layers(args):
 
 def main():
     args = build_parser().parse_args()
+    if args.hoopings:
+        # a design bigger than the hoop: one PES per hooping and a plan (hooping.py)
+        import hooping
+        return hooping.run_cli(args)
     import crossstitch
     if crossstitch.is_chart(args.input):
         # a hand cross-stitch chart (.xsd): always machine cross-stitch

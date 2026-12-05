@@ -89,24 +89,31 @@ Decisions:
   the position, repeat.
 - Outlines (running stitch) near the seam are sewn last, over the seam, and cover it.
 
+Status 2026-12-05: done in PR #31 (`--hoopings`, `hooping.py`, website option "Bigger than the hoop" / "Sew the
+whole chart in several hoopings", ZIP with one PES per hooping and the plan). The same splitting works for the
+SVG modes without crosses (rectangles with 1 mm overlap and "+" marks). The "+" marks are used for cross-stitch
+only where a seam has no crosses; elsewhere the closing legs (2 at each end of the seam) are the check.
+
 Tasks:
 
-- [ ] Split a large design into blocks along cell borders, each with a margin inside the 4x4 inch field; the
+- [x] Split a large design into blocks along cell borders, each with a margin inside the 4x4 inch field; the
       block count is worked out from the picture size, not set by hand.
-- [ ] Seam builder: irregular staircase that prefers colour borders; seam cells get the bottom diagonal in the
+- [x] Seam builder: irregular staircase that prefers colour borders; seam cells get the bottom diagonal in the
       first block and the top diagonal in the next one, in the same thread colour.
-- [ ] Registration marks: two per neighbour block, sewn at the end of a block and used as the first two needle
+- [x] Registration marks: two per neighbour block, sewn at the end of a block and used as the first two needle
       points of the next file, with a stop so the needle drop can be checked.
-- [ ] Check step at the start of every next block: a few closing diagonals at both ends of the seam, no lock
+- [x] Check step at the start of every next block: a few closing diagonals at both ends of the seam, no lock
       stitches, then a stop.
-- [ ] Sewing order inside a block so that the seam diagonals of the next colour passes are not sewn before the
+- [x] Sewing order inside a block so that the seam diagonals of the next colour passes are not sewn before the
       check is passed.
-- [ ] Hooping guide for each design: picture of the whole piece with numbered blocks, sewing order, where the
+- [x] Hooping guide for each design: picture of the whole piece with numbered blocks, sewing order, where the
       hoop centre goes for each block, where the marks are, the check step and what to do when the crosses do
       not close.
 - [ ] Check on Elena's Brother model: step of the design shift on the screen and whether it can rotate the
       design by small angles.
 - [ ] Test: a 2 x 1 picture sewn in two hoopings to measure the real error at the seam.
-- [ ] Fabric tension differs between hoopings (Elena's concern): the hooping guide should tell the user to fuse
+- [x] Fabric tension differs between hoopings (Elena's concern): the hooping guide should tell the user to fuse
       one piece of iron-on stabilizer to the whole fabric before the first block. Elena is still looking for a
       good fusible stabilizer for cotton.
+- [ ] Outlines (cross-outline) are cut at the middle of the staircase with 1 mm overlap, not given whole to the
+      later part; change if the seam shows.
