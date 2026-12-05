@@ -7,7 +7,9 @@ cross-stitch PES:
     chart = read_xsd(open('pattern.xsd', 'rb').read())
     chart['width'], chart['height']   # grid size in cells
     chart['cells']                    # numpy int array [rows, cols], palette index, -1 = empty
-    chart['palette']                  # [{'brand', 'number', 'name', 'hex', 'rgb'}, ...]
+    chart['palette']                  # [{'brand', 'number', 'name', 'hex', 'rgb', 'blend'}, ...]
+                                      # blend: [] or the threads sewn together in one needle,
+                                      # [{'brand', 'number', 'strands'}, ...]; rgb is then the mixed colour
     chart['lines']                    # back/straight stitches [(x1, y1, x2, y2, palindex), ...], cell units
     chart['knots']                    # french knots / beads [(x, y, palindex), ...], cell units
     chart['parts']                    # half / quarter / petite stitches folded into cells (count)
@@ -94,12 +96,22 @@ def _palette(r):
         name = r.text(40)
         rgb = r.rgb()
         r.skip(1)
-        blends = r.u16()
-        if blends > 4:
+        nb = r.u16()
+        if nb > 4:
             raise XsdError('not a Pattern Maker v4+ chart (bad palette)')
-        r.skip(4 * 12 + 4)               # blend colours and their strands
+        blend = []
+        for k in range(4):               # blend colours: brand id + thread number
+            b_brand = r.u8()
+            b_num = r.text(10)
+            if k < nb:
+                blend.append(dict(brand=b_brand, number=b_num, strands=0))
+        for k in range(4):
+            st = r.u8()
+            if k < nb:
+                blend[k]['strands'] = st
         r.skip(4 + 4 + 2)                # bead flag + bead size + padding
-        pal.append(dict(brand=brand, number=number, name=name, rgb=rgb, hex='#%02X%02X%02X' % rgb))
+        pal.append(dict(brand=brand, number=number, name=name, rgb=rgb, hex='#%02X%02X%02X' % rgb,
+                        blend=blend))
     r.skip(2 * n)                        # palette item positions
     for _ in range(n * STITCH_TYPES):    # notes
         r.skip(r.u16())
@@ -281,5 +293,6 @@ if __name__ == '__main__':
           f"{int((ch['cells'] >= 0).sum())} crosses ({ch['parts']} from part stitches), "
           f"{len(ch['lines'])} back stitches, {len(ch['knots'])} knots")
     for i, p in enumerate(ch['palette']):
-        print(f"  {i:2d} {p['hex']} {p['number']:>8} {p['name']}  crosses {int((ch['cells'] == i).sum())}, "
+        bl = ' + '.join(f"{b['number']}x{b['strands']}" for b in p['blend'])
+        print(f"  {i:2d} {p['hex']} {p['number']:>8} {p['name']}{' BLEND ' + bl if bl else ''}  crosses {int((ch['cells'] == i).sum())}, "
               f"lines {sum(1 for l in ch['lines'] if l[4] == i)}")
