@@ -225,8 +225,11 @@ edge of the design is framed with big and small star-stitch pearls in turn.
   The design is shrunk so the outer pearls still fit `--size`.
 - Pieces of one colour are joined by stitches hidden under the outlines; a trim
   only when that is impossible.
+- **Ready-made frames**: give `oval`, `square`, `rhombus` or `circle` instead of an SVG
+  file (on the site: the "Lace frame" buttons). 0 trims, 6 to 13 thousand stitches at 95 mm.
 
     python svg2pes.py oval.svg --mode lace --outline-color "#d9d0bb"
+    python svg2pes.py rhombus --outline-color "#c9bda4"     # ready-made frame, no SVG needed
     python svg2pes.py flower.svg --mode lace --lace-angle 60 --pearl-pattern even
 
 ## Web interface

@@ -24,6 +24,7 @@ Sewing order: lattice colours light to dark, border, inner pearls, outer
 pearls. The design is shrunk so that the outer pearls still fit --size.
 
     python svg2pes.py oval.svg --mode lace
+    python svg2pes.py rhombus --mode lace        # ready-made frame: oval, square, rhombus, circle
     python svg2pes.py flower.svg --mode lace --lace-angle 45 --pearl-rows outer
 """
 import argparse
@@ -44,6 +45,39 @@ OPTION_DESTS = ('lace_spacing', 'lace_angle', 'lace_ties', 'lace_border', 'lace_
                 'pearl_rows', 'pearl_pattern', 'pearl_size', 'pearl_gap', 'pearl_color')
 # options of other modes that this mode uses too
 SHARED_DESTS = ('fills_layer', 'layer', 'colors', 'min_area', 'grow', 'max_connect', 'seed', 'outline_color')
+
+# ready-made frames: python svg2pes.py oval --mode lace (also buttons on the site)
+SHAPES = {
+    'oval': '<ellipse cx="40" cy="50" rx="40" ry="50"/>',
+    'square': '<polygon points="0,0 90,0 90,90 0,90"/>',
+    'rhombus': '<polygon points="40,0 80,50 40,100 0,50"/>',
+    'circle': '<circle cx="50" cy="50" r="50"/>',
+}
+SHAPE_FILL = '#ece6d6'
+
+
+def shape_svg(shape):
+    """SVG text of a ready-made lace frame: one light colour area in a fills layer
+    (the outline is made from its edge)"""
+    # a margin around the shape: its edge must not lie on the border of the picture
+    vb = {'oval': '-5 -5 90 110', 'square': '-5 -5 100 100', 'rhombus': '-5 -5 90 110',
+          'circle': '-5 -5 110 110'}[shape]
+    return ('<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" '
+            f'viewBox="{vb}"><g inkscape:groupmode="layer" id="fills" fill="{SHAPE_FILL}">'
+            f'{SHAPES[shape]}</g></svg>')
+
+
+def shape_file(path):
+    """path itself, or a temp SVG when path is a shape name (oval, square, rhombus,
+    circle) and no such file exists. Returns (path to use, temp file or None)"""
+    if path in SHAPES and not os.path.exists(path):
+        import tempfile
+        fd, tmp = tempfile.mkstemp(suffix='.svg', prefix=path + '_')
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write(shape_svg(path))
+        return tmp, tmp
+    return path, None
+
 
 BORDERS = ('auto', 'triple', 'satin', 'run', 'none')
 PEARL_ROWS = ('auto', 'both', 'inner', 'outer', 'none')

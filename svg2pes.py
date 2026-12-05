@@ -1046,7 +1046,8 @@ def preview(stitch_pts, mask, ppmm, path, title=''):
 def build_parser():
     """all converter options; the web UI builds its form from this parser"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('input', help='SVG drawing, or a Pattern Maker cross-stitch chart (.xsd)'); ap.add_argument('output', nargs='?', help='default: same name as input, .pes')
+    ap.add_argument('input', help='SVG drawing, or a Pattern Maker cross-stitch chart (.xsd), '
+                    'or a ready-made lace frame: oval, square, rhombus, circle'); ap.add_argument('output', nargs='?', help='default: same name as input, .pes')
     ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'crewel', 'lace'], default='outlines',
                     help='outlines: running stitch along the outlines layer (default); '
                          'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py); '
@@ -1184,6 +1185,20 @@ def prepare_layers(args):
 
 def main():
     args = build_parser().parse_args()
+    import lace
+    args.input, shape_tmp = lace.shape_file(args.input)
+    if shape_tmp:
+        args.mode = 'lace'
+        if not args.output:
+            args.output = os.path.basename(shape_tmp).split('_')[0] + '_lace.pes'
+    try:
+        return _main(args)
+    finally:
+        if shape_tmp:
+            os.remove(shape_tmp)
+
+
+def _main(args):
     import crossstitch
     if crossstitch.is_chart(args.input):
         # a hand cross-stitch chart (.xsd): always machine cross-stitch
