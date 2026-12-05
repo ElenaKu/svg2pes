@@ -51,10 +51,12 @@ CHOICE_LABELS = {
              'cross': 'machine cross-stitch from the fills layer',
              'cross-outline': 'cross-stitch and outline: crosses first, then outlines on top',
              'crewel': 'crewel: long-and-short along the form, knots, stem-stitch outlines',
-             'lace': 'lace: open diamond net, satin border, pearl rows along the edge'},
-    'lace_border': {'auto': 'auto: satin for a simple frame, running stitch for detailed drawings',
-                    'satin': 'narrow satin cord', 'run': 'running stitch', 'none': 'none'},
-    'pearl_rows': {'auto': 'auto: both with a satin border, outside only for detailed drawings',
+             'lace': 'lace: tied diamond net, cord border, big and small pearls along the edge'},
+    'lace_border': {'auto': 'auto: triple-stitch cord for a simple frame, running stitch for detailed drawings',
+                    'triple': 'triple-stitch cord', 'satin': 'narrow satin cord', 'run': 'running stitch',
+                    'none': 'none'},
+    'pearl_pattern': {'alternate': 'big and small in turn', 'even': 'all the same size'},
+    'pearl_rows': {'auto': 'auto: outside the border',
                    'both': 'inside and outside the border', 'inner': 'inside only',
                    'outer': 'outside only', 'none': 'no pearls'},
     'crewel_pattern': {'auto': 'auto: a different filling for each large area, seeding for small ones',
@@ -83,8 +85,8 @@ LABELS = {
              'on top in a separate thread. Cross-stitch turns the fills layer into a grid of crosses. '
              'Crewel lays long-and-short stitches along the shapes (petals towards the centre, leaves '
              'lengthwise), knots in round centres, outlines in stem stitch. Crewel takes a minute or two. '
-             'Lace fills the colour areas with a light see-through diamond net, sews the outlines as a narrow '
-             'satin cord and frames the design with rows of star-stitch pearls'),
+             'Lace fills the colour areas with a light see-through diamond net tied at every other crossing, '
+             'sews the outlines as a cord and frames the design with big and small star-stitch pearls'),
     'layer': ('SVG layer', 'Which layer to take the outlines from'),
     'outline_source': ('Make missing outlines from',
                        'Only used when the SVG has no "outlines" layer. Auto: stroked lines if there are any, '
@@ -163,6 +165,8 @@ LABELS = {
     'lace_angle': ('Net angle, °', 'The net lines run at plus and minus this angle from horizontal. '
                    '45: square diamonds, 60: tall diamonds'),
     'lace_border': ('Border', 'How the outlines are sewn on top of the net'),
+    'lace_ties': ('Tie the net', 'Every other crossing of the net gets a small bar across it'),
+    'pearl_pattern': ('Pearl pattern', 'Big and small pearls in turn, or all the same size'),
     'lace_border_width': ('Satin border width, mm', ''),
     'pearl_rows': ('Pearl rows', 'Rows of small star-stitch pearls along the outer edge of the design. '
                    'The inner row is sewn in the outline colour'),

@@ -40,34 +40,40 @@ import svg2pes
 import handfill
 import styles
 
-OPTION_DESTS = ('lace_spacing', 'lace_angle', 'lace_border', 'lace_border_width',
-                'pearl_rows', 'pearl_size', 'pearl_gap', 'pearl_color')
+OPTION_DESTS = ('lace_spacing', 'lace_angle', 'lace_ties', 'lace_border', 'lace_border_width',
+                'pearl_rows', 'pearl_pattern', 'pearl_size', 'pearl_gap', 'pearl_color')
 # options of other modes that this mode uses too
 SHARED_DESTS = ('fills_layer', 'layer', 'colors', 'min_area', 'grow', 'max_connect', 'seed', 'outline_color')
 
-BORDERS = ('auto', 'satin', 'run', 'none')
+BORDERS = ('auto', 'triple', 'satin', 'run', 'none')
 PEARL_ROWS = ('auto', 'both', 'inner', 'outer', 'none')
+PEARL_PATTERNS = ('alternate', 'even')
+SMALL_PEARL = 0.6    # alternate pattern: every other pearl is this fraction of --pearl-size
 LINE_INSET = 0.4     # mm from the outer edge of the drawing to the centre of the outline
 
 
 def add_arguments(ap):
     g = ap.add_argument_group('lace mode (--mode lace)')
-    g.add_argument('--lace-spacing', type=float, default=1.4,
-                   help='distance between the lines of the lattice net, mm (default 1.4)')
-    g.add_argument('--lace-angle', type=float, default=60.0,
+    g.add_argument('--lace-spacing', type=float, default=1.8,
+                   help='distance between the lines of the lattice net, mm (default 1.8)')
+    g.add_argument('--lace-angle', type=float, default=45.0,
                    help='lattice lines run at plus and minus this angle from horizontal, degrees; '
-                        '45 = square diamonds, 60 = tall diamonds (default 60)')
+                        '45 = square diamonds (default), 60 = tall diamonds')
+    g.add_argument('--no-lace-ties', dest='lace_ties', action='store_false',
+                   help='lace mode: do not tie every other crossing of the net with a small bar')
     g.add_argument('--lace-border', choices=BORDERS, default='auto',
-                   help='how the outlines layer is sewn in lace mode: satin = narrow satin cord, '
-                        'run = running stitch, none = not at all, auto = satin for a simple frame '
-                        '(outlines little longer than the outer edge), running stitch for detailed line art (default)')
+                   help='how the outlines layer is sewn in lace mode: triple = bold triple-stitch cord, '
+                        'satin = narrow satin cord, run = running stitch, none = not at all, auto = triple '
+                        'for a simple frame (outlines little longer than the outer edge), running stitch for '
+                        'detailed line art (default)')
     g.add_argument('--lace-border-width', type=float, default=1.2,
                    help='width of the satin border, mm (default 1.2)')
     g.add_argument('--pearl-rows', choices=PEARL_ROWS, default='auto',
                    help='rows of star-stitch pearls along the outer edge of the design: both = one inside '
-                        'and one outside the border, inner, outer, none; auto = both with a satin border, '
-                        'outer only for detailed line art (default)')
-    g.add_argument('--pearl-size', type=float, default=2.2, help='pearl diameter, mm (default 2.2)')
+                        'and one outside the border, inner, outer, none; auto = outer (default)')
+    g.add_argument('--pearl-pattern', choices=PEARL_PATTERNS, default='alternate',
+                   help='alternate = big and small pearls in turn (default), even = all the same size')
+    g.add_argument('--pearl-size', type=float, default=2.4, help='(big) pearl diameter, mm (default 2.4)')
     g.add_argument('--pearl-gap', type=float, default=0.35, help='gap between neighbouring pearls, mm (default 0.35)')
     g.add_argument('--pearl-color', default='#6e6253',
                    help='thread colour of the outer pearl row (default #6e6253, taupe); '
@@ -125,9 +131,11 @@ def _resample(a, b, step):
 # ----------------------------------------------------------------------------
 # 1. lattice
 # ----------------------------------------------------------------------------
-def lattice_segments(poly, spacing, angle_deg):
-    """[(family, [needle points])]: straight lattice lines clipped to poly, needle
-    points at the crossings with the other family (plus the two ends)"""
+def lattice_segments(poly, spacing, angle_deg, tie=False):
+    """[(family, [needle points], tie indices, direction)]: straight lattice lines
+    clipped to poly, needle points at the crossings with the other family (plus the
+    two ends). tie: every other crossing (checkerboard) of the second family gets a
+    small tie bar across it"""
     from shapely.geometry import LineString
     th = math.radians(angle_deg)
     uA = np.array([math.cos(th), -math.sin(th)])
@@ -161,17 +169,35 @@ def lattice_segments(poly, spacing, angle_deg):
                 # crossings with the other family: lattice points j*L*w + i*L*u
                 i0 = math.ceil(ta / L); i1 = math.floor(tb / L)
                 pts = [pa]
+                ties = set()
                 for i in range(i0, i1 + 1):
                     t = i * L
                     if t - ta < 0.45 or tb - t < 0.45:
                         continue
+                    if tie and fam == 1 and (i + j) % 2 == 0:
+                        ties.add(len(pts))
                     pts.append(base + t * u)
                 pts.append(pb)
-                out.append((fam, pts))
+                out.append((fam, pts, ties, u))
     return out
 
 
-def lattice_piece(poly, cur, spacing, angle_deg, inset=0.2):
+TIE = 0.6      # mm: half length of the little bar that ties a crossing of the net
+
+
+def _with_ties(pts, ties, u):
+    """needle points of a line with a tie bar across each crossing in ties: along
+    the bisector of the two thread directions (horizontal), so it holds both"""
+    nrm = np.array([1.0, 0.0])
+    out = []
+    for k, p in enumerate(pts):
+        out.append((p, 'lattice'))
+        if k in ties:
+            out += [(p + nrm * TIE, 'tie'), (p - nrm * TIE, 'tie'), (p, 'tie')]
+    return out
+
+
+def lattice_piece(poly, cur, spacing, angle_deg, inset=0.2, tie=False):
     """needle points [(x, y, kind)] filling one piece; starts at the line end nearest
     to cur (the caller joins it). Returns (pts, end)"""
     import fills
@@ -182,7 +208,7 @@ def lattice_piece(poly, cur, spacing, angle_deg, inset=0.2):
         return [], cur
     out = []
     for part in sorted(parts, key=lambda g: g.distance(_pt(cur))):
-        segs = lattice_segments(part, spacing, angle_deg)
+        segs = lattice_segments(part, spacing, angle_deg, tie)
         # line ends lie on the edge: the next line is the one nearest ALONG the edge
         # (the travel runs there), not the nearest across a gap between two lobes
         rings = [LineString(part.exterior.coords)] + [LineString(r.coords) for r in part.interiors]
@@ -199,25 +225,33 @@ def lattice_piece(poly, cur, spacing, angle_deg, inset=0.2):
                 return min(dd, L - dd)
             return 3 * math.hypot(*(pa - pb)) + 5.0
         for fam in (0, 1):
-            todo = [(s, where(s[0]), where(s[-1])) for f, s in segs if f == fam]
+            todo = [(sg, where(sg[1][0]), where(sg[1][-1])) for sg in segs if sg[0] == fam]
             while todo:
                 best = None
                 wc = where(cur)
                 for i, (s, w0, w1) in enumerate(todo):
                     for rev in (False, True):
-                        p0, w = (s[-1], w1) if rev else (s[0], w0)
+                        p0, w = (s[1][-1], w1) if rev else (s[1][0], w0)
                         d = math.hypot(*(p0 - cur))
                         d = d if d < 1.0 else cost(wc, cur, w, p0)
                         if best is None or d < best[0]:
                             best = (d, i, rev)
                 _, i, rev = best
-                s = todo.pop(i)[0]
-                s = s[::-1] if rev else s
+                _, pts_, ties, u = todo.pop(i)[0]
+                if rev:
+                    n_ = len(pts_)
+                    pts_, ties = pts_[::-1], {n_ - 1 - k for k in ties}
+                seq = _with_ties(pts_, ties, u)
+                s = [p for p, _ in seq]
+                kinds = [kd for _, kd in seq]
                 if out:
                     hop = fills.travel(part, cur, s[0], step=2.0) if math.hypot(*(s[0] - cur)) < 1.0 \
                         else fills.travel_edge(part, cur, s[0], step=2.0)
                     out += [(q[0], q[1], 'travel') for q in hop]
-                out += [(q[0], q[1], 'lattice') for q in s[1:]] if out else [(q[0], q[1], 'lattice') for q in s]
+                if out:
+                    out += [(q[0], q[1], kd) for q, kd in zip(s[1:], kinds[1:])]
+                else:
+                    out += [(q[0], q[1], kd) for q, kd in zip(s, kinds)]
                 cur = np.asarray(s[-1], float)
     return out, cur
 
@@ -265,15 +299,27 @@ def _pt(p):
 # ----------------------------------------------------------------------------
 # 2. pearls
 # ----------------------------------------------------------------------------
-def pearl_row(ring, d, gap, ok=None):
+def pearl_row(ring, d, gap, ok=None, alternate=False):
     """needle points along a closed ring (shapely LinearRing): a star-stitch pearl
     every d+gap mm; the thread crosses each pearl once under its star.
     ok(centre) -> False leaves a pearl out (the thread runs on along the ring there)"""
     from shapely.geometry import Point, LineString
     ls = LineString(ring.coords)
     L = ls.length
-    n = max(3, int(round(L / (d + gap))))
-    cs = [np.array(ls.interpolate(L * i / n).coords[0]) for i in range(n)]
+    if alternate:
+        # big, small, big, ...: an even number of pearls, spaced edge to edge
+        ds = [d, d * SMALL_PEARL]
+        pairs = max(2, int(round(L / (sum(ds) + 2 * gap))))
+        n = 2 * pairs
+        sizes = [ds[i % 2] for i in range(n)]
+        pitch = [(sizes[i] + sizes[(i + 1) % n]) / 2 + gap for i in range(n)]
+        k = L / sum(pitch)
+        pos = np.concatenate([[0.0], np.cumsum(pitch[:-1])]) * k
+    else:
+        n = max(3, int(round(L / (d + gap))))
+        sizes = [d] * n
+        pos = [L * i / n for i in range(n)]
+    cs = [np.array(ls.interpolate(p).coords[0]) for p in pos]
     keep = [True] * n if ok is None else [bool(ok(c)) for c in cs]
     if not any(keep):
         return [], 0
@@ -290,14 +336,15 @@ def pearl_row(ring, d, gap, ok=None):
         prv, nxt = cs[i - 1], cs[(i + 1) % n]
         t = nxt - prv
         t = t / (np.hypot(*t) or 1.0)
-        r = d / 2 - 0.15
+        dd = sizes[i]
+        r = dd / 2 - 0.15
         a, b = c - t * r, c + t * r                    # entry and exit on the row line
         if out:
             out += [(q[0], q[1], 'under') for q in _resample(out[-1][:2], a, 2.0)]
         else:
             out.append((a[0], a[1], 'pearl'))
         out.append((b[0], b[1], 'under'))             # under the star, covered next
-        disc = Point(c[0], c[1]).buffer(d / 2, quad_segs=16)
+        disc = Point(c[0], c[1]).buffer(dd / 2, quad_segs=16)
         for q in styles.pearl(disc, b, inset=0.15):
             out.append((q[0], q[1], 'pearl'))
     # close the ring: back to the first pearl's entry
@@ -327,9 +374,9 @@ def build(args):
     ppmm = min(float(args.ppmm), 12.0)
     d = max(1.0, float(args.pearl_size))
     gap = max(0.0, float(args.pearl_gap))
-    rows = 'both' if args.pearl_rows == 'auto' else args.pearl_rows
+    rows = 'outer' if args.pearl_rows == 'auto' else args.pearl_rows
     border = args.lace_border
-    bw = float(args.lace_border_width) if border in ('satin', 'auto') else 0.4
+    bw = float(args.lace_border_width) if border == 'satin' else 0.7 if border in ('triple', 'auto') else 0.4
     groups = handfill.fill_groups(args.input, args.fills_layer)
     opolys = []
     if border != 'none':
@@ -368,7 +415,7 @@ def build(args):
         a2.fill = 'none'
         return svg2pes.build(a2)
     if opolys:
-        out_pat, sp_o, st_o, mask_o = outline('satin' if border == 'satin' else 'run')
+        out_pat, sp_o, st_o, mask_o = outline(border if border in ('satin', 'triple') else 'run')
         omask = cv2.resize(mask_o.astype(np.uint8), (W, H), interpolation=cv2.INTER_AREA) > 0
     # silhouette of the whole design: colours + outlines, small gaps closed, holes filled
     sil = (cl >= 0) | omask
@@ -381,22 +428,20 @@ def build(args):
         # a simple frame (outlines hardly longer than the outer edge): satin cord;
         # detailed line art stays running stitch (satin over every line is too heavy)
         perim = sum(p.length for p in sil_polys) or 1.0
-        border = 'satin' if st_o['total_mm'] <= 1.6 * perim else 'run'
-        if border == 'satin':
-            out_pat, sp_o, st_o, mask_o = outline('satin')
+        border = 'triple' if st_o['total_mm'] <= 1.6 * perim else 'run'
+        if border == 'triple':
+            out_pat, sp_o, st_o, mask_o = outline('triple')
             omask = cv2.resize(mask_o.astype(np.uint8), (W, H), interpolation=cv2.INTER_AREA) > 0
         else:
             bw = 0.4
             edge_out, edge_in = 0.0, line_c + bw / 2
             d_out = edge_out + 0.15 + d / 2
             d_in = edge_in + 0.15 + d / 2
-            if args.pearl_rows == 'auto':
-                rows = 'outer'
     # the net stops under the inner pearls (or under the border)
     keep_out = None
     if sil_polys:
         from shapely.ops import unary_union
-        reach = (d_in - 0.2) if rows in ('both', 'inner') else max(edge_in - 0.1, 0.0)
+        reach = (d_in - 0.2) if rows in ('both', 'inner') else max(edge_in - 0.3, 0.0)
         if reach > 0:
             keep_out = unary_union([p.exterior.buffer(reach) for p in sil_polys])
 
@@ -407,7 +452,7 @@ def build(args):
                  width_mm=w_mm, height_mm=h_mm, palette=[])
     # joining stitches between pieces of one colour: hidden under the border (sewn
     # later) costs little; across the open net or bare fabric they would show
-    hidden = ndi.binary_erosion(omask, iterations=1) if border == 'satin' else omask
+    hidden = ndi.binary_erosion(omask, iterations=1) if border in ('satin', 'triple') else omask
     cost = np.full(cl.shape, np.inf)
     cost[sil] = 40.0
     cost[cl >= 0] = 8.0
@@ -427,7 +472,7 @@ def build(args):
         while todo:
             k = min(range(len(todo)), key=lambda i: todo[i].distance(_pt(cur)))
             poly = todo.pop(k)
-            pts, end = lattice_piece(poly, cur, args.lace_spacing, args.lace_angle)
+            pts, end = lattice_piece(poly, cur, args.lace_spacing, args.lace_angle, tie=args.lace_ties)
             if not pts:
                 continue
             if run:
@@ -486,7 +531,8 @@ def build(args):
             g = max(g, key=lambda x: x.area)
             if g.length < 6 * d:
                 continue
-            seq, cnt = pearl_row(g.exterior, d, gap, clear_of_ink if which == 'inner' else None)
+            seq, cnt = pearl_row(g.exterior, d, gap, clear_of_ink if which == 'inner' else None,
+                                 alternate=args.pearl_pattern == 'alternate')
             if cnt:
                 stats['pearls'] += cnt
                 runs.append(dict(pts=seq, locked=False))
