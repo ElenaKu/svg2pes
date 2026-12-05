@@ -849,6 +849,8 @@ def plan_lines(result, base):
     L.append('Before you start: mark the centre of every hooping on the fabric (the plan picture shows the '
              'hoop for each part). Hoop the fabric straight: line up its weave with the grid of the hoop '
              'template. Rotation cannot be fixed on the machine screen, a shift can.')
+    L.append('Fuse one piece of iron-on stabilizer to the back of the whole fabric before the first hooping, so '
+             'the fabric stretches the same in every hooping.')
     L.append('')
     by_block = {p['block']: p['number'] for p in parts}
     for p, nm in zip(parts, names):
