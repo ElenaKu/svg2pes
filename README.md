@@ -205,6 +205,27 @@ py svg2pes.py chart.xsd --chart-region 10,0,47,47   # only a 47 x 47 part in 2 m
 - every cross is kept (no merging of single crosses, they are usually eyes and highlights). A chart with many colours can need many trims; `--chart-colors N` merges similar threads (each group takes its most used thread), and with 6 colours or fewer the sewing order is also optimised for the fewest trims;
 - only Pattern Maker v4 and newer files are read. The layout of the format follows the reverse-engineered description by the [Embroiderly](https://github.com/embroidery-space/embroiderly) project. `.saga` files from the Cross Stitch Saga app are encrypted and can not be read.
 
+## Designs bigger than the hoop (`--hoopings`)
+
+A design larger than the hoop is cut into parts, one PES file per hooping, plus a printable plan
+(`<name>_hoopings.png` and `.txt`): the whole design with the numbered parts in sewing order, where the
+hoop centre goes for each part (in mm from the top-left corner of the design) and how to check the position.
+
+    python svg2pes.py chart.xsd --hoopings                      # 4x4" hoop, crosses of --cross mm (2)
+    python svg2pes.py flower.svg --mode both --size 180 --hoopings --hoop 5x7
+
+- `--size` is the size of the whole design; the number of parts follows from it and the hoop.
+- `--hoop` (4x4, 5x7, 6x10, 8x8, 8x12 or a field like `100x100` mm), `--hoop-margin` (free space on every
+  side of each part, default 5 mm, so the design can be moved on the machine screen onto the marks).
+- Cross-stitch (charts, `--mode cross`, `cross-outline`): the parts meet along an irregular staircase of
+  cells that prefers colour borders. Seam crosses are shared: the earlier hooping sews only the "/" leg,
+  the later one closes them with "\\". Every later part starts with a check: the "\\" leg of two seam crosses
+  far apart, no lock stitches, then a stop. Back stitches and outlines near a seam go to the later part.
+- Other modes: rectangles that reach `--hoop-overlap` mm (1) past the seam. The earlier part ends with two
+  "+" marks without lock stitches inside the next part; the next file starts by sewing the same marks, then stops.
+- On the website: tick "Bigger than the hoop" (for charts: "Sew the whole chart in several hoopings"),
+  download everything as one ZIP.
+
 ## Web interface
 
 In the browser: load an SVG, choose the hoop and settings, view the preview and the route, download the PES.

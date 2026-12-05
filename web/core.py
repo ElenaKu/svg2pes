@@ -22,8 +22,9 @@ import handfill  # noqa: E402
 import crossstitch  # noqa: E402
 import crewel  # noqa: E402
 import layers as layerfix  # noqa: E402
+import hooping  # noqa: E402
 
-LIMITS = {'size_mm': 300.0, 'ppmm': 30.0}
+LIMITS = {'size_mm': 300.0, 'size_mm_hoopings': 600.0, 'ppmm': 30.0}
 
 
 class UserError(Exception):
@@ -34,9 +35,10 @@ class UserError(Exception):
 
 
 # options that are internal to the CLI and never shown in the form
-HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers'}
+HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers',
+          'hoop'}   # the hoop comes from the page's hoop picker
 # shown at the top of the form, in this order; everything else goes to "advanced"
-PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'line', 'fill', 'colors', 'hand_style', 'angle',
+PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'hoopings', 'line', 'fill', 'colors', 'hand_style', 'angle',
            'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'bridge', 'stitch']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
@@ -81,6 +83,15 @@ LABELS = {
                        'Only used when the SVG has no "outlines" layer. Auto: stroked lines if there are any, '
                        'otherwise near-black fills, otherwise the borders between colours'),
     'size': ('Size, mm', 'Long side of the design'),
+    'hoopings': ('Bigger than the hoop: sew in several hoopings',
+                 'The design (its long side is the size above) is cut into parts that fit the hoop, one PES file '
+                 'per hooping, with a printable plan: sewing order, where the hoop goes, and a check of the '
+                 'position at the start of every next part'),
+    'hoop_margin': ('Free margin in the hoop, mm',
+                    'Space left on every side of each part, so the design can be moved on the machine screen onto '
+                    'the marks of the previous part'),
+    'hoop_overlap': ('Overlap between parts, mm',
+                     'Several hoopings, modes without crosses: how far each part reaches past the seam'),
     'bridge': ('Longest bridge, mm',
                'Separate pieces are joined by stitches no longer than this. '
                'Over 100 means no jumps at all; 1.5 keeps only invisible bridges'),
@@ -169,8 +180,10 @@ def _jsonable(v):
 
 def _modes(dest):
     """modes in which the form shows an option (None = all)"""
-    if dest in SHARED:
+    if dest in SHARED or dest in ('hoopings', 'hoop_margin'):
         return None
+    if dest == 'hoop_overlap':
+        return ['outlines', 'handfill', 'both', 'crewel', 'cross-outline']
     if dest in crewel.OPTION_DESTS:
         return ['crewel']
     extra = ['crewel'] if dest in crewel.SHARED_DESTS else []
@@ -235,8 +248,14 @@ def clean_options(raw):
         except (TypeError, ValueError):
             raise UserError(400, f'Invalid value for "{o["label"]}": {v!r}')
         opts[k] = v
-    if 'size' in opts and not 5 <= opts['size'] <= LIMITS['size_mm']:
-        raise UserError(400, f'Size must be between 5 and {LIMITS['size_mm']:g} mm')
+    if raw.get('name'):
+        import re
+        opts['name'] = re.sub(r'[^\w.-]+', '_', str(raw['name']))[:60] or 'design'   # file names in the ZIP
+    if 'hoop' in raw and raw['hoop']:
+        opts['hoop'] = str(raw['hoop'])[:20]          # 'WxH' mm from the page's hoop picker
+    smax = LIMITS['size_mm_hoopings'] if opts.get('hoopings') else LIMITS['size_mm']
+    if 'size' in opts and not 5 <= opts['size'] <= smax:
+        raise UserError(400, f'Size must be between 5 and {smax:g} mm')
     if 'ppmm' in opts and not 5 <= opts['ppmm'] <= LIMITS['ppmm']:
         raise UserError(400, f'Resolution must be between 5 and {LIMITS['ppmm']:g} px/mm')
     if 'stitch' in opts and opts['stitch'] < 0.5:
@@ -375,8 +394,48 @@ def inspect(path, layer='', fills_layer='', mode='outlines'):
             'notes': notes}
 
 
+def convert_hoopings(path, opts):
+    """a design bigger than the hoop: one PES per hooping, the plan, all of it in a ZIP"""
+    base = opts.pop('name', None) or 'design'
+    out = run(hooping.convert, path, base=base, **opts)
+    res = out['result']
+    kinds = ['stitch', 'jump', 'start']
+    xs, ys, ks, cs, palette, pal_idx = [], [], [], [], [], {}
+    for num, pts in hooping.global_stitches(res):
+        first = True
+        for x, y, kind, rgb, ti in pts:
+            h = '#%02x%02x%02x' % rgb
+            if h not in pal_idx:
+                pal_idx[h] = len(palette); palette.append(h)
+            xs.append(round(float(x), 2)); ys.append(round(float(y), 2))
+            ks.append(2 if first else kinds.index(kind)); cs.append(pal_idx[h])
+            first = False
+    info = res['info']
+    parts = []
+    for p, name in zip(res['parts'], hooping.part_names(base, res['parts'])):
+        parts.append(dict(number=p['number'], file=name, pes=base64.b64encode(p['pes']).decode(),
+                          centre=[round(float(v), 1) for v in p['centre']], fits=p['fits'],
+                          checks=len(p['checks']), marks=len(p['marks_in']), design_trims=p['design_trims'],
+                          **_jsonable(p['info'])))
+    W, H = info['field']
+    return {
+        'hoopings': {'parts': parts, 'field': [W, H], 'size_mm': _jsonable(info['size_mm']),
+                     'grid': [info['nbx'], info['nby']], 'cross_mm': info.get('cell'),
+                     'plan': 'data:image/png;base64,' + base64.b64encode(out['png']).decode(),
+                     'zip': base64.b64encode(out['zip']).decode(), 'lines': out['lines']},
+        'stats': {'layer_notes': info.get('layer_notes', [])},
+        'options': opts,
+        'path': {'x': xs, 'y': ys, 'k': ks, 'kinds': kinds, 'c': cs, 'palette': palette},
+        'canvas_mm': [float(info['size_mm'][0]), float(info['size_mm'][1])],
+        'mask': None,
+    }
+
+
 def convert(path, opts):
     """run the converter with cleaned options; JSON-ready result for the page"""
+    if opts.get('hoopings'):
+        return convert_hoopings(path, opts)
+    opts = {k: v for k, v in opts.items() if k != 'name'}
     res = run(svg2pes.convert, path, **opts)
     ppmm = res.get('ppmm') or opts.get('ppmm', svg2pes.default_options()['ppmm'])
     kinds, idx, xs, ys = [], {}, [], []

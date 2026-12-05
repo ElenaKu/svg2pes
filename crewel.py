@@ -657,8 +657,10 @@ def build(args):
     opolys = None
     if args.crewel_outline and layers.has_layer(svg, args.layer):
         opolys, _ = svg2pes.outline_polygons(svg, args.layer)
-    allp = np.vstack([p for _, ps in groups for p in ps] + (list(opolys) if opolys else []))
-    bbox = (*allp.min(0), *allp.max(0))
+    bbox = getattr(args, 'bbox', None)      # set for one hooping of a large design (hooping.py)
+    if bbox is None:
+        allp = np.vstack([p for _, ps in groups for p in ps] + (list(opolys) if opolys else []))
+        bbox = (*allp.min(0), *allp.max(0))
     cl, palette, w_mm, h_mm, under = handfill.label_map(groups, args.size, ppmm, max(1, args.crewel_colors), 6.0, 0.3,
                                                         args.seed, bbox, opolys)
     if under is None:
