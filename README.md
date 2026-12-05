@@ -1,6 +1,6 @@
 # SVG to PES embroidery converter (free, online)
 
-Convert SVG line art into a PES embroidery file for Brother and Baby Lock machines: running-stitch outlines with no jumps, plus line styles, fills, hand-style colour fill, machine cross-stitch and crewel. Hand cross-stitch charts from Pattern Maker (`.xsd`) are turned into machine cross-stitch too.
+Convert SVG line art into a PES embroidery file for Brother and Baby Lock machines: running-stitch outlines with no jumps, plus line styles, fills, hand-style colour fill, machine cross-stitch, crewel and lace with pearl borders. Hand cross-stitch charts from Pattern Maker (`.xsd`) are turned into machine cross-stitch too.
 
 **Use it online, no install:** https://elenaku.github.io/svg2pes/ (free, runs entirely in your browser, works on a phone too; your files are never uploaded).
 
@@ -203,6 +203,34 @@ py svg2pes.py chart.xsd --chart-region 10,0,47,47   # only a 47 x 47 part in 2 m
 - back stitches are sewn after the crosses as running stitch in their own colours, one continuous run per connected group of lines; french knots become a small star of stitches;
 - every cross is kept (no merging of single crosses, they are usually eyes and highlights). A chart with many colours can need many trims; `--chart-colors N` merges similar threads (each group takes its most used thread), and with 6 colours or fewer the sewing order is also optimised for the fewest trims;
 - only Pattern Maker v4 and newer files are read. The layout of the format follows the reverse-engineered description by the [Embroiderly](https://github.com/embroidery-space/embroiderly) project. `.saga` files from the Cross Stitch Saga app are encrypted and can not be read.
+
+## Lace: tied net with pearl borders (`--mode lace`)
+
+An airy, see-through style: every colour area of the fills layer gets an open
+diamond net of running stitches, the outlines go on top as a cord, and the outer
+edge of the design is framed with big and small star-stitch pearls in turn.
+
+- **Net**: two sets of straight lines at plus and minus `--lace-angle` (default 45°,
+  square diamonds; 60 = tall), `--lace-spacing` mm apart (default 1.8). The needle
+  goes in exactly at the crossings, and every other crossing (checkerboard) is tied
+  with a small bar across it (`--no-lace-ties` to leave them out). The thread moves
+  between lines along the edge of the area, where the border covers it later.
+- **Border** (`--lace-border`): `triple` = bold triple-stitch cord, `satin` = narrow
+  satin of `--lace-border-width` mm, `run`, `none`. `auto` (default): triple for a
+  simple frame, running stitch for detailed line art.
+- **Pearls** (`--pearl-rows`, default outer): a row of star-stitch pearls just outside
+  the border in `--pearl-color` (default taupe #6e6253); `both` / `inner` add a row
+  inside in `--outline-color`. `--pearl-pattern alternate` (default) = big
+  (`--pearl-size` 2.4 mm) and small (60 %) in turn, `even` = all the same.
+  The design is shrunk so the outer pearls still fit `--size`.
+- Pieces of one colour are joined by stitches hidden under the outlines; a trim
+  only when that is impossible.
+- **Ready-made frames**: give `oval`, `square`, `rhombus` or `circle` instead of an SVG
+  file (on the site: the "Lace frame" buttons). 0 trims, 6 to 13 thousand stitches at 95 mm.
+
+    python svg2pes.py oval.svg --mode lace --outline-color "#d9d0bb"
+    python svg2pes.py rhombus --outline-color "#c9bda4"     # ready-made frame, no SVG needed
+    python svg2pes.py flower.svg --mode lace --lace-angle 60 --pearl-pattern even
 
 ## Web interface
 
