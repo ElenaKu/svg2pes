@@ -303,7 +303,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
     <dt>How can I send feedback?</dt>
     <dd>Ideas, problems and examples are welcome: <a href="https://github.com/ElenaKu/svg2pes/issues/new?template=feedback.md">send feedback on GitHub</a> (a free GitHub account is needed).</dd>
     <dt>What kind of SVG works best?</dt>
-    <dd>Clean line art with black strokes or outlines. Coloured areas are used by the fill, cross-stitch and crewel modes.</dd>
+    <dd>Clean line art with black strokes or outlines. Coloured areas are used by the fill, cross-stitch, crewel and lace modes.</dd>
   </dl>
 </article>
 <footer id="foot">Files are processed only during conversion and are never stored.</footer>
@@ -651,7 +651,7 @@ async function inspect(fresh) {
       fsel.value = j.fills_layer;
     }
     if (!sizeTouched) fitSize();
-    const lname = ['handfill', 'cross', 'crewel'].includes(mode()) ? j.fills_layer : ['both', 'cross-outline'].includes(mode()) ? `${j.fills_layer}" or "${j.layer}` : j.layer;
+    const lname = ['handfill', 'cross', 'crewel'].includes(mode()) ? j.fills_layer : ['both', 'cross-outline', 'lace'].includes(mode()) ? `${j.fills_layer}" or "${j.layer}` : j.layer;
     const notes = (j.notes || []).map(n => ['ok', 'Layers: ' + esc(n)]);
     if (j.chart) setMsgs((j.notes || []).map(n => ['ok', esc(n)]));
     else if (aspect === null) setMsgs([['warn', `Nothing found in layer "${lname}". Choose another layer.`], ...notes]);

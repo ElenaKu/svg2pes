@@ -21,6 +21,7 @@ import svg2pes  # noqa: E402
 import handfill  # noqa: E402
 import crossstitch  # noqa: E402
 import crewel  # noqa: E402
+import lace  # noqa: E402
 import layers as layerfix  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'ppmm': 30.0}
@@ -37,7 +38,8 @@ class UserError(Exception):
 HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers'}
 # shown at the top of the form, in this order; everything else goes to "advanced"
 PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'line', 'fill', 'colors', 'hand_style', 'angle',
-           'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'bridge', 'stitch']
+           'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'pearl_rows', 'lace_border',
+           'lace_spacing', 'bridge', 'stitch']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
 SHARED = {'mode', 'size', 'ppmm'}
@@ -48,7 +50,13 @@ CHOICE_LABELS = {
              'both': 'fill and outline: colours first, then outlines on top',
              'cross': 'machine cross-stitch from the fills layer',
              'cross-outline': 'cross-stitch and outline: crosses first, then outlines on top',
-             'crewel': 'crewel: long-and-short along the form, knots, stem-stitch outlines'},
+             'crewel': 'crewel: long-and-short along the form, knots, stem-stitch outlines',
+             'lace': 'lace: open diamond net, satin border, pearl rows along the edge'},
+    'lace_border': {'auto': 'auto: satin for a simple frame, running stitch for detailed drawings',
+                    'satin': 'narrow satin cord', 'run': 'running stitch', 'none': 'none'},
+    'pearl_rows': {'auto': 'auto: both with a satin border, outside only for detailed drawings',
+                   'both': 'inside and outside the border', 'inner': 'inside only',
+                   'outer': 'outside only', 'none': 'no pearls'},
     'crewel_pattern': {'auto': 'auto: a different filling for each large area, seeding for small ones',
                        'trellis': 'trellis (tied with crosses) everywhere it fits',
                        'lattice': 'lattice tied with French knots everywhere it fits',
@@ -74,7 +82,9 @@ LABELS = {
     'mode': ('What to embroider', 'The colour fill is sewn with soft slanted stitches; in "fill and outline" mode the outlines go '
              'on top in a separate thread. Cross-stitch turns the fills layer into a grid of crosses. '
              'Crewel lays long-and-short stitches along the shapes (petals towards the centre, leaves '
-             'lengthwise), knots in round centres, outlines in stem stitch. Crewel takes a minute or two'),
+             'lengthwise), knots in round centres, outlines in stem stitch. Crewel takes a minute or two. '
+             'Lace fills the colour areas with a light see-through diamond net, sews the outlines as a narrow '
+             'satin cord and frames the design with rows of star-stitch pearls'),
     'layer': ('SVG layer', 'Which layer to take the outlines from'),
     'outline_source': ('Make missing outlines from',
                        'Only used when the SVG has no "outlines" layer. Auto: stroked lines if there are any, '
@@ -148,6 +158,17 @@ LABELS = {
                        'middle-sized ones seeding (fillings from Jacobean crewel work)'),
     'crewel_outline': ('Sew the outlines in stem stitch', 'Only when the SVG has an "outlines" layer; '
                        'without one the dark lines are sewn as a fill colour'),
+    # lace mode (lace.py)
+    'lace_spacing': ('Net spacing, mm', 'Distance between the lines of the diamond net'),
+    'lace_angle': ('Net angle, °', 'The net lines run at plus and minus this angle from horizontal. '
+                   '45: square diamonds, 60: tall diamonds'),
+    'lace_border': ('Border', 'How the outlines are sewn on top of the net'),
+    'lace_border_width': ('Satin border width, mm', ''),
+    'pearl_rows': ('Pearl rows', 'Rows of small star-stitch pearls along the outer edge of the design. '
+                   'The inner row is sewn in the outline colour'),
+    'pearl_size': ('Pearl size, mm', 'Diameter of one pearl'),
+    'pearl_gap': ('Gap between pearls, mm', ''),
+    'pearl_color': ('Outer pearl colour', 'As #rrggbb'),
     'seed': ('Random pattern variant', 'A different number gives a different pattern of irregularities'),
 }
 
@@ -169,7 +190,9 @@ def _modes(dest):
         return None
     if dest in crewel.OPTION_DESTS:
         return ['crewel']
-    extra = ['crewel'] if dest in crewel.SHARED_DESTS else []
+    if dest in lace.OPTION_DESTS:
+        return ['lace']
+    extra = (['crewel'] if dest in crewel.SHARED_DESTS else []) + (['lace'] if dest in lace.SHARED_DESTS else [])
     if dest == 'outline_color':
         return ['both', 'cross-outline'] + extra
     if dest in crossstitch.OPTION_DESTS:

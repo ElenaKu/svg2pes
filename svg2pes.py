@@ -1047,14 +1047,16 @@ def build_parser():
     """all converter options; the web UI builds its form from this parser"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('input', help='SVG drawing, or a Pattern Maker cross-stitch chart (.xsd)'); ap.add_argument('output', nargs='?', help='default: same name as input, .pes')
-    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'crewel'], default='outlines',
+    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'crewel', 'lace'], default='outlines',
                     help='outlines: running stitch along the outlines layer (default); '
                          'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py); '
                          'both: the colour areas first, then the outlines on top in --outline-color; '
                          'cross: machine cross-stitch from the fills layer (see crossstitch.py); '
                          'cross-outline: the crosses first, then the outlines on top in --outline-color; '
                          'crewel: Jacobean crewel look, long-and-short stitches along the form, knots, '
-                         'stem-stitch outlines (see crewel.py)')
+                         'stem-stitch outlines (see crewel.py); '
+                         'lace: open diamond lattice net in the colour areas, satin border, rows of '
+                         'star-stitch pearls along the outer edge (see lace.py)')
     ap.add_argument('--layer', default='outlines', help='SVG layer id (default outlines)')
     ap.add_argument('--outline-source', choices=list(layers.OUTLINE_SOURCES), default='auto',
                     help='when the SVG has no "outlines" layer, make one from: strokes = stroked lines; '
@@ -1102,6 +1104,8 @@ def build_parser():
     crossstitch.add_arguments(ap)
     import crewel
     crewel.add_arguments(ap)
+    import lace
+    lace.add_arguments(ap)
     return ap
 
 
@@ -1136,6 +1140,9 @@ def convert(svg_path, **options):
         if opts['mode'] == 'crewel':
             import crewel
             res = crewel.convert(src, **opts)
+        elif opts['mode'] == 'lace':
+            import lace
+            res = lace.convert(src, **opts)
         elif opts['mode'] in ('cross', 'cross-outline'):
             import crossstitch
             res = crossstitch.convert(src, **opts)
@@ -1184,7 +1191,7 @@ def main():
         return crossstitch.run_cli(args)
     if not args.output:
         suffix = {'handfill': '_hand.pes', 'both': '_both.pes', 'cross': '_cross.pes',
-                  'cross-outline': '_cross_outline.pes', 'crewel': '_crewel.pes'}.get(args.mode, '.pes')
+                  'cross-outline': '_cross_outline.pes', 'crewel': '_crewel.pes', 'lace': '_lace.pes'}.get(args.mode, '.pes')
         args.output = os.path.splitext(args.input)[0] + suffix
     if not args.preview and not args.no_preview:
         args.preview = os.path.splitext(args.output)[0] + '_preview.png'
@@ -1194,6 +1201,9 @@ def main():
         if args.mode == 'crewel':
             import crewel
             return crewel.run_cli(args)
+        if args.mode == 'lace':
+            import lace
+            return lace.run_cli(args)
         if args.mode in ('cross', 'cross-outline'):
             import crossstitch
             return crossstitch.run_cli(args)
