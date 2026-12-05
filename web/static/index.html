@@ -932,6 +932,7 @@ function showStats() {
   if (s.chart) {
     msgs.push(['ok', `Chart ${s.chart[0]} × ${s.chart[1]}: ${int(s.crosses)} crosses` + (s.back_stitches ? `, ${int(s.back_stitches)} back stitches sewn on top as running stitch` : '')
       + (s.knots ? `, ${int(s.knots)} french knots` : '') + '.']);
+    if (s.blends) msgs.push(['ok', `${s.blends} blend(s): every blended cross is sewn with both of its threads, one after the other (Advanced: “Blends in charts”).`]);
     if (s.chart_region) msgs.push(['ok', `Part of the chart: columns ${s.chart_region[0] + 1}–${s.chart_region[0] + s.chart_region[2]}, rows ${s.chart_region[1] + 1}–${s.chart_region[1] + s.chart_region[3]}.`]);
     if (s.cross_fitted) msgs.push(['warn', `Crosses were made ${fmt(s.cross_mm, 2)} mm so the chart fits the hoop. A bigger hoop gives bigger crosses (up to the “size of one cross” setting).`]);
     if (s.jumps > 10) msgs.push(['warn', `Many trims (${s.jumps}). Fewer thread colours (Advanced: “merge chart colours”) means fewer trims; 6 or fewer colours also gets the best sewing order.`]);

@@ -45,6 +45,7 @@ PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'hoopings', 'line', 'fill', '
 SHARED = {'mode', 'size', 'ppmm'}
 # display names for choice values
 CHOICE_LABELS = {
+    'chart_blends': {'split': 'split: sew both threads (like a hand blend)', 'mixed': 'mixed: one thread of the mixed colour'},
     'mode': {'outlines': 'outlines: running stitch along the outlines layer',
              'handfill': 'colour hand-style fill from the fills layer',
              'both': 'fill and outline: colours first, then outlines on top',
@@ -148,6 +149,9 @@ LABELS = {
     'chart_colors': ('Merge chart colours down to', 'Cross-stitch charts (.xsd) only: similar threads are '
                      'merged into this many colours, each group takes its most used thread. Fewer colours = '
                      'fewer thread changes and trims. 0: keep every colour of the chart'),
+    'chart_blends': ('Blends in charts', 'Cross-stitch charts (.xsd) only. A blend is two threads in one needle. '
+                     'Split: each blended cross is sewn with both threads, one after the other, so both colours show; '
+                     'one more thread change per blend. Mixed: one thread of the mixed colour'),
     'chart_region': ('Part of the chart to sew', 'Cross-stitch charts (.xsd) only: column, row, width, height in '
                      'chart cells. Set by dragging the hoop frame over the chart; empty = the whole chart'),
     'cross_min_piece': ('Merge pieces smaller than, crosses', 'Tiny pieces take the colour around them, '
@@ -345,8 +349,11 @@ def _chart_info(path):
     img = Image.fromarray(pal[cells]).resize((w * k, h * k), Image.NEAREST)
     buf = io.BytesIO()
     img.save(buf, 'PNG', optimize=True)
-    used = len(set(cells[cells >= 0].ravel().tolist()) | {l[4] for l in ch['lines']})
+    used_set = set(cells[cells >= 0].ravel().tolist()) | {l[4] for l in ch['lines']}
+    used = len(used_set)
+    nbl = sum(1 for i in used_set if len(ch['palette'][i].get('blend') or []) > 1)
     note = (f'Cross-stitch chart: {w} × {h} crosses, {used} thread colours'
+            + (f', {nbl} of them blends (two threads in one needle)' if nbl else '')
             + (f', {len(ch["lines"])} back stitches' if ch['lines'] else '')
             + (f', {len(ch["knots"])} french knots' if ch['knots'] else '')
             + '. It is sewn as machine cross-stitch, one cross per chart cell.')
