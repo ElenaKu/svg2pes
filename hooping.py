@@ -833,6 +833,8 @@ def split(args):
     for n, p in enumerate(parts, 1):
         p['number'] = n
         p['pes'], p['info'] = pattern_info(p['pattern'], getattr(args, 'threads', 'design'))
+        p['ext'] = getattr(args, 'format', None) or 'pes'
+        p['data'] = svg2pes.export(p['pes'], p['ext'])    # the file in the chosen format
     info['mode'] = args.mode
     W, H = info['field']
     for p in parts:
@@ -842,7 +844,7 @@ def split(args):
 
 
 def part_names(base, parts):
-    return [f'{base}_hoop{p["number"]}.pes' for p in parts]
+    return [f'{base}_hoop{p["number"]}.{p.get("ext", "pes")}' for p in parts]
 
 
 def plan_lines(result, base):
@@ -1031,7 +1033,7 @@ def zip_bytes(result, base, lines, png):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
         for p, nm in zip(result['parts'], part_names(base, result['parts'])):
-            z.writestr(nm, p['pes'])
+            z.writestr(nm, p.get('data', p['pes']))
         z.writestr(f'{base}_hoopings.png', png)
         z.writestr(f'{base}_hoopings.txt', '\r\n'.join(lines) + '\r\n')
     return buf.getvalue()
@@ -1048,7 +1050,7 @@ def run_cli(args):
     lines = plan_lines(res, base)
     for p, nm in zip(res['parts'], part_names(base, res['parts'])):
         with open(os.path.join(os.path.dirname(base_path), nm), 'wb') as f:
-            f.write(p['pes'])
+            f.write(p.get('data', p['pes']))
         print(f'wrote {os.path.join(os.path.dirname(base_path), nm)}')
     png = plan_png(res, base, lines)
     with open(base_path + '_hoopings.png', 'wb') as f:

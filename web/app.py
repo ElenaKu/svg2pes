@@ -12,6 +12,8 @@ Endpoints
   POST /api/inspect      multipart `file`: layers found in the SVG + design aspect ratio
   POST /api/convert      multipart `file` + `options` (JSON): PES (base64), stats,
                          stitch path for the preview
+  POST /api/export       JSON {format, pes} or {format, base, hoopings}: the result as
+                         DST, JEF, EXP, VP3, XXX or PEC (base64)
   GET  /healthz          liveness probe for hosting platforms
 
 Nothing is stored on the server: every upload lives in a temp file only for the
@@ -29,7 +31,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -113,6 +115,13 @@ async def api_convert(file: UploadFile = File(...), options: str = Form('{}')):
             return JSONResponse(await _call(core.convert, path, opts))
     finally:
         os.unlink(path)
+
+
+@app.post('/api/export')
+async def api_export(req: dict = Body(...)):
+    """the PES of a finished conversion in another format: {format, pes} or
+    {format, base, hoopings}; returns {name, data (base64)}"""
+    return await _call(core.export, req)
 
 
 @app.get('/')

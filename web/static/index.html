@@ -154,7 +154,9 @@ button.small { padding: 4px 9px; font-size: 13px; }
 .msgs .warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
 .msgs .err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
 .msgs .ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
-.dl { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.dl { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
+.dl label.fmt { display: flex; gap: 6px; align-items: center; font-size: 14px; white-space: nowrap; }
+.dl .hint { flex-basis: 100%; }
 .dl button.go { background: var(--ok); border-color: var(--ok); color: #fff; font-weight: 600; }
 footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
 #about { max-width: 900px; padding: 4px 24px 28px; color: var(--ink); }
@@ -280,8 +282,20 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
       <ul class="msgs" id="msgs"></ul>
       <div class="stats" id="stats"><div class="hint">Nothing converted yet.</div></div>
       <div class="dl">
+        <label class="fmt">File format
+          <select id="fmt" aria-describedby="fmtHint">
+            <option value="pes">PES: Brother, Baby Lock</option>
+            <option value="dst">DST: Tajima, and almost every machine</option>
+            <option value="jef">JEF: Janome, Elna</option>
+            <option value="exp">EXP: Melco, Bernina</option>
+            <option value="vp3">VP3: Husqvarna Viking, Pfaff</option>
+            <option value="xxx">XXX: Singer</option>
+            <option value="pec">PEC: older Brother machines</option>
+          </select>
+        </label>
         <button class="go" id="dlPes" disabled>Download PES</button>
         <button id="dlPng" disabled>Download preview PNG</button>
+        <div class="hint" id="fmtHint"></div>
       </div>
     </div>
   </section>
@@ -314,7 +328,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
     <dt>Is my SVG uploaded to a server?</dt>
     <dd>No. The conversion runs in your browser; the first visit downloads the converter once, which can take a minute.</dd>
     <dt>Which machines and programs open the files?</dt>
-    <dd>The output is PES version 6: Brother and Baby Lock machines, PE-Design, Embrilliance and Ink/Stitch.</dd>
+    <dd>PES version 6 by default: Brother and Baby Lock machines, PE-Design, Embrilliance and Ink/Stitch. Next to the Download button you can also choose DST (Tajima and almost every machine), JEF (Janome, Elna), EXP (Melco, Bernina), VP3 (Husqvarna Viking, Pfaff), XXX (Singer) or PEC.</dd>
     <dt>How can I send feedback?</dt>
     <dd>Ideas, problems and examples are welcome: <a href="https://github.com/ElenaKu/svg2pes/issues/new?template=feedback.md">send feedback on GitHub</a> (a free GitHub account is needed).</dd>
     <dt>What kind of SVG works best?</dt>
@@ -392,6 +406,7 @@ const api = BROWSER ? {
   async convert(f, options) {
     return wcall('convert', { svg: await fileData(f), options });
   },
+  async export(req) { return wcall('export', { req }); },
 } : {
   async options() { return (await fetch('api/options')).json(); },
   async inspect(f, layer, fills_layer, mode) {
@@ -402,6 +417,12 @@ const api = BROWSER ? {
   async convert(f, options) {
     const fd = new FormData(); fd.append('file', f); fd.append('options', JSON.stringify(options));
     return post('api/convert', fd);
+  },
+  async export(req) {
+    const r = await fetch('api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req) });
+    const j = await r.json().catch(() => ({ detail: r.statusText }));
+    if (!r.ok) throw new Error(j.detail || r.statusText);
+    return j;
   },
 };
 // cross-stitch charts (.xsd) are binary: sent to the worker as bytes, SVGs as text
@@ -896,7 +917,7 @@ $('go').onclick = async () => {
     const n = j.path.x.length;
     $('prog').max = n; $('prog').value = n; $('prog').disabled = false; $('play').disabled = false;
     $('dlPes').disabled = false; $('dlPng').disabled = false;
-    $('dlPes').textContent = j.hoopings ? 'Download all hoopings (ZIP)' : 'Download PES';
+    dlLabel();
     maskImg = null;
     if (j.mask) { maskImg = new Image(); maskImg.onload = draw; maskImg.src = j.mask; }
     showStats(); resetView(); draw();
@@ -926,7 +947,7 @@ function showHoopings() {
   const rows = parts.map(p => `<tr><td><b>${p.number}</b></td><td>${esc(p.file)}</td>`
     + `<td>x ${fmt(p.centre[0])}, y ${fmt(p.centre[1])}</td><td>${fmt(p.bbox_mm[0], 0)}×${fmt(p.bbox_mm[1], 0)}</td>`
     + `<td>${p.design_trims}</td><td>${p.checks ? 'closing legs' : p.marks ? '“+” marks' : '—'}</td>`
-    + `<td><button class="small" data-part="${p.number - 1}">PES</button></td></tr>`).join('');
+    + `<td><button class="small" data-part="${p.number - 1}">${fmtExt().toUpperCase()}</button></td></tr>`).join('');
   $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('')
     + `<div style="grid-column:1/-1;overflow-x:auto"><table class="parts"><tr><th>#</th><th>file</th><th>hoop centre, mm from the top-left corner</th>`
     + `<th>size, mm</th><th>trims</th><th>check at the start</th><th></th></tr>${rows}</table></div>`
@@ -937,9 +958,9 @@ function showHoopings() {
       .map((t, i) => ({ ...t, n: i + 1 })));
   $('stats').querySelectorAll('button[data-part]').forEach(b => b.onclick = () => {
     const p = parts[Number(b.dataset.part)];
-    download(new Blob([b64bytes(p.pes)], { type: 'application/octet-stream' }), p.file);
+    exportAndDownload({ pes: p.pes }, p.file.replace(/\.pes$/i, ''));
   });
-  const msgs = [['ok', `Done in ${fmt(result.secs, 0)} s. ${parts.length} hoopings, one PES file each, sewn in the order of their numbers. Every part after the first starts with a check of its position and a stop.`]];
+  const msgs = [['ok', `Done in ${fmt(result.secs, 0)} s. ${parts.length} hoopings, one ${fmtExt().toUpperCase()} file each, sewn in the order of their numbers. Every part after the first starts with a check of its position and a stop.`]];
   for (const p of parts) if (!p.fits) msgs.push(['err', `Part ${p.number} is ${fmt(p.bbox_mm[0])}×${fmt(p.bbox_mm[1])} mm and does not fit the ${W}×${H} mm hoop. Make the margin smaller.`]);
   for (const p of parts) if (p.design_trims > 10) msgs.push(['warn', `Part ${p.number} has ${p.design_trims} jumps with trims.` + (hp.cross_mm ? ' Fewer thread colours (Advanced) means fewer trims.' : '')]);
   for (const n of result.stats.layer_notes || []) msgs.push(['ok', 'Layers: ' + esc(n)]);
@@ -1022,14 +1043,55 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 const baseName = () => (file ? file.name.replace(/\.(svg|xsd)$/i, '') : 'design');
+// output format (pes is made by the converter; the others are rewritten from it on download)
+const FMT_HINTS = {
+  pes: 'PES version 6 with the thread colours and names.',
+  dst: 'DST keeps the stitches, trims and colour stops but not the thread colours: choose the threads on the machine, in the order of the preview.',
+  jef: 'Colours are rounded to the nearest Janome thread.',
+  exp: 'EXP keeps the stitches, trims and colour stops but not the thread colours: choose the threads on the machine, in the order of the preview.',
+  vp3: 'Thread colours are kept.',
+  xxx: 'Thread colours are kept.',
+  pec: 'Only for machines that ask for PEC; most Brother machines read PES.',
+};
+const fmtExt = () => $('fmt').value;
+function dlLabel() {
+  const f = fmtExt().toUpperCase();
+  $('dlPes').textContent = result && result.hoopings ? `Download all hoopings (${f}, ZIP)` : `Download ${f}`;
+  $('fmtHint').textContent = FMT_HINTS[fmtExt()] || '';
+}
+if (load('format') in FMT_HINTS) $('fmt').value = load('format');
+$('fmt').onchange = () => {
+  store('format', fmtExt()); dlLabel();
+  if (result && result.hoopings) showHoopings();
+};
+dlLabel();
+async function exportAndDownload(req, base) {
+  const f = fmtExt();
+  try {
+    if (f === 'pes' && req.pes) {
+      download(new Blob([b64bytes(req.pes)], { type: 'application/octet-stream' }), base + '.pes');
+      return;
+    }
+    const out = await api.export(Object.assign({ format: f, base }, req));
+    const zip = out.name.endsWith('.zip');
+    download(new Blob([b64bytes(out.data)], { type: zip ? 'application/zip' : 'application/octet-stream' }),
+      base + out.name);
+  } catch (e) {
+    setMsgs([['err', e.message]]);
+  }
+}
 $('dlPes').onclick = () => {
   if (result.hoopings) {
-    download(new Blob([b64bytes(result.hoopings.zip)], { type: 'application/zip' }), baseName() + '_hoopings.zip');
+    if (fmtExt() === 'pes') {
+      download(new Blob([b64bytes(result.hoopings.zip)], { type: 'application/zip' }), baseName() + '_hoopings.zip');
+      return;
+    }
+    const hp = result.hoopings;
+    exportAndDownload({ hoopings: { parts: hp.parts.map(p => ({ number: p.number, file: p.file, pes: p.pes })), plan: hp.plan, lines: hp.lines } },
+      baseName());
     return;
   }
-  const bin = atob(result.pes), u8 = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-  download(new Blob([u8], { type: 'application/octet-stream' }), baseName() + '.pes');
+  exportAndDownload({ pes: result.pes }, baseName());
 };
 $('dlPng').onclick = () => cv.toBlob(b => download(b, baseName() + (view === 'route' ? '_route' : '') + '.png'));
 
