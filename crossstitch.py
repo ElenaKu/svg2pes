@@ -46,7 +46,7 @@ import svg2pes
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('cross', 'cross_passes', 'cross_cover', 'cross_travel', 'cross_min_piece', 'cross_max_trims',
-                'chart_colors', 'chart_region', 'chart_blends')
+                'chart_colors', 'chart_region', 'chart_blends', 'chart_erase')
 # handfill options this mode uses too
 SHARED_DESTS = ('fills_layer', 'colors', 'min_area', 'grow', 'seed')
 OWN_COST = 0.2      # travel over crosses of the same colour (same holes) costs this per cell, under later colours 1
@@ -82,6 +82,12 @@ def add_arguments(ap):
                    help='cross-stitch charts (.xsd) only: sew just this part of the chart, in chart cells '
                         '(column, row of the top-left cell, width, height), with crosses of exactly --cross mm. '
                         'For charts bigger than the hoop; the website sets it with a frame you drag over the chart')
+    g.add_argument('--chart-erase', default='', metavar='ITEMS',
+                   help='cross-stitch charts (.xsd) only: parts of the chart not to sew, separated by ";". '
+                        'X,Y,W,H = a rectangle of chart cells (column, row of its top-left cell, width, height); '
+                        'cN = thread colour N of the chart palette (0 = first, as python xsdpattern.py lists it). '
+                        'Add /x (crosses), /l (back stitches) or /k (french knots), e.g. c3/l or 0,0,5,5/xk, '
+                        'to erase only those; without it all three are erased. The website sets it with its chart editor')
     g.add_argument('--cross-max-trims', type=int, default=10,
                    help='at most this many jumps with trims inside the colours: when there are more, '
                         'the hidden travel gets longer (up to 4x --cross-travel), then small pieces are '
@@ -1000,6 +1006,107 @@ def chart_part(cells, lines, knots, region):
     return part, out_lines, out_knots
 
 
+ERASE_KINDS = 'xlk'     # crosses, back stitches (lines), french knots
+
+
+def parse_erase(text):
+    """--chart-erase -> (rects [(x, y, w, h, kinds)], colours {index: kinds})"""
+    rects, colours = [], {}
+    for item in str(text or '').replace('\n', ';').split(';'):
+        item = item.strip().lower()
+        if not item:
+            continue
+        body, _, kinds = item.partition('/')
+        kinds = ''.join(k for k in ERASE_KINDS if k in kinds) if kinds else ERASE_KINDS
+        try:
+            if body.startswith('c'):
+                n = int(body[1:])
+                colours[n] = ''.join(k for k in ERASE_KINDS if k in colours.get(n, '') + kinds)
+                continue
+            x, y, w, h = (int(round(float(v))) for v in body.split(','))
+        except ValueError:
+            raise SystemExit(f'--chart-erase: cannot read "{item}" (use X,Y,W,H or cN, optionally with /x, /l, /k)')
+        if w > 0 and h > 0:
+            rects.append((x, y, w, h, kinds))
+    return rects, colours
+
+
+def _erase_grids(rects, rows, cols):
+    """{kind: boolean grid of erased chart cells} for the rectangles of --chart-erase"""
+    grids = {k: np.zeros((rows, cols), bool) for k in ERASE_KINDS}
+    for x, y, w, h, kinds in rects:
+        ys, xs = slice(max(0, y), max(0, min(rows, y + h))), slice(max(0, x), max(0, min(cols, x + w)))
+        for k in kinds:
+            grids[k][ys, xs] = True
+    return grids
+
+
+def _cut_line(x1, y1, x2, y2, grid):
+    """the pieces of a back stitch that are not over erased cells. The stitch is cut at the
+    cell grid; a piece is erased when the cells on both of its sides are erased, so a stitch
+    along the border of an erased area stays (it belongs to the cells next to it)."""
+    rows, cols = grid.shape
+    ts = {0.0, 1.0}
+    for a, b, n in ((x1, x2, cols), (y1, y2, rows)):
+        if a != b:
+            lo, hi = sorted((a, b))
+            for g in range(math.ceil(lo), math.floor(hi) + 1):
+                t = (g - a) / (b - a)
+                if 0 < t < 1:
+                    ts.add(t)
+    ts = sorted(ts)
+    L = math.hypot(x2 - x1, y2 - y1) or 1.0
+    nx, ny = -(y2 - y1) / L * 1e-4, (x2 - x1) / L * 1e-4
+
+    def erased(px, py):
+        cx, cy = math.floor(px), math.floor(py)
+        return 0 <= cx < cols and 0 <= cy < rows and bool(grid[cy, cx])
+    out, cur = [], None
+    for t0, t1 in zip(ts, ts[1:]):
+        mx, my = x1 + (x2 - x1) * (t0 + t1) / 2, y1 + (y2 - y1) * (t0 + t1) / 2
+        if erased(mx + nx, my + ny) and erased(mx - nx, my - ny):
+            cur = None
+        elif cur is not None and cur[1] == t0:
+            cur[1] = t1
+        else:
+            cur = [t0, t1]
+            out.append(cur)
+    r = lambda v: round(v, 4)
+    return [(r(x1 + (x2 - x1) * a), r(y1 + (y2 - y1) * a), r(x1 + (x2 - x1) * b), r(y1 + (y2 - y1) * b))
+            for a, b in out]
+
+
+def chart_erase(cells, lines, knots, text):
+    """Leave out of a chart what --chart-erase names (see parse_erase): crosses in erased
+    cells, back stitches over them (see _cut_line), knots in them, and whole thread
+    colours. Coordinates are chart cells."""
+    rects, colours = parse_erase(text)
+    if not rects and not colours:
+        return cells, lines, knots
+    rows, cols = cells.shape
+    g = _erase_grids(rects, rows, cols)
+    cells = cells.copy()
+    for n, kinds in colours.items():
+        if 'x' in kinds:
+            cells[cells == n] = -1
+    cells[g['x']] = -1
+    out = []
+    for x1, y1, x2, y2, p in lines:
+        if 'l' in colours.get(p, ''):
+            continue
+        if g['l'].any():
+            out += [(*seg, p) for seg in _cut_line(x1, y1, x2, y2, g['l'])]
+        else:
+            out.append((x1, y1, x2, y2, p))
+
+    def knot_kept(a, b, p):
+        if 'k' in colours.get(p, ''):
+            return False
+        cx, cy = math.floor(a), math.floor(b)
+        return not (0 <= cx < cols and 0 <= cy < rows and g['k'][cy, cx])
+    return cells, out, [k for k in knots if knot_kept(*k)]
+
+
 def blend_threads(palette):
     """{colour: [(rgb, name), ...]} for the blends of a chart palette. The colour of a
     blended thread is taken from the plain colour with the same number in the chart; one
@@ -1044,6 +1151,11 @@ def chart_data(args):
             raise SystemExit(str(e))
     cells = chart['cells']
     lines, knots = chart['lines'], chart['knots']
+    erase = getattr(args, 'chart_erase', '') or ''
+    if erase:
+        cells, lines, knots = chart_erase(cells, lines, knots, erase)
+        if not (cells >= 0).any() and not lines and not knots:
+            raise SystemExit('everything in the chart is erased: nothing is left to sew')
     region = parse_region(getattr(args, 'chart_region', '') or '')
     if region:
         cells, lines, knots = chart_part(cells, lines, knots, region)

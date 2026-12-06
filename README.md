@@ -209,7 +209,10 @@ py svg2pes.py chart.xsd                        # -> chart_cross.pes and chart_cr
 py svg2pes.py chart.xsd --chart-colors 6       # merge similar threads into 6 colours: fewer trims
 py svg2pes.py chart.xsd --size 175             # 5x7" hoop: crosses up to --cross (2 mm)
 py svg2pes.py chart.xsd --chart-region 10,0,47,47   # only a 47 x 47 part in 2 mm crosses (fills a 4x4" hoop)
+py svg2pes.py chart.xsd --chart-erase "0,0,20,10;c3;c5/l"   # leave out a 20 x 10 corner, colour 3, back stitches of colour 5
 ```
+
+- parts of a chart can be left out with `--chart-erase`: items separated by `;`, each `X,Y,W,H` (a rectangle of cells) or `cN` (thread colour N, counted from 0 as `python xsdpattern.py chart.xsd` lists them), optionally followed by `/x` (crosses), `/l` (back stitches) or `/k` (french knots) to erase only those. Back stitches are cut where they cross erased cells; one lying along the border of an erased area stays. On the website the "✂ Remove parts…" button under the chart opens an editor that writes this option: an eraser (1 to 9 cells wide), a box, "Whole colour" (tap a cross or a back stitch), a list of the thread colours to untick, and "Restore" to paint erased cells back, with undo;
 
 - crosses are `--cross` mm (2), made smaller when the chart would not fit `--size` (95 mm, the 4x4" hoop): a 74-cell-tall chart gets 1.3 mm crosses in a 4x4" hoop and 2 mm crosses in a 5x7" hoop. Below 1 mm the program asks for a bigger size;
 - a chart bigger than the hoop can be sewn in parts: `--chart-region X,Y,W,H` (column and row of the top-left cell, counted from 0, width and height in cells) sews only that part, with crosses of exactly `--cross` mm. On the website a frame the size of the hoop appears over the chart picture when the chart does not fit at the chosen cross size; drag it to the part you want (arrow keys move it one cell, Shift+arrow ten). Its corner handle (or the mouse wheel, a two-finger pinch, the + and − keys, the "Bigger part" / "Smaller part" buttons) changes the size of the part: the part always fills the hoop, so a bigger part gets smaller crosses, from the cross size setting (2 mm) down to 1 mm. Or choose "Sew the whole chart with smaller crosses";
@@ -288,6 +291,8 @@ approximations from the Ink/Stitch thread palettes (GPL-3.0): check a real shade
 ## Web interface
 
 In the browser: load an SVG, choose the hoop and settings, view the preview and the route, download the PES.
+
+**Removing parts before embroidering:** the "✂ Remove parts…" button under the file picture opens an editor (it works on phones too). For an SVG: tap shapes to select them or drag a box around them, then delete them; "Select same colour" and the colour list pick every shape of a colour, "Show layer" works on one layer alone, "Tap to delete" deletes at once. The converter then gets the drawing without those shapes. For a cross-stitch chart: see `--chart-erase` above. Undo, redo, "Restore all" and "Use original" bring parts back; pinch or the mouse wheel zooms, two fingers or "Move" pan. Code: `web/static/editor.js`.
 
 - **Online:** https://elenaku.github.io/svg2pes/ — the converter runs right in the browser (Pyodide), nothing is uploaded. Republished automatically on every push to `main`.
 - **On your own computer** (server version):
