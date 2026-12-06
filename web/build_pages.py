@@ -13,9 +13,11 @@ import datetime
 import json
 import os
 import shutil
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO_URL = 'https://github.com/ElenaKu/svg2pes/'
 SITE_URL = 'https://elenaku.github.io/svg2pes/'
 # Google Search Console: paste the content="..." value of its HTML-tag verification here
 GOOGLE_SITE_VERIFICATION = ''
@@ -33,6 +35,17 @@ def write_seo_files(out):
                 '</urlset>\n' % (SITE_URL, today))
 
 
+def build_commit():
+    """Full hash of the commit being built: GITHUB_SHA in Actions, else local git."""
+    sha = os.environ.get('GITHUB_SHA', '')
+    if not sha:
+        try:
+            sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+        except (OSError, subprocess.CalledProcessError):
+            sha = ''
+    return sha
+
+
 def main(out):
     out = os.path.abspath(out)
     if os.path.isdir(out):
@@ -44,6 +57,12 @@ def main(out):
     if GOOGLE_SITE_VERIFICATION:
         tag = '<meta name="google-site-verification" content="%s">\n' % GOOGLE_SITE_VERIFICATION
         html = html.replace('<title>', tag + '<title>', 1)
+    sha = build_commit()
+    if sha:
+        # faint short commit hash in the header corner, to check which version is live
+        stamp = '<a class="build" href="%scommit/%s" title="Built from commit %s">%s</a>' % (
+            REPO_URL, sha, sha, sha[:7])
+        html = html.replace('<!--BUILD-->', stamp, 1)
     with open(os.path.join(out, 'index.html'), 'w', encoding='utf-8') as f:
         f.write(html)
     shutil.copy(os.path.join(ROOT, 'web/static/og.png'), static)
