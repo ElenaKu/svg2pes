@@ -429,13 +429,16 @@ def backstitch_routes(lines, knots, cell, gx, gy, lab, pos=None, max_len=2.5):
                 n = max(1, math.ceil(math.hypot(*(b - a)) / max_len - 1e-9))
                 pts += [tuple(a + (b - a) * k / n) for k in range(1, n + 1)]
             runs.append(pts)
-        r = 0.45
+        r = 0.8
         for x, y in kn:
+            # two five-point stars on a 1.6 mm circle (chords 1.3-1.5 mm, each hole used
+            # once), as crewel._knot: the old 0.45 mm star into one centre hole made the
+            # thread fray and the top thread form loops on the back
             p = np.array((gx + x * cell, gy + y * cell))
-            star = [p]
-            for d in ((r, 0), (0, r), (-r, 0), (0, -r), (r, 0)):
-                star += [p + d, p]
-            runs.append([tuple(q) for q in star])
+            star = [tuple(p + r * np.array((math.cos(a), math.sin(a))))
+                    for a1 in (math.pi / 2, math.pi / 2 + 3 * math.pi / 5)
+                    for a in (a1 + j * 4 * math.pi / 5 for j in range(6))]
+            runs.append(star)
         # nearest-neighbour order, each run may be sewn in either direction
         ordered = []
         while runs:
