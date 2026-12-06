@@ -1221,6 +1221,14 @@ def main():
 def _main(args):
     if args.hoopings and args.mode == 'lace':
         raise SystemExit('lace mode is sewn in one hooping: leave out --hoopings')
+    if args.tiles and args.mode == 'lace':
+        raise SystemExit('lace mode is sewn in one hooping: leave out --tiles')
+    if args.tiles and args.hoopings:
+        raise SystemExit('choose one: --hoopings (one fabric, re-hooped) or --tiles (separate squares sewn together)')
+    if args.tiles:
+        # separate squares, each on its own fabric, joined by hand (tiles.py)
+        import tiles
+        return tiles.run_cli(args)
     if args.hoopings:
         # a design bigger than the hoop: one PES per hooping and a plan (hooping.py)
         import hooping

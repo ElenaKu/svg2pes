@@ -43,7 +43,7 @@ import pyembroidery as pe
 
 import svg2pes
 
-OPTION_DESTS = ('hoopings', 'hoop', 'hoop_margin', 'hoop_overlap')
+OPTION_DESTS = ('hoopings', 'hoop', 'hoop_margin', 'hoop_overlap', 'tiles', 'tile_seam')
 HOOPS = {'4x4': (100.0, 100.0), '5x7': (130.0, 180.0), '6x10': (160.0, 260.0),
          '8x8': (200.0, 200.0), '8x12': (200.0, 300.0)}
 MARK_ARM = 2.0          # mm, arm of a "+" registration mark
@@ -67,6 +67,14 @@ def add_arguments(ap):
     g.add_argument('--hoop-overlap', type=float, default=1.0,
                    help='--hoopings, modes without crosses: how far each part reaches past the seam into '
                         'the next one, mm (default 1)')
+    g.add_argument('--tiles', action='store_true',
+                   help='instead of re-hooping one fabric: cut a big design or chart into equal squares, each '
+                        'embroidered on its own piece of fabric (one PES file per square, labelled A1, A2 ... with '
+                        'a stitched cut line and seam line), then joined by hand like a quilt; plus a printable '
+                        'assembly plan. Squares fit --hoop; --size is the size of the whole design')
+    g.add_argument('--tile-seam', type=float, default=7.0,
+                   help='--tiles: seam allowance around every square, mm: the cut line is stitched this far outside '
+                        'the seam line, and the label sits in it (default 7)')
     return ap
 
 
@@ -768,7 +776,7 @@ def split_svg(args, src):
         path = _write_svg(r['r_svg'], r['fills'], r['outlines'], args.fills_layer, args.layer)
         g = r['grown']
         opts = {k: v for k, v in vars(args).items() if k in svg2pes.default_options()}
-        opts.update(mode=mode, size=max(g[2] - g[0], g[3] - g[1]), bbox=r['r_svg'], hoopings=False)
+        opts.update(mode=mode, size=max(g[2] - g[0], g[3] - g[1]), bbox=r['r_svg'], hoopings=False, tiles=False)
         try:
             res = svg2pes.convert(path, **opts)
         except SystemExit as e:
