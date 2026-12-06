@@ -6,6 +6,7 @@
 //   {id, cmd: 'options'}                 option schema (same as GET /api/options)
 //   {id, cmd: 'inspect', svg, layer, fills_layer, mode}   (same as POST /api/inspect)
 //   {id, cmd: 'convert', svg, options}   (same as POST /api/convert)
+//   {id, cmd: 'view', pes}               PES bytes for the viewer (same as POST /api/view)
 // svg is the SVG text, or a Uint8Array with a Pattern Maker .xsd chart.
 // Replies: {id, ok: true, result} | {id, ok: false, error}; while loading also
 // {progress: 'text', pct: 0..100}.
@@ -57,6 +58,7 @@ def _call(fn, *a):
         return json.dumps({'ok': False, 'error': e.message})
 
 _inspect = core.inspect
+_view = core.view_pes
 
 def _clean_and_convert(path, raw):
     return core.convert(path, core.clean_options(json.loads(raw)))
@@ -100,6 +102,12 @@ onmessage = async ({ data: m }) => {
         result = { options: JSON.parse(py.runPython('json.dumps(core.option_schema())')) };
       } else if (m.cmd === 'inspect') {
         result = call('_inspect', writeSvg(m.svg), m.layer || '', m.fills_layer || '', m.mode || 'outlines');
+      } else if (m.cmd === 'view') {
+        const pes = m.pes;
+        if (!(pes instanceof Uint8Array) || pes.length > 15 * 1024 * 1024) throw new Error('The PES file is missing or larger than 15 MB');
+        if (String.fromCharCode(...pes.slice(0, 4)) !== '#PES') throw new Error('This does not look like a PES embroidery file');
+        py.FS.writeFile('/tmp/in.pes', pes);
+        result = call('_view', '/tmp/in.pes');
       } else if (m.cmd === 'convert') {
         result = call('_clean_and_convert', writeSvg(m.svg), JSON.stringify(m.options || {}));
       } else {

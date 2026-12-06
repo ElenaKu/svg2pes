@@ -505,3 +505,96 @@ def convert(path, opts):
         'canvas_mm': [w / ppmm, h / ppmm],
         'mask': _rgb_png(res['rgb'], ppmm) if 'rgb' in res else _mask_png(res['mask'], ppmm),
     }
+
+
+def is_pes(data):
+    """a Brother PES embroidery file starts with "#PES" and a version"""
+    return data[:4] == b'#PES'
+
+
+def _view_pes(path):
+    import pyembroidery as pe
+    with open(path, 'rb') as f:
+        data = f.read()
+    if not is_pes(data):
+        raise UserError(422, 'This does not look like a PES embroidery file')
+    pat = pe.read_pes(io.BytesIO(data))
+    if pat is None or not any((c & pe.COMMAND_MASK) == pe.STITCH for _, _, c in pat.stitches):
+        raise UserError(422, 'The PES file has no stitches, or it is damaged')
+    x0, y0, x1, y1 = pat.bounds()
+    # path for the preview: mm from the design's top-left corner, a thread colour per point
+    kinds = ['run', 'jump', 'trim', 'start']
+    xs, ys, ks, cs = [], [], [], []
+    col, prev, trim_next, cut = 0, None, False, False
+    seg = []                                       # stitch lengths, mm
+    per_col = {}                                   # thread colour -> [stitches, length mm]
+    trims = jumps = loose = changes = stops = 0
+    in_jump = False
+    for x, y, c in pat.stitches:
+        cmd = c & pe.COMMAND_MASK
+        if cmd == pe.COLOR_CHANGE:
+            col += 1; changes += 1; prev = None; cut = True   # the machine cuts at a colour change
+            continue
+        if cmd == pe.TRIM:
+            trims += 1; trim_next = cut = True; prev = None
+            continue
+        if cmd == pe.STOP:
+            stops += 1
+            continue
+        if cmd == pe.END:
+            break
+        if cmd not in (pe.STITCH, pe.JUMP):
+            continue
+        if cmd == pe.JUMP:
+            if not xs:                             # the move to the first stitch is not a jump
+                continue
+            if not in_jump:
+                jumps += 1
+                if not cut:
+                    loose += 1                     # thread left lying across: cut it by hand
+            in_jump = True; prev = None
+            k = 1
+        else:
+            in_jump = cut = False
+            if prev is not None:
+                d = ((x - prev[0]) ** 2 + (y - prev[1]) ** 2) ** 0.5 / 10
+                if d > 0.05:
+                    seg.append(d)
+                pc = per_col.setdefault(col, [0, 0.0]); pc[1] += d
+            per_col.setdefault(col, [0, 0.0])[0] += 1
+            prev = (x, y)
+            k = 3 if not xs else 0
+        if trim_next and xs:                       # trim mark at the needle position before moving on
+            xs.append(xs[-1]); ys.append(ys[-1]); ks.append(2); cs.append(cs[-1])
+            trim_next = False
+        xs.append(round((x - x0) / 10, 2)); ys.append(round((y - y0) / 10, 2)); ks.append(k); cs.append(col)
+    ncol = max(len(pat.threadlist), col + 1)
+    threads, palette = [], []
+    for i in range(ncol):
+        t = pat.threadlist[i] if i < len(pat.threadlist) else pe.EmbThread('#000000')
+        hexc = t.hex_color()
+        palette.append(hexc)
+        st, ln = per_col.get(i, [0, 0.0])
+        threads.append(dict(n=i + 1, hex=hexc, name=t.description or '', number=t.catalog_number or '',
+                            brand=t.brand or t.chart or '', stitches=st, length_m=round(ln / 1000, 2)))
+    seg = np.array(seg) if seg else np.array([0.0])
+    hmax, h6 = svg2pes.needle_hits(pat)
+    stitches = sum(t['stitches'] for t in threads)
+    stats = dict(stitches=stitches, colors=ncol, color_changes=changes, trims=trims, jumps=jumps, loose_jumps=loose, stops=stops,
+                 bbox_mm=((x1 - x0) / 10, (y1 - y0) / 10), min_len=float(seg.min()), max_len=float(seg.max()),
+                 median_len=float(np.median(seg)), short_lt_1mm=int((seg < 1.0).sum()),
+                 long_gt_7mm=int((seg > 7.0).sum()), total_m=round(float(seg.sum()) / 1000, 2),
+                 needle_hits_max=hmax, spots_hit_6plus=h6, threads=threads,
+                 name=str(pat.extras.get('Name') or ''), version=pat.extras.get('version'))
+    return {
+        'viewed': True,
+        'stats': _jsonable(stats),
+        'path': {'x': xs, 'y': ys, 'k': ks, 'kinds': kinds, 'c': cs, 'palette': palette},
+        'canvas_mm': [max(1.0, (x1 - x0) / 10), max(1.0, (y1 - y0) / 10)],
+        'mask': None,
+    }
+
+
+def view_pes(path):
+    """read a PES embroidery file for the viewer: stitch path, threads and statistics"""
+    return run(_view_pes, path)

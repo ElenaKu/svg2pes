@@ -10,6 +10,7 @@ Endpoints
   GET  /                 the single-page UI (web/static/index.html)
   GET  /api/options      converter options, generated from svg2pes.build_parser()
   POST /api/inspect      multipart `file`: layers found in the SVG + design aspect ratio
+  POST /api/view         multipart `file` with a PES: stitch path, threads, statistics
   POST /api/convert      multipart `file` + `options` (JSON): PES (base64), stats,
                          stitch path for the preview
   GET  /healthz          liveness probe for hosting platforms
@@ -64,9 +65,10 @@ async def _save_upload(file: UploadFile) -> str:
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, f'File is larger than {MAX_UPLOAD // (1024 * 1024)} MB')
     chart = data[:2] == b'\x10\x05'          # Pattern Maker .xsd cross-stitch chart
-    if not chart and b'<svg' not in data[:65536]:
-        raise HTTPException(400, 'This does not look like an SVG file or an .xsd cross-stitch chart')
-    fd, path = tempfile.mkstemp(suffix='.xsd' if chart else '.svg')
+    pes = core.is_pes(data)                  # Brother PES embroidery, for the viewer
+    if not chart and not pes and b'<svg' not in data[:65536]:
+        raise HTTPException(400, 'This does not look like an SVG file, an .xsd cross-stitch chart or a PES file')
+    fd, path = tempfile.mkstemp(suffix='.xsd' if chart else '.pes' if pes else '.svg')
     with os.fdopen(fd, 'wb') as f:
         f.write(data)
     return path
@@ -111,6 +113,15 @@ async def api_convert(file: UploadFile = File(...), options: str = Form('{}')):
     try:
         async with _jobs:
             return JSONResponse(await _call(core.convert, path, opts))
+    finally:
+        os.unlink(path)
+
+
+@app.post('/api/view')
+async def api_view(file: UploadFile = File(...)):
+    path = await _save_upload(file)
+    try:
+        return JSONResponse(await _call(core.view_pes, path))
     finally:
         os.unlink(path)
 
