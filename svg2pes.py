@@ -51,6 +51,7 @@ import pyembroidery as pe
 import fills
 import layers
 import styles
+import threads
 
 
 # ----------------------------------------------------------------------------
@@ -949,6 +950,19 @@ def pes_settings():
     return {'pes version': 6, 'max_stitch': int(MACHINE_MAX_STITCH_MM * 10)}
 
 
+def write_pes(pat, out, brand='design'):
+    """write the PES (file path or stream) with the threads of --threads brand
+    (threads.py); returns the thread list in sewing order"""
+    th = threads.apply(pat, brand)
+    pe.write_pes(pat, out, pes_settings())
+    return th
+
+
+def print_threads(stats):
+    for line in threads.describe(stats.get('threads')):
+        print(line)
+
+
 def needle_hits(pat, cell_mm=0.3):
     """(most needle penetrations in one 0.3 mm spot, number of spots hit 6+ times).
     Brother warns that 3+ stitches on top of each other can break thread or needle;
@@ -1048,12 +1062,13 @@ def build_parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('input', help='SVG drawing, or a Pattern Maker cross-stitch chart (.xsd), '
                     'or a ready-made lace frame: oval, square, rhombus, circle'); ap.add_argument('output', nargs='?', help='default: same name as input, .pes')
-    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'crewel', 'lace'], default='outlines',
+    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'cross-lines', 'crewel', 'lace'], default='outlines',
                     help='outlines: running stitch along the outlines layer (default); '
                          'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py); '
                          'both: the colour areas first, then the outlines on top in --outline-color; '
                          'cross: machine cross-stitch from the fills layer (see crossstitch.py); '
                          'cross-outline: the crosses first, then the outlines on top in --outline-color; '
+                         'cross-lines: only the outlines layer, as lines of crosses one cross wide in --outline-color; '
                          'crewel: Jacobean crewel look, long-and-short stitches along the form, knots, '
                          'stem-stitch outlines (see crewel.py); '
                          'lace: open diamond lattice net in the colour areas, satin border, rows of '
@@ -1099,6 +1114,7 @@ def build_parser():
     ap.add_argument('--no-underlay', action='store_true', help='no underlay under fills')
     ap.add_argument('--preview', help='preview PNG path (default: <output>_preview.png)')
     ap.add_argument('--no-preview', action='store_true')
+    threads.add_arguments(ap)
     import handfill
     handfill.add_arguments(ap)
     import crossstitch
@@ -1107,6 +1123,8 @@ def build_parser():
     crewel.add_arguments(ap)
     import lace
     lace.add_arguments(ap)
+    import hooping
+    hooping.add_arguments(ap)
     return ap
 
 
@@ -1123,6 +1141,8 @@ def convert(svg_path, **options):
     layer, ...); unknown names raise ValueError.
     Returns dict(pes=bytes, stats=dict, stitch_pts=[(x_mm, y_mm, kind)], mask=ndarray)"""
     opts = default_options()
+    # bbox: (x0, y0, x1, y1) in SVG units, the frame of one hooping of a large design (hooping.py)
+    opts['bbox'] = None
     unknown = set(options) - set(opts)
     if unknown:
         raise ValueError(f'unknown option(s): {", ".join(sorted(unknown))}')
@@ -1144,7 +1164,7 @@ def convert(svg_path, **options):
         elif opts['mode'] == 'lace':
             import lace
             res = lace.convert(src, **opts)
-        elif opts['mode'] in ('cross', 'cross-outline'):
+        elif opts['mode'] in ('cross', 'cross-outline', 'cross-lines'):
             import crossstitch
             res = crossstitch.convert(src, **opts)
         elif opts['mode'] in ('handfill', 'both'):
@@ -1154,7 +1174,7 @@ def convert(svg_path, **options):
             args = argparse.Namespace(input=src, output=None, preview=None, no_preview=True, **opts)
             pat, sp, stats, mask = build(args)
             buf = io.BytesIO()
-            pe.write_pes(pat, buf, pes_settings())
+            stats['threads'] = write_pes(pat, buf, opts['threads'])
             data = buf.getvalue()
             stats.update(stitch_stats(pe.read_pes(io.BytesIO(data))))
             res = dict(pes=data, stats=stats, stitch_pts=sp, mask=mask)
@@ -1199,6 +1219,12 @@ def main():
 
 
 def _main(args):
+    if args.hoopings and args.mode == 'lace':
+        raise SystemExit('lace mode is sewn in one hooping: leave out --hoopings')
+    if args.hoopings:
+        # a design bigger than the hoop: one PES per hooping and a plan (hooping.py)
+        import hooping
+        return hooping.run_cli(args)
     import crossstitch
     if crossstitch.is_chart(args.input):
         # a hand cross-stitch chart (.xsd): always machine cross-stitch
@@ -1206,7 +1232,7 @@ def _main(args):
         return crossstitch.run_cli(args)
     if not args.output:
         suffix = {'handfill': '_hand.pes', 'both': '_both.pes', 'cross': '_cross.pes',
-                  'cross-outline': '_cross_outline.pes', 'crewel': '_crewel.pes', 'lace': '_lace.pes'}.get(args.mode, '.pes')
+                  'cross-outline': '_cross_outline.pes', 'cross-lines': '_cross_lines.pes', 'crewel': '_crewel.pes', 'lace': '_lace.pes'}.get(args.mode, '.pes')
         args.output = os.path.splitext(args.input)[0] + suffix
     if not args.preview and not args.no_preview:
         args.preview = os.path.splitext(args.output)[0] + '_preview.png'
@@ -1219,7 +1245,7 @@ def _main(args):
         if args.mode == 'lace':
             import lace
             return lace.run_cli(args)
-        if args.mode in ('cross', 'cross-outline'):
+        if args.mode in ('cross', 'cross-outline', 'cross-lines'):
             import crossstitch
             return crossstitch.run_cli(args)
         if args.mode in ('handfill', 'both'):
@@ -1233,7 +1259,7 @@ def _main(args):
 
 def run_outlines(args, name):
     pat, sp, stats, mask = build(args)
-    pe.write_pes(pat, args.output, pes_settings())
+    stats['threads'] = write_pes(pat, args.output, args.threads)
     # also verify by reading back
     back = pe.read(args.output)
     ss = stitch_stats(back)
@@ -1246,7 +1272,9 @@ def run_outlines(args, name):
     if args.preview:
         print(f'preview: {args.preview}')
     for k, v in stats.items():
-        print(f'{k}: {v:.2f}' if isinstance(v, float) else f'{k}: {v}')
+        if k != 'threads':
+            print(f'{k}: {v:.2f}' if isinstance(v, float) else f'{k}: {v}')
+    print_threads(stats)
 
 
 if __name__ == '__main__':

@@ -186,6 +186,20 @@ py svg2pes.py flower.svg --mode cross-outline --passes 2 --outline-color #3b2a25
 
 Also used: `--fills-layer`, `--colors` (4), `--min-area`, `--grow`, `--size`. `--cross-cover` (0.5) is the share of a cell that must be coloured to get a cross.
 
+### Outlines only, as lines of crosses (`--mode cross-lines`)
+
+Only the outlines layer, no fills and no running stitch: every line of the drawing becomes a line of crosses one cross wide, in one `--outline-color` thread (black by default), like a back line drawn on a hand cross-stitch chart.
+
+```
+py svg2pes.py flower.svg --mode cross-lines                 # -> flower_cross_lines.pes
+py svg2pes.py flower.svg --mode cross-lines --cross 1.5     # smaller crosses: more of the drawing's detail
+```
+
+- the lines are reduced to their centre line; every grid cell the centre line runs through gets a cross, then the staircase is thinned so the line is one cross wide (crosses touching at the corners). Solid ink areas wider than `--blob-width` get a cross in every cell they cover;
+- the crosses are sewn like in `--mode cross` (`--cross`, `--cross-passes`): touching crosses in one continuous run along their arms;
+- with one colour there is nothing to hide travel under, so every separate piece needs a trim. While there are more than `--cross-max-trims` (10), the closest pieces are joined with a short staircase of extra crosses across the gap (up to `--cross-travel` mm, 10);
+- works with `--hoopings` too. A fine, detailed drawing looks coarse in 2 mm crosses: try `--cross 1.5` or a bigger `--size`.
+
 ### Hand cross-stitch charts (Pattern Maker `.xsd`)
 
 A chart saved by Pattern Maker for Cross Stitch (`.xsd`) can be given instead of an SVG, on the command line and on the website. It is always sewn as machine cross-stitch: one cross per chart cell, in the chart's own thread colours (the threads are listed with their numbers and names).
@@ -199,8 +213,9 @@ py svg2pes.py chart.xsd --chart-region 10,0,47,47   # only a 47 x 47 part in 2 m
 
 - crosses are `--cross` mm (2), made smaller when the chart would not fit `--size` (95 mm, the 4x4" hoop): a 74-cell-tall chart gets 1.3 mm crosses in a 4x4" hoop and 2 mm crosses in a 5x7" hoop. Below 1 mm the program asks for a bigger size;
 - a chart bigger than the hoop can be sewn in parts: `--chart-region X,Y,W,H` (column and row of the top-left cell, counted from 0, width and height in cells) sews only that part, with crosses of exactly `--cross` mm. On the website a frame the size of the hoop appears over the chart picture when the chart does not fit at the chosen cross size; drag it to the part you want (arrow keys move it one cell, Shift+arrow ten). Its corner handle (or the mouse wheel, a two-finger pinch, the + and − keys, the "Bigger part" / "Smaller part" buttons) changes the size of the part: the part always fills the hoop, so a bigger part gets smaller crosses, from the cross size setting (2 mm) down to 1 mm. Or choose "Sew the whole chart with smaller crosses";
+- blends (two threads in one needle, e.g. DMC 310 + 3799) are sewn with both threads: every blended cross is sewn once with each thread, with 2 passes each instead of 4, so both colours show in every cross like in a hand blend. The colour of each thread comes from the plain colour with the same number in the chart. `--chart-blends mixed` sews one thread of the blend's mixed colour instead (one thread change less per blend). Where a blend thread is the same as the colour sewn just before or after it, the machine does not stop for it;
 - half, quarter and petite stitches become full crosses (machine crosses can not be split);
-- back stitches are sewn after the crosses as running stitch in their own colours, one continuous run per connected group of lines; french knots become a small star of stitches;
+- back stitches are sewn after the crosses as running stitch in their own colours, one continuous run per connected group of lines; french knots become two small five-point stars (1.6 mm across, no needle hole used twice);
 - every cross is kept (no merging of single crosses, they are usually eyes and highlights). A chart with many colours can need many trims; `--chart-colors N` merges similar threads (each group takes its most used thread), and with 6 colours or fewer the sewing order is also optimised for the fewest trims;
 - only Pattern Maker v4 and newer files are read. The layout of the format follows the reverse-engineered description by the [Embroiderly](https://github.com/embroidery-space/embroiderly) project. `.saga` files from the Cross Stitch Saga app are encrypted and can not be read.
 
@@ -231,6 +246,44 @@ edge of the design is framed with big and small star-stitch pearls in turn.
     python svg2pes.py oval.svg --mode lace --outline-color "#d9d0bb"
     python svg2pes.py rhombus --outline-color "#c9bda4"     # ready-made frame, no SVG needed
     python svg2pes.py flower.svg --mode lace --lace-angle 60 --pearl-pattern even
+
+## Designs bigger than the hoop (`--hoopings`)
+
+A design larger than the hoop is cut into parts, one PES file per hooping, plus a printable plan
+(`<name>_hoopings.png` and `.txt`): the whole design with the numbered parts in sewing order, where the
+hoop centre goes for each part (in mm from the top-left corner of the design) and how to check the position.
+
+    python svg2pes.py chart.xsd --hoopings                      # 4x4" hoop, crosses of --cross mm (2)
+    python svg2pes.py flower.svg --mode both --size 180 --hoopings --hoop 5x7
+
+- `--size` is the size of the whole design; the number of parts follows from it and the hoop.
+- `--hoop` (4x4, 5x7, 6x10, 8x8, 8x12 or a field like `100x100` mm), `--hoop-margin` (free space on every
+  side of each part, default 5 mm, so the design can be moved on the machine screen onto the marks).
+- Cross-stitch (charts, `--mode cross`, `cross-outline`): the parts meet along an irregular staircase of
+  cells that prefers colour borders. Seam crosses are shared: the earlier hooping sews only the "/" leg,
+  the later one closes them with "\\". Every later part starts with a check: the "\\" leg of two seam crosses
+  far apart, no lock stitches, then a stop. Back stitches and outlines near a seam go to the later part.
+- Other modes: rectangles that reach `--hoop-overlap` mm (1) past the seam. The earlier part ends with two
+  "+" marks without lock stitches inside the next part; the next file starts by sewing the same marks, then stops.
+- On the website: tick "Bigger than the hoop" (for charts: "Sew the whole chart in several hoopings"),
+  download everything as one ZIP.
+
+## Thread brands (`--threads` option)
+
+By default the PES keeps the exact design colours. With a brand, every colour is replaced by the nearest
+thread of that brand's colour card (CIEDE2000 difference), the PES thread list gets the brand, the colour
+number and its name, and the program prints the list of spools to buy:
+
+```
+py svg2pes.py flower.svg --mode both --threads madeira-polyneon    # Madeira Polyneon 40 (polyester)
+py svg2pes.py flower.svg --mode both --threads madeira-rayon       # Madeira Classic Rayon 40
+py svg2pes.py flower.svg --mode both --threads floriani            # Floriani Polyester
+```
+
+Works in every mode and with `--hoopings` (the plan lists the threads of each part). Embroidery software
+(PE-Design, Embrilliance, Ink/Stitch) shows the brand numbers; the machine screen may still show the
+nearest colour of its own Brother chart, so use the printed list. The colour values are screen
+approximations from the Ink/Stitch thread palettes (GPL-3.0): check a real shade card before buying.
 
 ## Web interface
 

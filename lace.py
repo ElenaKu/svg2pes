@@ -649,7 +649,7 @@ def convert(svg_path, **options):
     args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
     pat, sp, ti, stats, mask, rgb = build(args)
     buf = io.BytesIO()
-    pe.write_pes(pat, buf, svg2pes.pes_settings())
+    stats['threads'] = svg2pes.write_pes(pat, buf, opts.get('threads', 'design'))
     data = buf.getvalue()
     stats.update(svg2pes.stitch_stats(pe.read_pes(io.BytesIO(data))))
     return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti,
@@ -663,7 +663,7 @@ def run_cli(args):
     if not args.preview and not args.no_preview:
         args.preview = os.path.splitext(args.output)[0] + '_preview.png'
     pat, sp, ti, stats, mask, rgb = build(args)
-    pe.write_pes(pat, args.output, svg2pes.pes_settings())
+    stats['threads'] = svg2pes.write_pes(pat, args.output, getattr(args, 'threads', 'design'))
     stats.update(svg2pes.stitch_stats(pe.read_pes(args.output)))
     pal = [p['hex'] for p in stats['palette']]
     print(f"wrote {args.output}")
@@ -674,6 +674,7 @@ def run_cli(args):
     print(f"  stitch median {stats['median_len']:.2f} mm, max {stats['max_len']:.2f} mm")
     for p in stats['palette']:
         print(f"    {p['hex']}  {p['name']}: {p['runs']} run(s)")
+    svg2pes.print_threads(stats)
     if args.preview:
         ppmm = min(float(args.ppmm), 12.0)
         handfill.preview(sp, ti, pal, mask.shape, ppmm, args.preview,

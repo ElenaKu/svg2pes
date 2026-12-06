@@ -23,8 +23,9 @@ import crossstitch  # noqa: E402
 import crewel  # noqa: E402
 import lace  # noqa: E402
 import layers as layerfix  # noqa: E402
+import hooping  # noqa: E402
 
-LIMITS = {'size_mm': 300.0, 'ppmm': 30.0}
+LIMITS = {'size_mm': 300.0, 'size_mm_hoopings': 600.0, 'ppmm': 30.0}
 
 
 class UserError(Exception):
@@ -35,21 +36,28 @@ class UserError(Exception):
 
 
 # options that are internal to the CLI and never shown in the form
-HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers'}
+HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers',
+          'hoop'}   # the hoop comes from the page's hoop picker
 # shown at the top of the form, in this order; everything else goes to "advanced"
-PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'line', 'fill', 'colors', 'hand_style', 'angle',
+PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'hoopings', 'line', 'fill', 'colors', 'hand_style', 'angle',
            'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'pearl_rows', 'lace_border',
-           'lace_spacing', 'bridge', 'stitch']
+           'lace_spacing', 'bridge', 'stitch', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
-SHARED = {'mode', 'size', 'ppmm'}
+SHARED = {'mode', 'size', 'ppmm', 'threads'}
 # display names for choice values
 CHOICE_LABELS = {
+    'threads': {'design': 'design colours (no brand)',
+                'madeira-polyneon': 'Madeira Polyneon 40 (polyester)',
+                'madeira-rayon': 'Madeira Classic Rayon 40',
+                'floriani': 'Floriani Polyester'},
+    'chart_blends': {'split': 'split: sew both threads (like a hand blend)', 'mixed': 'mixed: one thread of the mixed colour'},
     'mode': {'outlines': 'outlines: running stitch along the outlines layer',
              'handfill': 'colour hand-style fill from the fills layer',
              'both': 'fill and outline: colours first, then outlines on top',
              'cross': 'machine cross-stitch from the fills layer',
              'cross-outline': 'cross-stitch and outline: crosses first, then outlines on top',
+             'cross-lines': 'outlines only, as lines of crosses',
              'crewel': 'crewel: long-and-short along the form, knots, stem-stitch outlines',
              'lace': 'lace: tied diamond net, cord border, big and small pearls along the edge'},
     'lace_border': {'auto': 'auto: triple-stitch cord for a simple frame, running stitch for detailed drawings',
@@ -81,8 +89,12 @@ CHOICE_LABELS = {
 }
 # form labels and hints; options without a label here show their --help text
 LABELS = {
+    'threads': ('Thread brand', 'Every colour is replaced by the nearest thread of this brand. Its number and name go into '
+                'the PES thread list, and the page lists the threads to buy. The colours on screen are approximate: '
+                'check a real shade card'),
     'mode': ('What to embroider', 'The colour fill is sewn with soft slanted stitches; in "fill and outline" mode the outlines go '
-             'on top in a separate thread. Cross-stitch turns the fills layer into a grid of crosses. '
+             'on top in a separate thread. Cross-stitch turns the fills layer into a grid of crosses; '
+             '"outlines only, as lines of crosses" sews just the drawing\'s lines, one cross wide, in the outline colour. '
              'Crewel lays long-and-short stitches along the shapes (petals towards the centre, leaves '
              'lengthwise), knots in round centres, outlines in stem stitch. Crewel takes a minute or two. '
              'Lace fills the colour areas with a light see-through diamond net tied at every other crossing, '
@@ -92,6 +104,15 @@ LABELS = {
                        'Only used when the SVG has no "outlines" layer. Auto: stroked lines if there are any, '
                        'otherwise near-black fills, otherwise the borders between colours'),
     'size': ('Size, mm', 'Long side of the design'),
+    'hoopings': ('Bigger than the hoop: sew in several hoopings',
+                 'The design (its long side is the size above) is cut into parts that fit the hoop, one PES file '
+                 'per hooping, with a printable plan: sewing order, where the hoop goes, and a check of the '
+                 'position at the start of every next part'),
+    'hoop_margin': ('Free margin in the hoop, mm',
+                    'Space left on every side of each part, so the design can be moved on the machine screen onto '
+                    'the marks of the previous part'),
+    'hoop_overlap': ('Overlap between parts, mm',
+                     'Several hoopings, modes without crosses: how far each part reaches past the seam'),
     'bridge': ('Longest bridge, mm',
                'Separate pieces are joined by stitches no longer than this. '
                'Over 100 means no jumps at all; 1.5 keeps only invisible bridges'),
@@ -143,12 +164,16 @@ LABELS = {
                      'arms of crosses, so no travel lines are visible'),
     'cross_cover': ('Cross when cell is filled at least', 'Share of a grid cell, 0..1, that must be coloured to get a cross'),
     'cross_travel': ('Hidden travel up to, mm', 'Separate pieces of one colour are joined under crosses of a colour '
-                     'sewn later. Farther apart: jump with trim. 0: always trim'),
+                     'sewn later. Farther apart: jump with trim. 0: always trim. Outlines as crosses: gaps up to '
+                     'this are closed with extra crosses when there would be more trims than allowed'),
     'cross_max_trims': ('Most trims', 'When a design needs more jumps with trims, travel is hidden further '
                         'and then small pieces are merged until it fits. 0: no limit'),
     'chart_colors': ('Merge chart colours down to', 'Cross-stitch charts (.xsd) only: similar threads are '
-                     'merged into this many colours, each group takes its most used thread. Fewer colours = '
-                     'fewer thread changes and trims. 0: keep every colour of the chart'),
+                     'merged into this many colours, each group takes its most used thread. Starts at the number '
+                     'of colours in the chart (all of them are kept); lower it for fewer thread changes and trims'),
+    'chart_blends': ('Blends in charts', 'Cross-stitch charts (.xsd) only. A blend is two threads in one needle. '
+                     'Split: each blended cross is sewn with both threads, one after the other, so both colours show; '
+                     'one more thread change per blend. Mixed: one thread of the mixed colour'),
     'chart_region': ('Part of the chart to sew', 'Cross-stitch charts (.xsd) only: column, row, width, height in '
                      'chart cells. Set by dragging the hoop frame over the chart; empty = the whole chart'),
     'cross_min_piece': ('Merge pieces smaller than, crosses', 'Tiny pieces take the colour around them, '
@@ -190,19 +215,27 @@ def _jsonable(v):
 
 def _modes(dest):
     """modes in which the form shows an option (None = all)"""
+    if dest in ('hoopings', 'hoop_margin'):
+        return [m for m in svg2pes.build_parser()._option_string_actions['--mode'].choices if m != 'lace']
     if dest in SHARED:
         return None
+    if dest == 'hoop_overlap':
+        return ['outlines', 'handfill', 'both', 'crewel', 'cross-outline']
     if dest in crewel.OPTION_DESTS:
         return ['crewel']
     if dest in lace.OPTION_DESTS:
         return ['lace']
     extra = (['crewel'] if dest in crewel.SHARED_DESTS else []) + (['lace'] if dest in lace.SHARED_DESTS else [])
     if dest == 'outline_color':
-        return ['both', 'cross-outline'] + extra
+        return ['both', 'cross-outline', 'cross-lines'] + extra
     if dest in crossstitch.OPTION_DESTS:
-        return ['cross', 'cross-outline']
+        if dest in ('cross_cover', 'cross_min_piece'):
+            return ['cross', 'cross-outline']           # colour areas only
+        return ['cross', 'cross-outline', 'cross-lines']
     if dest in handfill.OPTION_DESTS:
         return ['handfill', 'both'] + (['cross', 'cross-outline'] if dest in crossstitch.SHARED_DESTS else []) + extra
+    if dest in ('layer', 'outline_source', 'blob_width', 'speck'):
+        extra = extra + ['cross-lines']
     return ['outlines', 'both', 'cross-outline'] + extra
 
 
@@ -258,8 +291,14 @@ def clean_options(raw):
         except (TypeError, ValueError):
             raise UserError(400, f'Invalid value for "{o["label"]}": {v!r}')
         opts[k] = v
-    if 'size' in opts and not 5 <= opts['size'] <= LIMITS['size_mm']:
-        raise UserError(400, f'Size must be between 5 and {LIMITS['size_mm']:g} mm')
+    if raw.get('name'):
+        import re
+        opts['name'] = re.sub(r'[^\w.-]+', '_', str(raw['name']))[:60] or 'design'   # file names in the ZIP
+    if 'hoop' in raw and raw['hoop']:
+        opts['hoop'] = str(raw['hoop'])[:20]          # 'WxH' mm from the page's hoop picker
+    smax = LIMITS['size_mm_hoopings'] if opts.get('hoopings') else LIMITS['size_mm']
+    if 'size' in opts and not 5 <= opts['size'] <= smax:
+        raise UserError(400, f'Size must be between 5 and {smax:g} mm')
     if 'ppmm' in opts and not 5 <= opts['ppmm'] <= LIMITS['ppmm']:
         raise UserError(400, f'Resolution must be between 5 and {LIMITS['ppmm']:g} px/mm')
     if 'stitch' in opts and opts['stitch'] < 0.5:
@@ -353,14 +392,18 @@ def _chart_info(path):
     img = Image.fromarray(pal[cells]).resize((w * k, h * k), Image.NEAREST)
     buf = io.BytesIO()
     img.save(buf, 'PNG', optimize=True)
-    used = len(set(cells[cells >= 0].ravel().tolist()) | {l[4] for l in ch['lines']})
+    used_set = (set(cells[cells >= 0].ravel().tolist()) | {l[-1] for l in ch['lines']}
+                | {k[-1] for k in ch['knots']})
+    used = len(used_set)
+    nbl = sum(1 for i in used_set if len(ch['palette'][i].get('blend') or []) > 1)
     note = (f'Cross-stitch chart: {w} × {h} crosses, {used} thread colours'
+            + (f', {nbl} of them blends (two threads in one needle)' if nbl else '')
             + (f', {len(ch["lines"])} back stitches' if ch['lines'] else '')
             + (f', {len(ch["knots"])} french knots' if ch['knots'] else '')
             + '. It is sewn as machine cross-stitch, one cross per chart cell.')
     return {'layers': [], 'layer': 'outlines', 'fills_layer': 'fills', 'aspect': w / h, 'chart': True,
             'chart_box': [x0, y0, int(w), int(h)], 'chart_size': [int(ch['width']), int(ch['height'])],
-            'notes': [note], 'thumb': 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()}
+            'chart_colors': used, 'notes': [note], 'thumb': 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()}
 
 
 def inspect(path, layer='', fills_layer='', mode='outlines'):
@@ -395,8 +438,50 @@ def inspect(path, layer='', fills_layer='', mode='outlines'):
             'notes': notes}
 
 
+def convert_hoopings(path, opts):
+    """a design bigger than the hoop: one PES per hooping, the plan, all of it in a ZIP"""
+    base = opts.pop('name', None) or 'design'
+    out = run(hooping.convert, path, base=base, **opts)
+    res = out['result']
+    kinds = ['stitch', 'jump', 'start']
+    xs, ys, ks, cs, palette, pal_idx = [], [], [], [], [], {}
+    for num, pts in hooping.global_stitches(res):
+        first = True
+        for x, y, kind, rgb, ti in pts:
+            h = '#%02x%02x%02x' % rgb
+            if h not in pal_idx:
+                pal_idx[h] = len(palette); palette.append(h)
+            xs.append(round(float(x), 2)); ys.append(round(float(y), 2))
+            ks.append(2 if first else kinds.index(kind)); cs.append(pal_idx[h])
+            first = False
+    info = res['info']
+    parts = []
+    for p, name in zip(res['parts'], hooping.part_names(base, res['parts'])):
+        parts.append(dict(number=p['number'], file=name, pes=base64.b64encode(p['pes']).decode(),
+                          centre=[round(float(v), 1) for v in p['centre']], fits=p['fits'],
+                          checks=len(p['checks']), marks=len(p['marks_in']), design_trims=p['design_trims'],
+                          **_jsonable(p['info'])))
+    W, H = info['field']
+    return {
+        'hoopings': {'parts': parts, 'field': [W, H], 'size_mm': _jsonable(info['size_mm']),
+                     'grid': [info['nbx'], info['nby']], 'cross_mm': info.get('cell'),
+                     'plan': 'data:image/png;base64,' + base64.b64encode(out['png']).decode(),
+                     'zip': base64.b64encode(out['zip']).decode(), 'lines': out['lines']},
+        'stats': {'layer_notes': info.get('layer_notes', [])},
+        'options': opts,
+        'path': {'x': xs, 'y': ys, 'k': ks, 'kinds': kinds, 'c': cs, 'palette': palette},
+        'canvas_mm': [float(info['size_mm'][0]), float(info['size_mm'][1])],
+        'mask': None,
+    }
+
+
 def convert(path, opts):
     """run the converter with cleaned options; JSON-ready result for the page"""
+    if opts.get('hoopings') and opts.get('mode') == 'lace':
+        raise UserError(400, 'Lace is sewn in one hooping: untick "Bigger than the hoop"')
+    if opts.get('hoopings'):
+        return convert_hoopings(path, opts)
+    opts = {k: v for k, v in opts.items() if k != 'name'}
     res = run(svg2pes.convert, path, **opts)
     ppmm = res.get('ppmm') or opts.get('ppmm', svg2pes.default_options()['ppmm'])
     kinds, idx, xs, ys = [], {}, [], []
@@ -408,7 +493,9 @@ def convert(path, opts):
     path_json = {'x': xs, 'y': ys, 'k': [idx[k] for _, _, k in res['stitch_pts']], 'kinds': kinds}
     if 'thread_idx' in res:                  # colour mode: thread per point + palette
         path_json['c'] = [int(t) for t in res['thread_idx']]
-        path_json['palette'] = res['palette']
+        # with a thread brand the preview shows the brand's colours
+        swap = {t['design'].lower(): t['hex'] for t in res['stats'].get('threads') or [] if t['brand']}
+        path_json['palette'] = [swap.get(h.lower(), h) for h in res['palette']]
     return {
         'pes': base64.b64encode(res['pes']).decode(),
         'stats': _jsonable(res['stats']),

@@ -139,11 +139,14 @@ button.small { padding: 4px 9px; font-size: 13px; }
 .player .num { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; min-width: 120px; text-align: right; }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 8px; }
 .legend i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+.parts { border-collapse: collapse; font-size: 13px; width: 100%; }
+.parts th, .parts td { border-bottom: 1px solid #eee; padding: 4px 6px; text-align: left; vertical-align: middle; }
+.parts th { font-weight: 600; color: #666; }
 .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .stat { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
 .stat span { color: var(--muted); font-size: 12.5px; }
-.stat i.sw { display: inline-block; width: 18px; height: 18px; border-radius: 4px; margin-right: 4px; vertical-align: -3px; border: 1px solid rgba(0,0,0,.25); }
+.stat i.sw, table.parts i.sw { display: inline-block; width: 18px; height: 18px; border-radius: 4px; margin-right: 4px; vertical-align: -3px; border: 1px solid rgba(0,0,0,.25); }
 .msgs { margin: 0 0 10px; padding: 0; list-style: none; }
 .msgs li { padding: 8px 12px; border-radius: 8px; margin-bottom: 6px; font-size: 14px; border: 1px solid; }
 .msgs .warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
@@ -197,6 +200,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
           <div class="choice" role="radiogroup" aria-label="Chart bigger than the hoop">
             <label><input type="radio" name="chartFit" value="part" checked> <span id="cfPart">Sew a part of the chart</span></label>
             <label><input type="radio" name="chartFit" value="whole"> <span id="cfWhole">Sew the whole chart with smaller crosses</span></label>
+            <label><input type="radio" name="chartFit" value="hoop"> <span id="cfHoop">Sew the whole chart in several hoopings</span></label>
           </div>
           <div class="row2" id="cfTools">
             <button class="small" type="button" id="cfSmaller" title="Smaller part, bigger crosses">Smaller part</button>
@@ -296,7 +300,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
     <li>Line styles: triple stitch, stem stitch, narrow and variable-width satin, filigree, zigzag, feather and blanket stitch.</li>
     <li>Fills for solid shapes: satin, tatami, contour, spiral, waves, grid, light sparse fill and appliqué.</li>
     <li>Hand-style colour fill (hatching, long-and-short, hand satin) from the coloured areas of the SVG.</li>
-    <li>Machine cross-stitch: the colours become a grid of crosses, optionally with an outline on top.</li>
+    <li>Machine cross-stitch: the colours become a grid of crosses, optionally with an outline on top, or just the outlines as lines of crosses.</li>
     <li>Crewel embroidery: long-and-short stitches along the shapes, French knots and stem-stitch outlines.</li>
     <li>Lace: a see-through tied diamond net, a cord border and big and small pearls; ready-made oval, square, rhombus and circle frames.</li>
   </ul>
@@ -501,8 +505,12 @@ function applyMode() {
 function collect() {
   const out = {};
   for (const o of schema) out[o.name] = getValue(o);
+  out.hoop = hoopField().join('x');           // the hoop for "several hoopings"
+  out.name = baseName();                      // file names inside the ZIP of the hoopings
+  if (chart) out.hoopings = chartBig() && chartFitValue() === 'hoop';
   return out;
 }
+function hoopings() { return chart ? chartBig() && chartFitValue() === 'hoop' : !!($('opt_hoopings') && $('opt_hoopings').checked); }
 
 async function initOptions() {
   schema = (await api.options()).options;
@@ -512,6 +520,10 @@ async function initOptions() {
   const hoop = load('hoop'); if (hoop) { $('hoop').value = hoop.sel; $('hoopW').value = hoop.w; $('hoopH').value = hoop.h; }
   $('hoopCustom').style.display = $('hoop').value === 'custom' ? 'flex' : 'none';
   $('opt_size').addEventListener('input', () => { sizeTouched = true; chartLayout(); });
+  if ($('opt_hoopings')) $('opt_hoopings').addEventListener('change', () => {
+    if (!$('opt_hoopings').checked) fitSize();
+    else if (!chart) { const [W, H] = hoopField(); $('opt_size').value = Math.round(Math.max(W, H) * 1.8); sizeTouched = true; }
+  });
   if ($('opt_cross')) $('opt_cross').addEventListener('input', () => { if (chart) { chart.c = crossMax(); centerFrame(); chartLayout(); } });
   $('opt_layer').addEventListener('change', () => inspect());
   if ($('opt_fills_layer')) $('opt_fills_layer').addEventListener('change', () => inspect());
@@ -526,6 +538,7 @@ function hoopField() {
 }
 
 function fitSize() {
+  if (!chart && hoopings()) return;          // several hoopings: the size is the whole design, set by hand
   const [W, H] = hoopField();
   const w = W - 2 * MARGIN, h = H - 2 * MARGIN;
   let s;
@@ -539,7 +552,7 @@ function fitSize() {
   store('hoop', { sel: $('hoop').value, w: $('hoopW').value, h: $('hoopH').value });
   fitSize(); draw();
 }));
-$('reset').onclick = () => { for (const o of schema) if (o.name !== 'layer' && o.name !== 'fills_layer') setValue(o, o.default); applyMode(); fitSize(); store('opts', {}); };
+$('reset').onclick = () => { for (const o of schema) if (o.name !== 'layer' && o.name !== 'fills_layer') setValue(o, o.default); setChartColors(); applyMode(); fitSize(); store('opts', {}); };
 
 // ------------------------------------------------------------------ file
 const drop = $('drop');
@@ -609,7 +622,9 @@ async function pick(f) {
   pictureShown(false);
   $('go').disabled = false;
   setMsgs([]);
-  chart = null; $('chartPick').classList.remove('on');
+  chart = null; chartColors = null; $('chartPick').classList.remove('on');
+  if ($('opt_chart_colors')) $('opt_chart_colors').removeAttribute('max');
+  if ($('opt_hoopings')) { const f = $('opt_hoopings').closest('.field'); f.style.display = ''; applyMode(); }
   if ($('opt_chart_region')) $('opt_chart_region').value = '';
   if (isChart(f)) {                         // a cross-stitch chart is always sewn as machine cross-stitch
     if ($('opt_mode')) { $('opt_mode').value = 'cross'; applyMode(); }
@@ -693,11 +708,20 @@ async function inspect(fresh) {
 const CROSS_MIN = 1.0;
 let chart = null;          // {box: [x0, y0, w, h] stitched area in chart cells, fx, fy: frame corner in it, c: cross mm}
 function showChart(j) {
+  chartColors = j.chart_colors || null;
+  setChartColors();
   chart = { box: j.chart_box, fx: 0, fy: 0, c: crossMax() };
   $('chartImg').onload = () => { chart.c = crossMax(); centerFrame(); chartLayout(); };
   $('chartImg').src = j.thumb;
   $('chartPick').classList.add('on');
   pictureShown(true);
+}
+// "Merge chart colours down to" starts at the chart's own number of colours (= keep all); lower merges
+let chartColors = null;
+function setChartColors() {
+  const el = $('opt_chart_colors');
+  if (!el || !chartColors) return;
+  el.value = chartColors; el.max = chartColors; el.min = '1';
 }
 function field() { const [W, H] = hoopField(); return [W - 2 * MARGIN, H - 2 * MARGIN]; }
 function crossMax() { return Math.max(CROSS_MIN, Number($('opt_cross') && $('opt_cross').value) || 2); }
@@ -706,7 +730,15 @@ function capAt(c) { const [w, h] = field(); return [Math.max(1, Math.floor(w / c
 function crossLow() { const [w, h] = field(); return Math.min(crossMax(), Math.max(CROSS_MIN, Math.min(w / chart.box[2], h / chart.box[3]))); }
 function clampCross() { chart.c = Math.min(crossMax(), Math.max(crossLow(), chart.c)); }
 function chartBig() { const [cw, ch] = capAt(crossMax()); return chart.box[2] > cw || chart.box[3] > ch; }
-function partMode() { return chartBig() && document.querySelector('input[name=chartFit]:checked').value === 'part'; }
+function chartFitValue() { return document.querySelector('input[name=chartFit]:checked').value; }
+function partMode() { return chartBig() && chartFitValue() === 'part'; }
+// hoopings a chart needs with crosses of c mm (as hooping.py cuts it: margin on every side, one ring of shared crosses)
+function hoopCount(c) {
+  const [W, H] = hoopField(), m = Number($('opt_hoop_margin') && $('opt_hoop_margin').value) || 5;
+  const lc = Math.floor((W - 2 * m) / c + 1e-6) - 1, lr = Math.floor((H - 2 * m) / c + 1e-6) - 1;
+  if (chart.box[2] <= lc + 1 && chart.box[3] <= lr + 1) return [1, 1];
+  return [Math.max(1, Math.ceil(chart.box[2] / lc - 1e-9)), Math.max(1, Math.ceil(chart.box[3] / lr - 1e-9))];
+}
 function frameSize() { const [cw, ch] = capAt(chart.c); return [Math.min(cw, chart.box[2]), Math.min(ch, chart.box[3])]; }
 function centerFrame() {
   const [fw, fh] = frameSize();
@@ -729,6 +761,9 @@ function chartLayout() {
   $('chartFit').style.display = big ? '' : 'none';
   $('cfPart').textContent = `Sew a part of the chart: ${fw} × ${fh} crosses of ${fmt(partCross(), 2)} mm`;
   $('cfWhole').textContent = `Sew the whole chart with smaller crosses (about ${fmt(fitWhole, 2)} mm)`;
+  const [hx, hy] = hoopCount(cmax);
+  $('cfHoop').textContent = `Sew the whole chart in ${hx * hy} hoopings (${hx} × ${hy}) with crosses of ${fmt(cmax)} mm`;
+  if ($('opt_hoopings')) $('opt_hoopings').closest('.field').style.display = 'none';
   $('cfTools').style.display = part ? '' : 'none';
   $('capHint').textContent = part ? 'Drag the frame to choose the part; tap the picture outside it to choose another file'
                                   : 'Tap the picture to choose another file';
@@ -840,6 +875,7 @@ $('go').onclick = async () => {
     const n = j.path.x.length;
     $('prog').max = n; $('prog').value = n; $('prog').disabled = false; $('play').disabled = false;
     $('dlPes').disabled = false; $('dlPng').disabled = false;
+    $('dlPes').textContent = j.hoopings ? 'Download all hoopings (ZIP)' : 'Download PES';
     maskImg = null;
     if (j.mask) { maskImg = new Image(); maskImg.onload = draw; maskImg.src = j.mask; }
     showStats(); resetView(); draw();
@@ -857,7 +893,59 @@ function colWord(n) { return n === 1 ? 'colour' : 'colours'; }
 function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
 function setMsgs(list) { $('msgs').innerHTML = list.map(([c, t]) => `<li class="${c}">${t}</li>`).join(''); }
 
+function showHoopings() {
+  const hp = result.hoopings, [W, H] = hp.field, parts = hp.parts;
+  const st = parts.reduce((a, p) => a + p.stitches, 0);
+  const tiles = [
+    [int(parts.length), `hoopings (${hp.grid[0]} × ${hp.grid[1]}) in the ${W}×${H} mm hoop`],
+    [`${fmt(hp.size_mm[0], 0)} × ${fmt(hp.size_mm[1], 0)}`, 'whole design, mm'],
+    [int(st), 'stitches in all parts'],
+    ...(hp.cross_mm ? [[fmt(hp.cross_mm), 'cross size, mm']] : []),
+  ];
+  const rows = parts.map(p => `<tr><td><b>${p.number}</b></td><td>${esc(p.file)}</td>`
+    + `<td>x ${fmt(p.centre[0])}, y ${fmt(p.centre[1])}</td><td>${fmt(p.bbox_mm[0], 0)}×${fmt(p.bbox_mm[1], 0)}</td>`
+    + `<td>${p.design_trims}</td><td>${p.checks ? 'closing legs' : p.marks ? '“+” marks' : '—'}</td>`
+    + `<td><button class="small" data-part="${p.number - 1}">PES</button></td></tr>`).join('');
+  $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('')
+    + `<div style="grid-column:1/-1;overflow-x:auto"><table class="parts"><tr><th>#</th><th>file</th><th>hoop centre, mm from the top-left corner</th>`
+    + `<th>size, mm</th><th>trims</th><th>check at the start</th><th></th></tr>${rows}</table></div>`
+    + `<div style="grid-column:1/-1"><a href="${hp.plan}" target="_blank" download="${esc(baseName())}_hoopings.png">`
+    + `<img src="${hp.plan}" alt="Plan of the hoopings: order, where the hoop goes, checks" style="width:100%;border:1px solid #ddd;border-radius:6px"></a>`
+    + `<div class="hint">The plan to print: sewing order, where the hoop centre goes for each part, and how to check the position. It is in the ZIP too.</div></div>`
+    + threadTable(parts.flatMap(p => p.threads || []).filter((t, i, a) => a.findIndex(u => u.number === t.number) === i)
+      .map((t, i) => ({ ...t, n: i + 1 })));
+  $('stats').querySelectorAll('button[data-part]').forEach(b => b.onclick = () => {
+    const p = parts[Number(b.dataset.part)];
+    download(new Blob([b64bytes(p.pes)], { type: 'application/octet-stream' }), p.file);
+  });
+  const msgs = [['ok', `Done in ${fmt(result.secs, 0)} s. ${parts.length} hoopings, one PES file each, sewn in the order of their numbers. Every part after the first starts with a check of its position and a stop.`]];
+  for (const p of parts) if (!p.fits) msgs.push(['err', `Part ${p.number} is ${fmt(p.bbox_mm[0])}×${fmt(p.bbox_mm[1])} mm and does not fit the ${W}×${H} mm hoop. Make the margin smaller.`]);
+  for (const p of parts) if (p.design_trims > 10) msgs.push(['warn', `Part ${p.number} has ${p.design_trims} jumps with trims.` + (hp.cross_mm ? ' Fewer thread colours (Advanced) means fewer trims.' : '')]);
+  for (const n of result.stats.layer_notes || []) msgs.push(['ok', 'Layers: ' + esc(n)]);
+  setMsgs(msgs);
+}
+// thread brand (Advanced: "Thread brand"): the threads in sewing order and the spools to buy
+function threadTable(threads) {
+  if (!threads || !threads.length || !threads[0].brand) return '';
+  const buy = new Map();
+  for (const t of threads) if (!buy.has(t.number)) buy.set(t.number, t);
+  const rows = threads.map(t => `<tr><td>${t.n}</td><td><i class="sw" style="background:${t.design}"></i></td>`
+    + `<td><i class="sw" style="background:${t.hex}"></i></td><td><b>${esc(t.number)}</b> ${esc(t.name)}</td>`
+    + `<td>${t.delta_e < 3 ? 'very close' : t.delta_e < 7 ? 'close' : 'noticeably different'}</td></tr>`).join('');
+  return `<div style="grid-column:1/-1;overflow-x:auto"><table class="parts"><tr><th>#</th><th>design</th>`
+    + `<th>thread</th><th>${esc(threads[0].brand)}</th><th>match</th></tr>${rows}</table>`
+    + `<div class="hint">To buy: ${buy.size} spool(s) of ${esc(threads[0].brand)}: `
+    + [...buy.values()].map(t => `<b>${esc(t.number)}</b> ${esc(t.name)}`).join(', ')
+    + '. Screen colours are approximate: check a real shade card.</div></div>';
+}
+function b64bytes(b64) {
+  const bin = atob(b64), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return u8;
+}
+
 function showStats() {
+  if (result.hoopings) return showHoopings();
   const s = result.stats;
   const [bw, bh] = s.bbox_mm;
   const [W, H] = hoopField();
@@ -886,7 +974,8 @@ function showStats() {
     [`≈ ${Math.max(1, Math.round(minutes))} min`, 'sewing time (600 st/min)'],
   ];
   if (s.stops) tiles.push([int(s.stops), 'machine stops (appliqué)']);
-  $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('');
+  $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('')
+    + threadTable(s.threads);
   const msgs = [];
   if (!fits) msgs.push(['err', `The ${fmt(bw)}×${fmt(bh)} mm design does not fit the ${W}×${H} mm hoop. Reduce the size.`]);
   if (pal) msgs.push(['ok', `Done in ${fmt(result.secs, 0)} s. ${s.colors} ${colWord(s.colors)}; the machine will stop ${s.colors - 1} time(s) for a thread change. Jumps with trims: ${s.jumps}.`]);
@@ -896,6 +985,7 @@ function showStats() {
   if (s.chart) {
     msgs.push(['ok', `Chart ${s.chart[0]} × ${s.chart[1]}: ${int(s.crosses)} crosses` + (s.back_stitches ? `, ${int(s.back_stitches)} back stitches sewn on top as running stitch` : '')
       + (s.knots ? `, ${int(s.knots)} french knots` : '') + '.']);
+    if (s.blends) msgs.push(['ok', `${s.blends} blend(s): every blended cross is sewn with both of its threads, one after the other (Advanced: “Blends in charts”).`]);
     if (s.chart_region) msgs.push(['ok', `Part of the chart: columns ${s.chart_region[0] + 1}–${s.chart_region[0] + s.chart_region[2]}, rows ${s.chart_region[1] + 1}–${s.chart_region[1] + s.chart_region[3]}.`]);
     if (s.cross_fitted) msgs.push(['warn', `Crosses were made ${fmt(s.cross_mm, 2)} mm so the chart fits the hoop. A bigger hoop gives bigger crosses (up to the “size of one cross” setting).`]);
     if (s.jumps > 10) msgs.push(['warn', `Many trims (${s.jumps}). Fewer thread colours (Advanced: “merge chart colours”) means fewer trims; 6 or fewer colours also gets the best sewing order.`]);
@@ -912,6 +1002,10 @@ function download(blob, name) {
 }
 const baseName = () => (file ? file.name.replace(/\.(svg|xsd)$/i, '') : 'design');
 $('dlPes').onclick = () => {
+  if (result.hoopings) {
+    download(new Blob([b64bytes(result.hoopings.zip)], { type: 'application/zip' }), baseName() + '_hoopings.zip');
+    return;
+  }
   const bin = atob(result.pes), u8 = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   download(new Blob([u8], { type: 'application/octet-stream' }), baseName() + '.pes');
@@ -946,6 +1040,15 @@ new ResizeObserver(resize).observe($('stage'));
 
 function worldBox() {
   const [cw, ch] = result.canvas_mm;
+  if (result.hoopings) {
+    const [W, H] = result.hoopings.field, show = $('showHoop').checked;
+    let x0 = 0, y0 = 0, x1 = cw, y1 = ch;
+    if (show) for (const p of result.hoopings.parts) {
+      x0 = Math.min(x0, p.centre[0] - W / 2); y0 = Math.min(y0, p.centre[1] - H / 2);
+      x1 = Math.max(x1, p.centre[0] + W / 2); y1 = Math.max(y1, p.centre[1] + H / 2);
+    }
+    return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0 + 6, h: y1 - y0 + 6 };
+  }
   const [W, H] = hoopField();
   const w = $('showHoop').checked ? Math.max(cw, W) : cw, h = $('showHoop').checked ? Math.max(ch, H) : ch;
   return { cx: cw / 2, cy: ch / 2, w: w + 6, h: h + 6 };
@@ -968,7 +1071,18 @@ function draw() {
   const [cw, ch] = result.canvas_mm;
   const P = result.path, n = Number($('prog').value), kinds = P.kinds;
   const dpr = window.devicePixelRatio || 1;
-  if ($('showHoop').checked) {
+  if ($('showHoop').checked && result.hoopings) {
+    const [W, H] = result.hoopings.field;
+    const PC = ['#c2185b', '#1976d2', '#388e3c', '#f57c00', '#7b1fa2', '#00838f', '#5d4037', '#c62828', '#303f9f'];
+    ctx.setLineDash([6 / k * dpr, 4 / k * dpr]); ctx.lineWidth = 1.2 * dpr / k;
+    for (const p of result.hoopings.parts) {
+      const col = PC[(p.number - 1) % PC.length], [x, y] = p.centre;
+      ctx.strokeStyle = col; roundRect(x - W / 2, y - H / 2, W, H, 8);
+      ctx.fillStyle = col; ctx.font = `bold ${14 * dpr / k}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(p.number), x, y);
+    }
+    ctx.setLineDash([]);
+  } else if ($('showHoop').checked) {
     const [W, H] = hoopField();
     ctx.strokeStyle = '#9e9890'; ctx.lineWidth = 1.2 * dpr / k; ctx.setLineDash([6 / k * dpr, 4 / k * dpr]);
     roundRect(cw / 2 - W / 2, ch / 2 - H / 2, W, H, 8);
