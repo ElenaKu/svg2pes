@@ -40,7 +40,9 @@ Mapping from the SVG:
         one is split, and no needle hole is used too many times. Done: every mode writes with a 12.1 mm limit
         (machine heads move 12.1-12.7 mm per stitch; Brother publishes no figure), crewel stitches stay
         <= 5.5 mm (+ overshoot). Stats `needle_hits_max` / `spots_hit_6plus` show needle holes used many
-        times: only knot centres (5-6 hits by design, up to 9 where knots touch).
+        times. 2026-12-06: Elena's sew test broke the thread in a knot centre and the knots looped on the
+        back: knots are now double five-point stars (stitches >= 1.3 mm, no hole used twice) and every
+        crewel run has a tie-in and a tie-off.
 - [x] Middle-sized fills with no shade shapes: a patterned filling (`--crewel-pattern`): trellis with crosses at
       the crossings and in every other square (plate 17), lattice tied with French knots (plates 3, 18), brick
       (plate 10), seeding. Auto gives the large plain areas trellis, lattice and brick in turn, so neighbouring
