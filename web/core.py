@@ -310,6 +310,8 @@ def clean_options(raw):
         opts['name'] = re.sub(r'[^\w.-]+', '_', str(raw['name']))[:60] or 'design'   # file names in the ZIP
     if 'hoop' in raw and raw['hoop']:
         opts['hoop'] = str(raw['hoop'])[:20]          # 'WxH' mm from the page's hoop picker
+    if opts.get('mode') == 'lace':                    # lace is always one hooping: a leftover tick is ignored
+        opts['hoopings'] = opts['tiles'] = False
     smax = LIMITS['size_mm_hoopings'] if opts.get('hoopings') or opts.get('tiles') else LIMITS['size_mm']
     if 'size' in opts and not 5 <= opts['size'] <= smax:
         raise UserError(400, f'Size must be between 5 and {smax:g} mm')
@@ -528,10 +530,6 @@ def _canvas(info):
 
 def convert(path, opts):
     """run the converter with cleaned options; JSON-ready result for the page"""
-    if opts.get('hoopings') and opts.get('mode') == 'lace':
-        raise UserError(400, 'Lace is sewn in one hooping: untick "Bigger than the hoop"')
-    if opts.get('tiles') and opts.get('mode') == 'lace':
-        raise UserError(400, 'Lace is sewn in one hooping: untick "separate squares"')
     if opts.get('tiles'):
         return convert_hoopings(path, opts)
     if opts.get('hoopings'):
