@@ -513,14 +513,17 @@ function collect() {
   for (const o of schema) out[o.name] = getValue(o);
   out.hoop = hoopField().join('x');           // the hoop for "several hoopings"
   out.name = baseName();                      // file names inside the ZIP of the hoopings
-  if (chart) out.hoopings = chartBig() && chartFitValue() === 'hoop';
+  out.hoopings = hoopings();
   if (chart && chartColors) {                 // chart colours: merge only when fewer are asked for
     const n = Math.round(Number(out.colors) || 0);
     out.chart_colors = n >= 1 && n < chartColors ? n : 0;
   }
   return out;
 }
-function hoopings() { return chart ? chartBig() && chartFitValue() === 'hoop' : !!($('opt_hoopings') && $('opt_hoopings').checked); }
+// "Bigger than the hoop" counts only where the form shows it: lace is always one hooping, so a box
+// left ticked from earlier work (it is remembered between visits) must not block a lace frame
+function hoopingsShown() { const f = $('opt_hoopings') && $('opt_hoopings').closest('.field'); return !!f && f.style.display !== 'none'; }
+function hoopings() { return chart ? chartBig() && chartFitValue() === 'hoop' : !!($('opt_hoopings') && $('opt_hoopings').checked && hoopingsShown()); }
 
 async function initOptions() {
   schema = (await api.options()).options;
@@ -537,7 +540,7 @@ async function initOptions() {
   if ($('opt_cross')) $('opt_cross').addEventListener('input', () => { if (chart) { chart.c = crossMax(); centerFrame(); chartLayout(); } });
   $('opt_layer').addEventListener('change', () => inspect());
   if ($('opt_fills_layer')) $('opt_fills_layer').addEventListener('change', () => inspect());
-  if ($('opt_mode')) $('opt_mode').addEventListener('change', () => { applyMode(); inspect(); });
+  if ($('opt_mode')) $('opt_mode').addEventListener('change', () => { const was = hoopings(); applyMode(); if (was && !hoopings()) fitSize(); inspect(); });
   applyMode();
   fitSize();
 }
@@ -608,7 +611,7 @@ document.querySelectorAll('#shapes button').forEach(b => b.addEventListener('cli
   const [vb, el] = SHAPES[b.dataset.shape];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="${vb}">` +
               `<g inkscape:groupmode="layer" id="fills" fill="#ece6d6">${el}</g></svg>`;
-  if ($('opt_mode')) { $('opt_mode').value = 'lace'; applyMode(); }
+  if ($('opt_mode')) { const was = hoopings(); $('opt_mode').value = 'lace'; applyMode(); if (was) fitSize(); }
   // a black cord looks harsh on a cream net: a soft beige unless the colour was changed
   const oc = $('opt_outline_color');
   if (oc && (!oc.value || oc.value.toLowerCase() === '#000000')) oc.value = '#c9bda4';
