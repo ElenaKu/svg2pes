@@ -59,13 +59,15 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink);
   font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-header { padding: 18px 24px 6px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+header { position: relative; padding: 18px 24px 6px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
 header h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
 header p { margin: 0; color: var(--muted); }
 header .accepts { flex-basis: 100%; margin: 6px 0 2px; font-size: 19px; font-weight: 600; color: var(--ink); }
 header .accepts b { display: inline-block; padding: 1px 9px; margin: 0 2px; border-radius: 6px; background: var(--accent); color: #fff; font-size: 17px; letter-spacing: .02em; }
 header .accepts span { font-weight: 400; color: var(--muted); font-size: 15px; }
 main { display: grid; grid-template-columns: 340px 1fr; gap: 18px; padding: 12px 24px 32px; align-items: start; }
+header .build { position: absolute; top: 6px; right: 10px; font: 11px ui-monospace, Menlo, Consolas, monospace; color: var(--muted); opacity: .45; text-decoration: none; }
+header .build:hover { opacity: 1; }
 @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px 16px 24px; } header { padding: 16px 16px 4px; } }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .panel + .panel { margin-top: 14px; }
@@ -171,6 +173,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
   <h1>SVG → PES embroidery converter</h1>
   <p>Free and online: SVG line art to a Brother PES file in running stitch, with no jumps</p>
   <div class="accepts">Accepts <b>SVG</b> drawings and <b>XSD</b> cross-stitch charts <span>(Pattern Maker)</span></div>
+  <!--BUILD-->
 </header>
 <main>
   <section>
