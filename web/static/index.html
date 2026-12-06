@@ -101,6 +101,9 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
   background: #c2185b; border: 3px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); cursor: nwse-resize; touch-action: none; }
 #chartPick .choice { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 4px; font-size: 14px; }
 #chartPick .row2 { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+#editRow { display: none; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+#editRow.on { display: flex; }
+#editRow .hint { margin: 0; }
 #thumbLayers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 #thumbLayers button[aria-pressed=true] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
 .field { margin: 12px 0 0; }
@@ -221,6 +224,11 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
       </div>
       <div id="fileCap"><strong id="capName"></strong> <span id="capSub"></span>
         <div id="capHint">Tap the picture to choose another file</div></div>
+      <div id="editRow">
+        <button class="small" type="button" id="editBtn" title="Remove what should not be embroidered">✂ Remove parts…</button>
+        <span class="hint" id="editNote"></span>
+        <button class="small" type="button" id="editUndo" style="display:none" title="Go back to the file as it was uploaded">Use original</button>
+      </div>
       <button class="primary" id="go" disabled>Convert</button>
       <div class="hint" id="loadState" style="display:none" role="status"></div>
     </div>
@@ -346,6 +354,7 @@ let view = 'thread', sizeTouched = false;
 const CFG = Object.assign({ backend: 'server', py: 'py/', static: 'static/' }, window.SVG2PES || {});
 for (const [k, v] of new URLSearchParams(location.search)) if (k in CFG) CFG[k] = v;
 const BROWSER = CFG.backend === 'browser';
+document.head.appendChild(Object.assign(document.createElement('script'), { src: CFG.static + 'editor.js' }));
 let worker = null, wseq = 0, pyReady = false, pyLoad = '';
 const wwait = {};
 
@@ -507,6 +516,7 @@ function applyMode() {
   });
   // charts: "Thread colours" stands for "Merge chart colours down to", which stays hidden
   if (chartColors && $('opt_chart_colors')) $('opt_chart_colors').closest('.field').style.display = 'none';
+  if ($('opt_chart_erase')) $('opt_chart_erase').closest('.field').style.display = 'none';   // set by the chart editor
 }
 
 function collect() {
@@ -631,6 +641,7 @@ async function pick(f) {
     return;
   }
   file = f; result = null;
+  editReset(f);
   $('fname').textContent = f.name;
   $('fsub').textContent = (f.size / 1024).toFixed(0) + ' KB · tap to choose another';
   $('capName').textContent = f.name;
@@ -673,6 +684,7 @@ async function showThumb(f) {
     }
     renderThumb('');
     $('thumbWrap').classList.add('on');
+    if (want === file) editShown(true);
     if (want === file) pictureShown(true);
   } catch (e) { /* the server's inspect reports unreadable files */ }
 }
@@ -696,7 +708,11 @@ async function inspect(fresh) {
                                 fresh || !$('opt_fills_layer') ? '' : $('opt_fills_layer').value, mode());
     if (want !== file) return;             // another file was picked meanwhile
     layers = j.layers; aspect = j.aspect;
-    if (j.chart) showChart(j);
+    if (j.chart) {
+      chartData = j.chart_edit || null;
+      if (chartData) Object.assign(chartData, { _box: j.chart_box, _thumb: j.thumb, _colors: j.chart_colors });
+      showChart(chartView(j));
+    }
     const sel = $('opt_layer'); sel.innerHTML = '';
     for (const l of layers) sel.add(new Option(l.label === l.id || l.auto ? l.label : `${l.label} (${l.id})`, l.id));
     if (!layers.some(l => l.id === j.layer)) sel.add(new Option(j.layer, j.layer));
@@ -717,6 +733,59 @@ async function inspect(fresh) {
   } catch (e) { setMsgs([['err', 'Could not read the file: ' + e.message]]); }
 }
 
+// ------------------------------------------------------------------ remove parts (editor.js)
+// SVG: the editor writes a new SVG without the removed shapes; it becomes the file that is
+// converted (origFile is kept, and the editor always starts from it with the removed set).
+// Chart: the editor gives the converter's chart_erase text; the chart picture, its stitched box
+// and colour count are worked out again from what is left.
+let origFile = null, svgText = null, svgGone = null, chartData = null, chartState = null, chartErase = '';
+function editReset(f) {
+  origFile = f; svgText = null; svgGone = null; chartData = null; chartState = null; chartErase = '';
+  editShown(false);
+}
+function editShown(on) {
+  $('editRow').classList.toggle('on', on);
+  const n = svgGone ? svgGone.size : 0, edited = n > 0 || !!chartState;
+  $('editNote').textContent = n ? `${n} shape${n === 1 ? '' : 's'} removed` : chartState ? 'Parts of the chart erased' : '';
+  $('editUndo').style.display = edited ? '' : 'none';
+}
+function chartView(j) {          // inspect's chart answer, with the erased parts left out
+  if (!chartState || !chartData || !window.Editor) return j;
+  const s = Editor.chartSummary(chartData, chartState);
+  return s ? Object.assign({}, j, { chart_box: s.box, thumb: s.thumb, chart_colors: s.colors }) : j;
+}
+function chartEdited(st) {
+  chartState = st.state; chartErase = st.text;
+  const s = chartState ? Editor.chartSummary(chartData, chartState) : null;
+  unsetChartColors();
+  showChart({ chart_box: s ? s.box : chartData._box, thumb: s ? s.thumb : chartData._thumb, chart_colors: s ? s.colors : chartData._colors });
+  result = null;
+}
+async function svgEdited(st) {
+  svgGone = st.gone;
+  const f = svgGone.size ? new File([st.text], origFile.name, { type: 'image/svg+xml' }) : origFile;
+  f._chart = false;
+  file = f; result = null;
+  await showThumb(f);
+  editShown(true);
+  inspect();
+}
+$('editBtn').onclick = async () => {
+  if (!file || !window.Editor) return;
+  try {
+    if (chart && chartData) {
+      Editor.chart({ data: chartData, state: chartState, done: chartEdited });
+    } else {
+      if (svgText === null) svgText = await origFile.text();
+      Editor.svg({ text: svgText, name: origFile.name, gone: svgGone, done: svgEdited });
+    }
+  } catch (e) { setMsgs([['err', 'Could not open the editor: ' + esc(e.message)]]); }
+};
+$('editUndo').onclick = () => {
+  if (chart && chartData) chartEdited({ state: null, text: '' });
+  else if (svgGone) svgEdited({ gone: new Set(), text: svgText });
+};
+
 // ------------------------------------------------------------------ chart bigger than the hoop
 // A frame the size of the hoop is dragged over the chart picture; only the cells inside it are
 // sewn (option chart_region, in chart cells). Dragging its corner makes it bigger or smaller:
@@ -732,6 +801,7 @@ function showChart(j) {
   $('chartImg').src = j.thumb;
   $('chartPick').classList.add('on');
   pictureShown(true);
+  editShown(!!chartData);
 }
 // Charts: the "Thread colours" field shows the chart's own number of colours after upload (all
 // colours kept). A smaller number typed there merges similar threads down to it (sent as chart_colors).
@@ -896,7 +966,8 @@ $('go').onclick = async () => {
   if (!file) return;
   if (chart) chartLayout();               // writes the chosen part into the options
   const opts = collect();
-  store('opts', Object.assign({}, opts, { chart_region: '' }, chart && svgColors !== null ? { colors: Number(svgColors) || null, chart_colors: 0 } : {}));
+  opts.chart_erase = chart ? chartErase : '';
+  store('opts', Object.assign({}, opts, { chart_region: '', chart_erase: '' }, chart && svgColors !== null ? { colors: Number(svgColors) || null, chart_colors: 0 } : {}));
   if (chart && partMode()) opts.cross = partCross();   // the part fills the hoop with the frame's cross size
   $('go').disabled = true; $('busy').classList.add('on');
   const t0 = Date.now();

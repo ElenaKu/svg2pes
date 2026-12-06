@@ -70,6 +70,7 @@ def main(out):
     shutil.copy(os.path.join(ROOT, 'web/static/google2935bab37ff3248f.html'), out)
     write_seo_files(out)
     shutil.copy(os.path.join(ROOT, 'web/static/worker.js'), static)
+    shutil.copy(os.path.join(ROOT, 'web/static/editor.js'), static)
     with open(os.path.join(static, 'config.js'), 'w') as f:
         f.write("window.SVG2PES = { backend: 'browser', py: 'py/', static: 'static/' };\n")
     for src in SOURCES:
