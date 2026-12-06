@@ -39,12 +39,16 @@ HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers',
           'hoop'}   # the hoop comes from the page's hoop picker
 # shown at the top of the form, in this order; everything else goes to "advanced"
 PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'hoopings', 'line', 'fill', 'colors', 'hand_style', 'angle',
-           'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'bridge', 'stitch']
+           'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'bridge', 'stitch', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
-SHARED = {'mode', 'size', 'ppmm'}
+SHARED = {'mode', 'size', 'ppmm', 'threads'}
 # display names for choice values
 CHOICE_LABELS = {
+    'threads': {'design': 'design colours (no brand)',
+                'madeira-polyneon': 'Madeira Polyneon 40 (polyester)',
+                'madeira-rayon': 'Madeira Classic Rayon 40',
+                'floriani': 'Floriani Polyester'},
     'chart_blends': {'split': 'split: sew both threads (like a hand blend)', 'mixed': 'mixed: one thread of the mixed colour'},
     'mode': {'outlines': 'outlines: running stitch along the outlines layer',
              'handfill': 'colour hand-style fill from the fills layer',
@@ -75,6 +79,9 @@ CHOICE_LABELS = {
 }
 # form labels and hints; options without a label here show their --help text
 LABELS = {
+    'threads': ('Thread brand', 'Every colour is replaced by the nearest thread of this brand. Its number and name go into '
+                'the PES thread list, and the page lists the threads to buy. The colours on screen are approximate: '
+                'check a real shade card'),
     'mode': ('What to embroider', 'The colour fill is sewn with soft slanted stitches; in "fill and outline" mode the outlines go '
              'on top in a separate thread. Cross-stitch turns the fills layer into a grid of crosses; '
              '"outlines only, as lines of crosses" sews just the drawing\'s lines, one cross wide, in the outline colour. '
@@ -455,7 +462,9 @@ def convert(path, opts):
     path_json = {'x': xs, 'y': ys, 'k': [idx[k] for _, _, k in res['stitch_pts']], 'kinds': kinds}
     if 'thread_idx' in res:                  # colour mode: thread per point + palette
         path_json['c'] = [int(t) for t in res['thread_idx']]
-        path_json['palette'] = res['palette']
+        # with a thread brand the preview shows the brand's colours
+        swap = {t['design'].lower(): t['hex'] for t in res['stats'].get('threads') or [] if t['brand']}
+        path_json['palette'] = [swap.get(h.lower(), h) for h in res['palette']]
     return {
         'pes': base64.b64encode(res['pes']).decode(),
         'stats': _jsonable(res['stats']),

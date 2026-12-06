@@ -803,7 +803,7 @@ def convert(svg_path, **options):
     args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
     pat, sp, ti, stats, mask, rgb = _build_any(args)
     buf = io.BytesIO()
-    pe.write_pes(pat, buf, svg2pes.pes_settings())
+    stats['threads'] = svg2pes.write_pes(pat, buf, opts['threads'])
     data = buf.getvalue()
     stats.update(svg2pes.stitch_stats(pe.read_pes(io.BytesIO(data))))
     return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti,
@@ -817,7 +817,7 @@ def run_cli(args):
     if not args.preview and not args.no_preview:
         args.preview = os.path.splitext(args.output)[0] + '_preview.png'
     pat, sp, ti, stats, mask, rgb = _build_any(args)
-    pe.write_pes(pat, args.output, svg2pes.pes_settings())
+    stats['threads'] = svg2pes.write_pes(pat, args.output, args.threads)
     stats.update(svg2pes.stitch_stats(pe.read_pes(args.output)))
     pal = [p['hex'] for p in stats['palette']]
     print(f"wrote {args.output}")
@@ -832,6 +832,7 @@ def run_cli(args):
           f"({stats['travel_hidden_mm'] / 10:.1f} cm hidden under later colours)")
     for p in stats['palette']:
         print(f"    {p['hex']}  {p['area_mm2'] / 100:.1f} cm2, pieces {p['runs']}")
+    svg2pes.print_threads(stats)
     if args.preview:
         ppmm = min(float(args.ppmm), 12.0)
         preview(sp, ti, pal, mask.shape, ppmm, args.preview,

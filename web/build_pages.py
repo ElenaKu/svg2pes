@@ -19,7 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE_URL = 'https://elenaku.github.io/svg2pes/'
 # Google Search Console: paste the content="..." value of its HTML-tag verification here
 GOOGLE_SITE_VERIFICATION = ''
-SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'crossstitch.py', 'crewel.py', 'layers.py', 'xsdpattern.py', 'hooping.py', 'web/core.py']
+SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'crossstitch.py', 'crewel.py', 'layers.py', 'xsdpattern.py', 'hooping.py', 'threads.py', 'web/core.py']
 
 
 def write_seo_files(out):

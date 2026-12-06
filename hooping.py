@@ -164,17 +164,17 @@ def append_pattern(dst, src, dx, dy):
         dst.stitches.append([x + dx * U, y + dy * U, c])
 
 
-def pattern_info(pat):
-    """stitches, trims, colours, size (mm) and needle points of a finished pattern"""
+def pattern_info(pat, brand='design'):
+    """stitches, trims, colours, size (mm), threads (--threads brand) of a finished pattern"""
     buf = io.BytesIO()
-    pe.write_pes(pat, buf, svg2pes.pes_settings())
+    threads = svg2pes.write_pes(pat, buf, brand)
     data = buf.getvalue()
     back = pe.read_pes(io.BytesIO(data))
     st = svg2pes.stitch_stats(back)
     trims = sum(1 for s in back.stitches if (s[2] & pe.COMMAND_MASK) == pe.TRIM)
     colours = 1 + sum(1 for s in back.stitches if (s[2] & pe.COMMAND_MASK) == pe.COLOR_CHANGE)
     return data, dict(stitches=st['stitches'], trims=trims, colors=colours, bbox_mm=st['bbox_mm'],
-                      max_len=st['max_len'], min_len=st['min_len'], median_len=st['median_len'])
+                      max_len=st['max_len'], min_len=st['min_len'], median_len=st['median_len'], threads=threads)
 
 
 # ----------------------------------------------------------------------------
@@ -778,6 +778,9 @@ def split_svg(args, src):
         finally:
             os.remove(path)
         pat = pe.read_pes(io.BytesIO(res['pes']))
+        for th, t in zip(pat.threadlist, res['stats'].get('threads') or []):
+            if t['brand']:
+                th.design_hex = t['design']      # threads.apply matches the design colour, not the thread's
         centre = ((g[0] + g[2]) / 2, (g[1] + g[3]) / 2)
         prelude = []
         marks_in = [p for _, pts in r['marks_in'] for p in pts]
@@ -829,7 +832,7 @@ def split(args):
         raise SystemExit('nothing to embroider')
     for n, p in enumerate(parts, 1):
         p['number'] = n
-        p['pes'], p['info'] = pattern_info(p['pattern'])
+        p['pes'], p['info'] = pattern_info(p['pattern'], getattr(args, 'threads', 'design'))
     info['mode'] = args.mode
     W, H = info['field']
     for p in parts:
@@ -866,6 +869,9 @@ def plan_lines(result, base):
         L.append(f'{p["number"]}. {nm}: hoop centre at x {cx:.1f}, y {cy:.1f} mm. '
                  f'{i["bbox_mm"][0]:.0f} x {i["bbox_mm"][1]:.0f} mm, {i["stitches"]} stitches, '
                  f'{i["colors"]} thread blocks, {p["design_trims"]} jumps with trims in the design.' + ('' if p['fits'] else ' DOES NOT FIT THE HOOP.'))
+        th = i.get('threads') or []
+        if th and th[0]['brand']:
+            L.append('   Threads: ' + ', '.join(f"{t['n']}. {t['number']} {t['name']}" for t in th))
         if p['checks']:
             for a_, pts in p['checks']:
                 L.append(f'   Check first: thread 1 sews the top leg of {len(pts)} seam crosses at both ends of the seam with part '
@@ -895,6 +901,13 @@ def plan_lines(result, base):
         L.append('')
         L.append(f'Seams: straight lines; each part reaches {info.get("overlap", 0):g} mm past the seam into its '
                  'neighbour, so lines meet without a gap.')
+    import threads as _threads
+    allth = [t for p in parts for t in (p['info'].get('threads') or [])]
+    if allth and allth[0]['brand']:
+        buy = _threads.shopping_list(allth)
+        L.append('')
+        L.append(f"Threads to buy ({allth[0]['brand']}), {len(buy)} spool(s): "
+                 + ', '.join(f"{b['number']} {b['name']}" for b in buy) + '.')
     return L
 
 

@@ -146,7 +146,7 @@ button.small { padding: 4px 9px; font-size: 13px; }
 .stat { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
 .stat span { color: var(--muted); font-size: 12.5px; }
-.stat i.sw { display: inline-block; width: 18px; height: 18px; border-radius: 4px; margin-right: 4px; vertical-align: -3px; border: 1px solid rgba(0,0,0,.25); }
+.stat i.sw, table.parts i.sw { display: inline-block; width: 18px; height: 18px; border-radius: 4px; margin-right: 4px; vertical-align: -3px; border: 1px solid rgba(0,0,0,.25); }
 .msgs { margin: 0 0 10px; padding: 0; list-style: none; }
 .msgs li { padding: 8px 12px; border-radius: 8px; margin-bottom: 6px; font-size: 14px; border: 1px solid; }
 .msgs .warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
@@ -885,7 +885,9 @@ function showHoopings() {
     + `<th>size, mm</th><th>trims</th><th>check at the start</th><th></th></tr>${rows}</table></div>`
     + `<div style="grid-column:1/-1"><a href="${hp.plan}" target="_blank" download="${esc(baseName())}_hoopings.png">`
     + `<img src="${hp.plan}" alt="Plan of the hoopings: order, where the hoop goes, checks" style="width:100%;border:1px solid #ddd;border-radius:6px"></a>`
-    + `<div class="hint">The plan to print: sewing order, where the hoop centre goes for each part, and how to check the position. It is in the ZIP too.</div></div>`;
+    + `<div class="hint">The plan to print: sewing order, where the hoop centre goes for each part, and how to check the position. It is in the ZIP too.</div></div>`
+    + threadTable(parts.flatMap(p => p.threads || []).filter((t, i, a) => a.findIndex(u => u.number === t.number) === i)
+      .map((t, i) => ({ ...t, n: i + 1 })));
   $('stats').querySelectorAll('button[data-part]').forEach(b => b.onclick = () => {
     const p = parts[Number(b.dataset.part)];
     download(new Blob([b64bytes(p.pes)], { type: 'application/octet-stream' }), p.file);
@@ -895,6 +897,20 @@ function showHoopings() {
   for (const p of parts) if (p.design_trims > 10) msgs.push(['warn', `Part ${p.number} has ${p.design_trims} jumps with trims.` + (hp.cross_mm ? ' Fewer thread colours (Advanced) means fewer trims.' : '')]);
   for (const n of result.stats.layer_notes || []) msgs.push(['ok', 'Layers: ' + esc(n)]);
   setMsgs(msgs);
+}
+// thread brand (Advanced: "Thread brand"): the threads in sewing order and the spools to buy
+function threadTable(threads) {
+  if (!threads || !threads.length || !threads[0].brand) return '';
+  const buy = new Map();
+  for (const t of threads) if (!buy.has(t.number)) buy.set(t.number, t);
+  const rows = threads.map(t => `<tr><td>${t.n}</td><td><i class="sw" style="background:${t.design}"></i></td>`
+    + `<td><i class="sw" style="background:${t.hex}"></i></td><td><b>${esc(t.number)}</b> ${esc(t.name)}</td>`
+    + `<td>${t.delta_e < 3 ? 'very close' : t.delta_e < 7 ? 'close' : 'noticeably different'}</td></tr>`).join('');
+  return `<div style="grid-column:1/-1;overflow-x:auto"><table class="parts"><tr><th>#</th><th>design</th>`
+    + `<th>thread</th><th>${esc(threads[0].brand)}</th><th>match</th></tr>${rows}</table>`
+    + `<div class="hint">To buy: ${buy.size} spool(s) of ${esc(threads[0].brand)}: `
+    + [...buy.values()].map(t => `<b>${esc(t.number)}</b> ${esc(t.name)}`).join(', ')
+    + '. Screen colours are approximate: check a real shade card.</div></div>';
 }
 function b64bytes(b64) {
   const bin = atob(b64), u8 = new Uint8Array(bin.length);
@@ -932,7 +948,8 @@ function showStats() {
     [`≈ ${Math.max(1, Math.round(minutes))} min`, 'sewing time (600 st/min)'],
   ];
   if (s.stops) tiles.push([int(s.stops), 'machine stops (appliqué)']);
-  $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('');
+  $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('')
+    + threadTable(s.threads);
   const msgs = [];
   if (!fits) msgs.push(['err', `The ${fmt(bw)}×${fmt(bh)} mm design does not fit the ${W}×${H} mm hoop. Reduce the size.`]);
   if (pal) msgs.push(['ok', `Done in ${fmt(result.secs, 0)} s. ${s.colors} ${colWord(s.colors)}; the machine will stop ${s.colors - 1} time(s) for a thread change. Jumps with trims: ${s.jumps}.`]);
