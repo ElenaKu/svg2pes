@@ -21,7 +21,7 @@ REPO_URL = 'https://github.com/ElenaKu/svg2pes/'
 SITE_URL = 'https://elenaku.github.io/svg2pes/'
 # Google Search Console: paste the content="..." value of its HTML-tag verification here
 GOOGLE_SITE_VERIFICATION = ''
-SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'crossstitch.py', 'crewel.py', 'lace.py', 'layers.py', 'xsdpattern.py', 'hooping.py', 'threads.py', 'web/core.py']
+SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'crossstitch.py', 'crewel.py', 'lace.py', 'layers.py', 'xsdpattern.py', 'hooping.py', 'tiles.py', 'threads.py', 'web/core.py']
 
 
 def write_seo_files(out):

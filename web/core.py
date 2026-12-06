@@ -24,6 +24,7 @@ import crewel  # noqa: E402
 import lace  # noqa: E402
 import layers as layerfix  # noqa: E402
 import hooping  # noqa: E402
+import tiles  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'size_mm_hoopings': 600.0, 'ppmm': 30.0}
 
@@ -39,7 +40,7 @@ class UserError(Exception):
 HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers',
           'hoop'}   # the hoop comes from the page's hoop picker
 # shown at the top of the form, in this order; everything else goes to "advanced"
-PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'hoopings', 'line', 'fill', 'colors', 'hand_style', 'angle',
+PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'colors', 'hand_style', 'angle',
            'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'pearl_rows', 'lace_border',
            'lace_spacing', 'bridge', 'stitch', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
@@ -108,6 +109,12 @@ LABELS = {
                  'The design (its long side is the size above) is cut into parts that fit the hoop, one PES file '
                  'per hooping, with a printable plan: sewing order, where the hoop goes, and a check of the '
                  'position at the start of every next part'),
+    'tiles': ('Bigger than the hoop: separate squares, joined by hand',
+              'The design (its long side is the size above) is cut into equal squares, each embroidered on its own '
+              'piece of fabric (A1, A2 ... with a stitched cut line and seam line), then sewn together by hand like '
+              'a quilt. ZIP with one PES file per square and a printable assembly plan'),
+    'tile_seam': ('Seam allowance of the squares, mm',
+                  'Separate squares: the cut line is stitched this far outside the seam line; the label sits in it'),
     'hoop_margin': ('Free margin in the hoop, mm',
                     'Space left on every side of each part, so the design can be moved on the machine screen onto '
                     'the marks of the previous part'),
@@ -218,7 +225,7 @@ def _jsonable(v):
 
 def _modes(dest):
     """modes in which the form shows an option (None = all)"""
-    if dest in ('hoopings', 'hoop_margin'):
+    if dest in ('hoopings', 'hoop_margin', 'tiles', 'tile_seam'):
         return [m for m in svg2pes.build_parser()._option_string_actions['--mode'].choices if m != 'lace']
     if dest in SHARED:
         return None
@@ -303,7 +310,7 @@ def clean_options(raw):
         opts['name'] = re.sub(r'[^\w.-]+', '_', str(raw['name']))[:60] or 'design'   # file names in the ZIP
     if 'hoop' in raw and raw['hoop']:
         opts['hoop'] = str(raw['hoop'])[:20]          # 'WxH' mm from the page's hoop picker
-    smax = LIMITS['size_mm_hoopings'] if opts.get('hoopings') else LIMITS['size_mm']
+    smax = LIMITS['size_mm_hoopings'] if opts.get('hoopings') or opts.get('tiles') else LIMITS['size_mm']
     if 'size' in opts and not 5 <= opts['size'] <= smax:
         raise UserError(400, f'Size must be between 5 and {smax:g} mm')
     if 'ppmm' in opts and not 5 <= opts['ppmm'] <= LIMITS['ppmm']:
@@ -465,44 +472,68 @@ def inspect(path, layer='', fills_layer='', mode='outlines'):
 def convert_hoopings(path, opts):
     """a design bigger than the hoop: one PES per hooping, the plan, all of it in a ZIP"""
     base = opts.pop('name', None) or 'design'
-    out = run(hooping.convert, path, base=base, **opts)
+    mod = tiles if opts.get('tiles') else hooping
+    if opts.get('tiles'):
+        opts['hoopings'] = False
+    out = run(mod.convert, path, base=base, **opts)
     res = out['result']
     kinds = ['stitch', 'jump', 'start']
     xs, ys, ks, cs, palette, pal_idx = [], [], [], [], [], {}
+    info = res['info']
+    shift = {}            # separate squares: the preview shows them apart, as they are cut out
+    if info.get('tiles'):
+        s_, gap = info['seam'], 2 * info['seam'] + 3
+        shift = {p['number']: (s_ + p['bx'] * gap, s_ + p['by'] * gap) for p in res['parts']}
     for num, pts in hooping.global_stitches(res):
         first = True
+        dx, dy = shift.get(num, (0.0, 0.0))
         for x, y, kind, rgb, ti in pts:
+            x, y = x + dx, y + dy
             h = '#%02x%02x%02x' % rgb
             if h not in pal_idx:
                 pal_idx[h] = len(palette); palette.append(h)
             xs.append(round(float(x), 2)); ys.append(round(float(y), 2))
             ks.append(2 if first else kinds.index(kind)); cs.append(pal_idx[h])
             first = False
-    info = res['info']
     parts = []
-    for p, name in zip(res['parts'], hooping.part_names(base, res['parts'])):
+    for p, name in zip(res['parts'], mod.part_names(base, res['parts'])):
         parts.append(dict(number=p['number'], file=name, pes=base64.b64encode(p['pes']).decode(),
-                          centre=[round(float(v), 1) for v in p['centre']], fits=p['fits'],
+                          centre=[round(float(v) + d, 1) for v, d in zip(p['centre'], shift.get(p['number'], (0, 0)))],
+                          fits=p['fits'], label=p.get('label'), empty=p.get('empty', False),
                           checks=len(p['checks']), marks=len(p['marks_in']), design_trims=p['design_trims'],
                           **_jsonable(p['info'])))
     W, H = info['field']
     return {
         'hoopings': {'parts': parts, 'field': [W, H], 'size_mm': _jsonable(info['size_mm']),
                      'grid': [info['nbx'], info['nby']], 'cross_mm': info.get('cell'),
+                     'tiles': bool(info.get('tiles')), 'side': info.get('side'), 'seam': info.get('seam'),
                      'plan': 'data:image/png;base64,' + base64.b64encode(out['png']).decode(),
                      'zip': base64.b64encode(out['zip']).decode(), 'lines': out['lines']},
         'stats': {'layer_notes': info.get('layer_notes', [])},
         'options': opts,
         'path': {'x': xs, 'y': ys, 'k': ks, 'kinds': kinds, 'c': cs, 'palette': palette},
-        'canvas_mm': [float(info['size_mm'][0]), float(info['size_mm'][1])],
+        'canvas_mm': _canvas(info),
         'mask': None,
     }
+
+
+def _canvas(info):
+    w, h = float(info['size_mm'][0]), float(info['size_mm'][1])
+    if info.get('tiles'):
+        s_, gap = info['seam'], 2 * info['seam'] + 3
+        w += 2 * s_ + (info['nbx'] - 1) * gap
+        h += 2 * s_ + (info['nby'] - 1) * gap
+    return [w, h]
 
 
 def convert(path, opts):
     """run the converter with cleaned options; JSON-ready result for the page"""
     if opts.get('hoopings') and opts.get('mode') == 'lace':
         raise UserError(400, 'Lace is sewn in one hooping: untick "Bigger than the hoop"')
+    if opts.get('tiles') and opts.get('mode') == 'lace':
+        raise UserError(400, 'Lace is sewn in one hooping: untick "separate squares"')
+    if opts.get('tiles'):
+        return convert_hoopings(path, opts)
     if opts.get('hoopings'):
         return convert_hoopings(path, opts)
     opts = {k: v for k, v in opts.items() if k != 'name'}
