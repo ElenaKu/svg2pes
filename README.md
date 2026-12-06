@@ -268,6 +268,25 @@ hoop centre goes for each part (in mm from the top-left corner of the design) an
 - On the website: tick "Bigger than the hoop" (for charts: "Sew the whole chart in several hoopings"),
   download everything as one ZIP.
 
+## Separate squares sewn together by hand (`--tiles`)
+
+The other way to sew a big design or chart on a small hoop: it is cut by straight lines into equal squares,
+each embroidered on its own piece of fabric, then the squares are cut out and joined by hand like a quilt.
+Nothing has to line up in the hoop. Output: one PES per square (`<name>_tileA1.pes`, `_tileA2.pes`, ...) and
+a printable assembly plan (`<name>_tiles.png` and `.txt`).
+
+    python svg2pes.py chart.xsd --tiles                         # 4x4" hoop: squares of up to 84 mm
+    python svg2pes.py flower.svg --mode both --size 200 --tiles --tile-seam 6
+
+- Labels: a letter for the row (A at the top, no I and O), a number for the column. A1 is top left.
+- Every file ends, in its last (darkest) thread, with a running-stitch guide: the label in the seam allowance
+  above the square, the cut line `--tile-seam` mm (7) outside and the seam line on the edge of the square.
+- Charts keep crosses of `--cross` mm and the cuts go between rows and columns of crosses; the design is
+  placed in the grid of squares so the seams cut as few same-colour areas as possible. Back stitches are cut
+  at the seams. Other modes are clipped to each square.
+- On the website: tick "Bigger than the hoop: separate squares" (for charts: "Sew the whole chart as
+  separate squares"), download everything as one ZIP.
+
 ## Thread brands (`--threads` option)
 
 By default the PES keeps the exact design colours. With a brand, every colour is replaced by the nearest

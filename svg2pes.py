@@ -1275,7 +1275,7 @@ def main():
     finally:
         if shape_tmp:
             os.remove(shape_tmp)
-    if args.format != 'pes' and not args.hoopings:
+    if args.format != 'pes' and not args.hoopings and not args.tiles:
         out = want if want and os.path.splitext(want)[1].lower() == '.' + args.format else None
         print(f'{args.format.upper()}: {export_file(args.output, args.format, out)}')
 
@@ -1283,6 +1283,14 @@ def main():
 def _main(args):
     if args.hoopings and args.mode == 'lace':
         raise SystemExit('lace mode is sewn in one hooping: leave out --hoopings')
+    if args.tiles and args.mode == 'lace':
+        raise SystemExit('lace mode is sewn in one hooping: leave out --tiles')
+    if args.tiles and args.hoopings:
+        raise SystemExit('choose one: --hoopings (one fabric, re-hooped) or --tiles (separate squares sewn together)')
+    if args.tiles:
+        # separate squares, each on its own fabric, joined by hand (tiles.py)
+        import tiles
+        return tiles.run_cli(args)
     if args.hoopings:
         # a design bigger than the hoop: one PES per hooping and a plan (hooping.py)
         import hooping
