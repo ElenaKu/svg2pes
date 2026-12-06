@@ -12,6 +12,12 @@ How the thread runs (the structure of a classic machine cross-stitch file):
     "/" is sewn as three full diagonal stitches and the top leg "\\" as three
     more, so every arm looks like a 3-strand floss; the fourth pass is the
     thread travelling on to the next cross;
+  * every cross reaches --cross-overlap mm past its cell on each side, so the
+    crosses overlap their neighbours a little and the fabric pulling in under
+    the stitches does not open bare lines along the cell edges (each cross has
+    its own needle holes, 2 x overlap apart from the neighbours' holes);
+    --cross-underlay adds a "+" under every cross for the bare spots at the
+    middles of the cell edges;
   * crosses of one colour that touch (share an edge or a corner) are sewn in
     one continuous run: a depth-first walk over the cells, travelling only
     along the diagonals of crosses of the same colour. No travel line is ever
@@ -45,7 +51,7 @@ import handfill
 import svg2pes
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
-OPTION_DESTS = ('cross', 'cross_passes', 'cross_cover', 'cross_travel', 'cross_min_piece', 'cross_max_trims',
+OPTION_DESTS = ('cross', 'cross_passes', 'cross_overlap', 'cross_fan', 'cross_underlay', 'cross_cover', 'cross_travel', 'cross_min_piece', 'cross_max_trims',
                 'chart_colors', 'chart_region', 'chart_blends')
 # handfill options this mode uses too
 SHARED_DESTS = ('fills_layer', 'colors', 'min_area', 'grow', 'seed')
@@ -59,6 +65,19 @@ def add_arguments(ap):
     g.add_argument('--cross-passes', type=int, choices=[2, 4], default=4,
                    help='times every arm of a cross is covered: 4 = each arm sewn 3x plus one pass of '
                         'the travelling thread, bold like floss (default); 2 = light, each arm once')
+    g.add_argument('--cross-overlap', type=float, default=0.2,
+                   help='every cross reaches this far, mm, past its grid cell on each side, so neighbouring '
+                        'crosses overlap: the fabric pulls in under dense stitching and without overlap thin '
+                        'bare lines open along the cell edges. Also gives the four crosses around a grid corner '
+                        'four needle holes instead of one shared, much punched hole (default 0.2; 0 = off)')
+    g.add_argument('--cross-fan', type=float, default=0.0,
+                   help='bold crosses: the three passes of each leg are spread this far, mm, along the cell edges '
+                        'at the corners, so a leg lies wider like floss (default 0 = all passes of a leg in the same '
+                        'holes, crisp like the reference machine cross-stitch)')
+    g.add_argument('--cross-underlay', action=argparse.BooleanOptionalAction, default=False,
+                   help='sew a small "+" under every cross (edge middle to edge middle, in the same colour): the '
+                        'only fabric an "x" leaves bare is at the middles of the cell edges, so this hides the '
+                        'last white specks between crosses (default off)')
     g.add_argument('--cross-cover', type=float, default=0.5,
                    help='a grid cell gets a cross when at least this share of it is coloured (default 0.5)')
     g.add_argument('--cross-travel', type=float, default=10.0,
@@ -150,11 +169,13 @@ def cell_corners(i, j):
 FULL, FWD, BACK = 0, 1, 2   # whole cross; only the bottom "/" leg; only the top "\\" leg
 
 
-def cell_sequence(i, j, e, passes, kind=FULL):
+def cell_sequence(i, j, e, passes, kind=FULL, underlay=False):
     """Closed walk through cell (i, j) from grid corner e back to e that covers each
     half-arm exactly `passes` times; "/" is sewn first, "\\" ends on top.
     kind FWD / BACK: a half cross on a seam between two hoopings, only "/" (from BL
-    or TR) or only "\\" (from TL or BR), sewn back and forth along the same holes."""
+    or TR) or only "\\" (from TL or BR), sewn back and forth along the same holes.
+    underlay: a "+" (edge middles through the centre) is sewn at the first visit of the
+    centre, before the "\\" leg (and before "/" too when entering on "\\")."""
     tl, tr, bl, br = cell_corners(i, j)
     c = (2 * i + 1, 2 * j + 1)
     if kind != FULL:
@@ -164,13 +185,49 @@ def cell_sequence(i, j, e, passes, kind=FULL):
         e2 = tr if e == bl else bl
         b1, b2 = tl, br
         if passes == 4:
-            return [e, e2, e, e2, c, b1, b2, b1, b2, c, e]
-        return [e, e2, c, b1, b2, c, e]
-    e2 = br if e == tl else tl              # entering on the "\\" leg
-    b1, b2 = bl, tr
-    if passes == 4:
-        return [e, c, b1, b2, b1, b2, c, e2, e, e2, c, e]
-    return [e, c, b1, b2, c, e2, c, e]
+            seq = [e, e2, e, e2, c, b1, b2, b1, b2, c, e]
+        else:
+            seq = [e, e2, c, b1, b2, c, e]
+    else:
+        e2 = br if e == tl else tl          # entering on the "\\" leg
+        b1, b2 = bl, tr
+        if passes == 4:
+            seq = [e, c, b1, b2, b1, b2, c, e2, e, e2, c, e]
+        else:
+            seq = [e, c, b1, b2, c, e2, c, e]
+    if underlay:
+        k = seq.index(c)
+        seq[k + 1:k + 1] = [(2 * i, 2 * j + 1), (2 * i + 2, 2 * j + 1), c,
+                            (2 * i + 1, 2 * j), (2 * i + 1, 2 * j + 2), c]
+    return seq
+
+
+def cell_offsets(i, j, seq, passes, kind, geo):
+    """Small shifts (half-cell units) of the points of cell_sequence(): every corner and
+    edge middle moves `ov` outwards (crosses overlap their neighbours), and in bold
+    crosses the three passes of a leg are spread by `fan` along the cell edges at the
+    corners: pass 1 ends shifted along the horizontal edge, pass 2 runs from there to
+    the other corner shifted along the vertical edge, pass 3 ends in the plain corner."""
+    ov, fan = geo
+    c = (2 * i + 1, 2 * j + 1)
+    out = []
+    corner_n = 0            # corner visits since the last centre (or start)
+    for k, p in enumerate(seq):
+        ux, uy = p[0] - c[0], p[1] - c[1]
+        if ux == 0 and uy == 0:
+            out.append((0.0, 0.0))
+            corner_n = 0
+            continue
+        dx, dy = ux * ov, uy * ov
+        if ux and uy and passes == 4 and fan and 0 < k < len(seq) - 1:
+            if corner_n % 4 == 1:
+                dx -= ux * fan
+            elif corner_n % 4 == 2:
+                dy -= uy * fan
+        if ux and uy:
+            corner_n += 1
+        out.append((dx, dy))
+    return out
 
 
 def corner_ok(kinds, i, j, p):
@@ -194,24 +251,34 @@ def cells_at(p, rows, cols):
             if 0 <= i < cols and 0 <= j < rows]
 
 
-def sew_piece(own, done, start, entry, passes, kinds=None):
+def sew_piece(own, done, start, entry, passes, kinds=None, geo=None, offs=None, underlay=False):
     """Depth-first walk over the touching cells of `own` (bool rows x cols) from cell
     `start`, entering at grid corner `entry`. Every cell is sewn by cell_sequence();
     whenever the needle is at a grid corner, the not yet sewn cells around that
     corner are sewn first (each returns to the corner). Iterative, so large pieces
     do not hit the recursion limit (Pyodide has a small stack).
-    Marks the cells in `done`; returns the points, starting with `entry`."""
+    Marks the cells in `done`; returns the points, starting with `entry`.
+    geo (overlap, fan) in half-cell units: the shift of every point is appended to `offs`."""
     rows, cols = own.shape
     out = [entry]
     done[start[1], start[0]] = True
     kind = (lambda q: FULL if kinds is None else kinds[q[1], q[0]])
-    stack = [[cell_sequence(start[0], start[1], entry, passes, kind(start)), 0, None]]
+
+    def frame(q, p):
+        k = kind(q)
+        seq = cell_sequence(q[0], q[1], p, passes, k, underlay and k == FULL)
+        return [seq, 0, None, cell_offsets(q[0], q[1], seq, passes, k, geo) if geo else None]
+
+    shifted = offs is not None and geo is not None and any(geo)
+    stack = [frame(start, entry)]
+    if offs is not None:
+        offs.append(stack[0][3][0] if geo else (0.0, 0.0))
     while stack:
         f = stack[-1]
         seq, k = f[0], f[1]
         p = seq[k]
         if f[2] is None:
-            f[2] = [] if p[0] % 2 else [q for q in cells_at(p, rows, cols)
+            f[2] = [] if p[0] % 2 or p[1] % 2 else [q for q in cells_at(p, rows, cols)
                                         if own[q[1], q[0]] and not done[q[1], q[0]]
                                         and corner_ok(kinds, q[0], q[1], p)]
         kids = f[2]
@@ -220,13 +287,22 @@ def sew_piece(own, done, start, entry, passes, kinds=None):
         if kids:
             q = kids.pop()
             done[q[1], q[0]] = True
-            stack.append([cell_sequence(q[0], q[1], p, passes, kind(q)), 0, None])
+            stack.append(frame(q, p))
+            if shifted:                 # step into the kid's own hole at this corner
+                out.append(p)
+                offs.append(stack[-1][3][0])
             continue
         f[1] = k + 1
         if f[1] == len(seq):
             stack.pop()
+            if shifted and stack:       # back into the parent's own hole
+                g = stack[-1]
+                out.append(g[0][g[1]])
+                offs.append(g[3][g[1]])
             continue
         out.append(seq[f[1]])
+        if offs is not None:
+            offs.append(f[3][f[1]] if geo else (0.0, 0.0))
         f[2] = None
     return out
 
@@ -303,9 +379,10 @@ def merge_specks(cells, min_cells):
     return cells
 
 
-def colour_route(cells, colour, later, pos, passes, budget, kinds=None):
+def colour_route(cells, colour, later, pos, passes, budget, kinds=None, geo=None, underlay=False):
     """All crosses of one colour as pieces of continuous thread:
-    [[(point, kind), ...], ...], kind 'cross' or 'travel'. pos: last point or None.
+    [[(point, kind, shift), ...], ...], kind 'start', 'cross' or 'travel'; shift: small
+    offset of the point in half-cell units (see cell_offsets). pos: last point or None.
     kinds: FULL / FWD / BACK per cell (half crosses on hooping seams), None = all full;
     travel crosses a half cross only along its other leg (see hidden_path)."""
     rows, cols = cells.shape
@@ -340,16 +417,19 @@ def colour_route(cells, colour, later, pos, passes, budget, kinds=None):
             cost = np.where(half & (cells >= 0), 1.0, np.where(later, 1.0, np.where(done, OWN_COST, np.inf)))
             path = hidden_path(pos, cost, corners_of(own & ~done), budget, kinds)
         if path:
-            piece += [(q, 'travel') for q in path]
+            piece += [(q, 'travel', (0.0, 0.0)) for q in path]
             entry = path[-1]
             start = next(q for q in cells_at(entry, rows, cols) if own[q[1], q[0]] and not done[q[1], q[0]]
                          and corner_ok(kinds, q[0], q[1], entry))
         else:
             start, entry = nearest_start(pos)
-            piece = [(entry, 'start')]
+            piece = [(entry, 'start', (0.0, 0.0))]
             pieces.append(piece)
-        pts = sew_piece(comp == comp[start[1], start[0]], done, start, entry, passes, kinds)
-        piece += [(q, 'cross') for q in pts[1:]]
+        offs = []
+        pts = sew_piece(comp == comp[start[1], start[0]], done, start, entry, passes, kinds, geo, offs, underlay)
+        if piece[-1][1] == 'start':
+            piece[-1] = (entry, 'start', offs[0])
+        piece += [(q, 'cross', o) for q, o in zip(pts[1:], offs[1:])]
         pos = pts[-1]
     return pieces, pos
 
@@ -513,6 +593,10 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
     max_trims = int(getattr(args, 'cross_max_trims', 0) or 0)
     min_piece = int(args.cross_min_piece)
     travel = float(args.cross_travel)
+    half_cell = cell / 2
+    geo = (max(0.0, float(getattr(args, 'cross_overlap', 0) or 0)) / half_cell,
+           max(0.0, float(getattr(args, 'cross_fan', 0) or 0)) / half_cell)
+    underlay = bool(getattr(args, 'cross_underlay', False))
     # tries in order until the trims fit: longer hidden travel first, then merging small pieces
     tries = [(travel, min_piece)]
     if max_trims > 0:
@@ -539,10 +623,10 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
                 comps.sort(key=lambda t: (tuple(t[0]) != prev_rgb, tuple(t[0]) in next_rgbs))
                 for k, (rgb_k, name_k) in enumerate(comps):
                     lk = later | (cells == c) if k < len(comps) - 1 else later
-                    pieces, pos = colour_route(cells, c, lk, pos, 2, budget, kinds)
+                    pieces, pos = colour_route(cells, c, lk, pos, 2, budget, kinds, geo, underlay)
                     blocks.append((c, rgb_k, name_k, pieces))
             else:
-                pieces, pos = colour_route(cells, c, later, pos, passes, budget, kinds)
+                pieces, pos = colour_route(cells, c, later, pos, passes, budget, kinds, geo, underlay)
                 blocks.append((c, palette[c], None, pieces))
         trims = sum(len(b[3]) - 1 for b in blocks)
         if max_trims <= 0 or trims <= max_trims:
@@ -555,12 +639,14 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
                  cross_mm=cell, cross_passes=passes, grid=[int(cells.shape[1]), int(cells.shape[0])])
     stitch_pts, thread_idx = [], []
 
-    def mm(q):
-        return (gx + q[0] * cell / 2, gy + q[1] * cell / 2)
+    def mm(q, o=(0.0, 0.0)):
+        return (gx + (q[0] + o[0]) * half_cell, gy + (q[1] + o[1]) * half_cell)
 
     def put(cmd, x, y):
         pat.add_stitch_absolute(cmd, (x - cx) * U, (y - cy) * U)
 
+    stats.update(cross_overlap=round(geo[0] * half_cell, 3), cross_fan=round(geo[1] * half_cell, 3),
+                 cross_underlay=underlay)
     stats.update(cross_travel_used=travel_mm, cross_min_piece_used=mp)
     ti, prev = -1, None
     for c, col, tname, pieces in blocks:
@@ -578,7 +664,7 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
         prev = col
         first_piece = True
         for pi, piece in enumerate(pieces):
-            pts = np.array([mm(q) for q, _ in piece])
+            pts = np.array([mm(q, o) for q, _, o in piece])
             if stitch_pts:
                 put(pe.JUMP, *pts[0])
                 stitch_pts.append((float(pts[0][0]), float(pts[0][1]), 'jump')); thread_idx.append(ti)
@@ -589,7 +675,7 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
             stitch_pts.append((float(pts[0][0]), float(pts[0][1]), 'start')); thread_idx.append(ti)
             for q in svg2pes.lock(pts, True):
                 put(pe.STITCH, *q)
-            for (q, kind), a, b in zip(piece[1:], pts[:-1], pts[1:]):
+            for (q, kind, _), a, b in zip(piece[1:], pts[:-1], pts[1:]):
                 put(pe.STITCH, *b)
                 stitch_pts.append((float(b[0]), float(b[1]), kind)); thread_idx.append(ti)
                 d = math.hypot(*(b - a))
