@@ -183,6 +183,13 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
       <!-- no "accept" filter: phones grey out .xsd (it has no registered file type); the file is checked after picking -->
       <input type="file" id="file">
       <div class="hint" id="dropHint">Also reads hand cross-stitch charts from Pattern Maker (.xsd)</div>
+      <div class="row2" id="shapes" role="group" aria-label="Ready-made lace frames">
+        <span class="hint" style="margin:0">No drawing? Lace frame:</span>
+        <button class="small" type="button" data-shape="oval">Oval</button>
+        <button class="small" type="button" data-shape="square">Square</button>
+        <button class="small" type="button" data-shape="rhombus">Rhombus</button>
+        <button class="small" type="button" data-shape="circle">Circle</button>
+      </div>
       <div id="chartPick">
         <div id="chartBox">
           <img id="chartImg" alt="The cross-stitch chart. Press to choose another file" draggable="false" tabindex="0" role="button">
@@ -295,6 +302,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
     <li>Hand-style colour fill (hatching, long-and-short, hand satin) from the coloured areas of the SVG.</li>
     <li>Machine cross-stitch: the colours become a grid of crosses, optionally with an outline on top, or just the outlines as lines of crosses.</li>
     <li>Crewel embroidery: long-and-short stitches along the shapes, French knots and stem-stitch outlines.</li>
+    <li>Lace: a see-through tied diamond net, a cord border and big and small pearls; ready-made oval, square, rhombus and circle frames.</li>
   </ul>
   <h2>Questions</h2>
   <dl>
@@ -307,7 +315,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
     <dt>How can I send feedback?</dt>
     <dd>Ideas, problems and examples are welcome: <a href="https://github.com/ElenaKu/svg2pes/issues/new?template=feedback.md">send feedback on GitHub</a> (a free GitHub account is needed).</dd>
     <dt>What kind of SVG works best?</dt>
-    <dd>Clean line art with black strokes or outlines. Coloured areas are used by the fill, cross-stitch and crewel modes.</dd>
+    <dd>Clean line art with black strokes or outlines. Coloured areas are used by the fill, cross-stitch, crewel and lace modes.</dd>
   </dl>
 </article>
 <footer id="foot">Files are processed only during conversion and are never stored.</footer>
@@ -579,6 +587,24 @@ for (const id of ['thumb', 'chartImg'])
 chooseOnTap($('thumb'), $('thumbWrap'));
 chooseOnTap($('chartBox'), $('chartPick'));
 
+// ready-made lace frames (same shapes as lace.SHAPES in Python): one light colour area
+const SHAPES = {
+  oval: ['-5 -5 90 110', '<ellipse cx="40" cy="50" rx="40" ry="50"/>'],
+  square: ['-5 -5 100 100', '<polygon points="0,0 90,0 90,90 0,90"/>'],
+  rhombus: ['-5 -5 90 110', '<polygon points="40,0 80,50 40,100 0,50"/>'],
+  circle: ['-5 -5 110 110', '<circle cx="50" cy="50" r="50"/>'],
+};
+document.querySelectorAll('#shapes button').forEach(b => b.addEventListener('click', () => {
+  const [vb, el] = SHAPES[b.dataset.shape];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="${vb}">` +
+              `<g inkscape:groupmode="layer" id="fills" fill="#ece6d6">${el}</g></svg>`;
+  if ($('opt_mode')) { $('opt_mode').value = 'lace'; applyMode(); }
+  // a black cord looks harsh on a cream net: a soft beige unless the colour was changed
+  const oc = $('opt_outline_color');
+  if (oc && (!oc.value || oc.value.toLowerCase() === '#000000')) oc.value = '#c9bda4';
+  pick(new File([svg], b.dataset.shape + '.svg', { type: 'image/svg+xml' }));
+}));
+
 async function pick(f) {
   let head = new Uint8Array(0);
   try { head = new Uint8Array(await f.slice(0, 65536).arrayBuffer()); } catch (e) { /* unreadable: inspect reports it */ }
@@ -666,7 +692,7 @@ async function inspect(fresh) {
       fsel.value = j.fills_layer;
     }
     if (!sizeTouched) fitSize();
-    const lname = ['handfill', 'cross', 'crewel'].includes(mode()) ? j.fills_layer : ['both', 'cross-outline'].includes(mode()) ? `${j.fills_layer}" or "${j.layer}` : j.layer;
+    const lname = ['handfill', 'cross', 'crewel'].includes(mode()) ? j.fills_layer : ['both', 'cross-outline', 'lace'].includes(mode()) ? `${j.fills_layer}" or "${j.layer}` : j.layer;
     const notes = (j.notes || []).map(n => ['ok', 'Layers: ' + esc(n)]);
     if (j.chart) setMsgs((j.notes || []).map(n => ['ok', esc(n)]));
     else if (aspect === null) setMsgs([['warn', `Nothing found in layer "${lname}". Choose another layer.`], ...notes]);

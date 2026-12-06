@@ -21,6 +21,7 @@ import svg2pes  # noqa: E402
 import handfill  # noqa: E402
 import crossstitch  # noqa: E402
 import crewel  # noqa: E402
+import lace  # noqa: E402
 import layers as layerfix  # noqa: E402
 import hooping  # noqa: E402
 
@@ -39,7 +40,8 @@ HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers',
           'hoop'}   # the hoop comes from the page's hoop picker
 # shown at the top of the form, in this order; everything else goes to "advanced"
 PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'hoopings', 'line', 'fill', 'colors', 'hand_style', 'angle',
-           'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'bridge', 'stitch', 'threads']
+           'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'pearl_rows', 'lace_border',
+           'lace_spacing', 'bridge', 'stitch', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
 SHARED = {'mode', 'size', 'ppmm', 'threads'}
@@ -56,7 +58,15 @@ CHOICE_LABELS = {
              'cross': 'machine cross-stitch from the fills layer',
              'cross-outline': 'cross-stitch and outline: crosses first, then outlines on top',
              'cross-lines': 'outlines only, as lines of crosses',
-             'crewel': 'crewel: long-and-short along the form, knots, stem-stitch outlines'},
+             'crewel': 'crewel: long-and-short along the form, knots, stem-stitch outlines',
+             'lace': 'lace: tied diamond net, cord border, big and small pearls along the edge'},
+    'lace_border': {'auto': 'auto: triple-stitch cord for a simple frame, running stitch for detailed drawings',
+                    'triple': 'triple-stitch cord', 'satin': 'narrow satin cord', 'run': 'running stitch',
+                    'none': 'none'},
+    'pearl_pattern': {'alternate': 'big and small in turn', 'even': 'all the same size'},
+    'pearl_rows': {'auto': 'auto: outside the border',
+                   'both': 'inside and outside the border', 'inner': 'inside only',
+                   'outer': 'outside only', 'none': 'no pearls'},
     'crewel_pattern': {'auto': 'auto: a different filling for each large area, seeding for small ones',
                        'trellis': 'trellis (tied with crosses) everywhere it fits',
                        'lattice': 'lattice tied with French knots everywhere it fits',
@@ -86,7 +96,9 @@ LABELS = {
              'on top in a separate thread. Cross-stitch turns the fills layer into a grid of crosses; '
              '"outlines only, as lines of crosses" sews just the drawing\'s lines, one cross wide, in the outline colour. '
              'Crewel lays long-and-short stitches along the shapes (petals towards the centre, leaves '
-             'lengthwise), knots in round centres, outlines in stem stitch. Crewel takes a minute or two'),
+             'lengthwise), knots in round centres, outlines in stem stitch. Crewel takes a minute or two. '
+             'Lace fills the colour areas with a light see-through diamond net tied at every other crossing, '
+             'sews the outlines as a cord and frames the design with big and small star-stitch pearls'),
     'layer': ('SVG layer', 'Which layer to take the outlines from'),
     'outline_source': ('Make missing outlines from',
                        'Only used when the SVG has no "outlines" layer. Auto: stroked lines if there are any, '
@@ -173,6 +185,19 @@ LABELS = {
                        'middle-sized ones seeding (fillings from Jacobean crewel work)'),
     'crewel_outline': ('Sew the outlines in stem stitch', 'Only when the SVG has an "outlines" layer; '
                        'without one the dark lines are sewn as a fill colour'),
+    # lace mode (lace.py)
+    'lace_spacing': ('Net spacing, mm', 'Distance between the lines of the diamond net'),
+    'lace_angle': ('Net angle, °', 'The net lines run at plus and minus this angle from horizontal. '
+                   '45: square diamonds, 60: tall diamonds'),
+    'lace_border': ('Border', 'How the outlines are sewn on top of the net'),
+    'lace_ties': ('Tie the net', 'Every other crossing of the net gets a small bar across it'),
+    'pearl_pattern': ('Pearl pattern', 'Big and small pearls in turn, or all the same size'),
+    'lace_border_width': ('Satin border width, mm', ''),
+    'pearl_rows': ('Pearl rows', 'Rows of small star-stitch pearls along the outer edge of the design. '
+                   'The inner row is sewn in the outline colour'),
+    'pearl_size': ('Pearl size, mm', 'Diameter of one pearl'),
+    'pearl_gap': ('Gap between pearls, mm', ''),
+    'pearl_color': ('Outer pearl colour', 'As #rrggbb'),
     'seed': ('Random pattern variant', 'A different number gives a different pattern of irregularities'),
 }
 
@@ -190,13 +215,17 @@ def _jsonable(v):
 
 def _modes(dest):
     """modes in which the form shows an option (None = all)"""
-    if dest in SHARED or dest in ('hoopings', 'hoop_margin'):
+    if dest in ('hoopings', 'hoop_margin'):
+        return [m for m in svg2pes.build_parser()._option_string_actions['--mode'].choices if m != 'lace']
+    if dest in SHARED:
         return None
     if dest == 'hoop_overlap':
         return ['outlines', 'handfill', 'both', 'crewel', 'cross-outline']
     if dest in crewel.OPTION_DESTS:
         return ['crewel']
-    extra = ['crewel'] if dest in crewel.SHARED_DESTS else []
+    if dest in lace.OPTION_DESTS:
+        return ['lace']
+    extra = (['crewel'] if dest in crewel.SHARED_DESTS else []) + (['lace'] if dest in lace.SHARED_DESTS else [])
     if dest == 'outline_color':
         return ['both', 'cross-outline', 'cross-lines'] + extra
     if dest in crossstitch.OPTION_DESTS:
@@ -448,6 +477,8 @@ def convert_hoopings(path, opts):
 
 def convert(path, opts):
     """run the converter with cleaned options; JSON-ready result for the page"""
+    if opts.get('hoopings') and opts.get('mode') == 'lace':
+        raise UserError(400, 'Lace is sewn in one hooping: untick "Bigger than the hoop"')
     if opts.get('hoopings'):
         return convert_hoopings(path, opts)
     opts = {k: v for k, v in opts.items() if k != 'name'}
