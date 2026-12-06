@@ -28,7 +28,8 @@ What it does with an SVG that has a `fills` layer (and optionally `outlines`):
                    middle-sized ones get seeding (pairs of short stitches at
                    random angles). Kagu-style drawings rarely have such areas.
   knots            small round solid areas (flower centres, berries) get
-                   imitation French knots (5-spoke stars, 0.75 mm apart).
+                   imitation French knots: double five-point stars, 1.6 mm
+                   across, 2 mm apart, stitches >= 1.3 mm, no needle hole used twice.
   outlines         the outlines layer on top in stem stitch (--line stem).
   few trims        travel between pieces runs under colours sewn later, under
                    the outlines and over not-yet-sewn parts of its own colour;
@@ -62,6 +63,9 @@ import svg2pes
 ROW_SPACING = 0.42      # mm between rows of long-and-short
 STITCH_MIN, STITCH_MAX = 2.0, 5.5   # mm; Brother machines take far longer, but long floats snag
 OVERSHOOT = 1.2         # mm a row may reach into the neighbour colour (ragged tone border)
+KNOT_R = 0.8            # mm radius of an imitation French knot (stitches 1.3-1.5 mm)
+KNOT_SPACING = 2.0      # mm between knot centres
+KNOT_HOLE_GAP = 0.35    # mm: a knot's needle holes keep this far from other knots' holes
 MAX_VISIBLE_TRAVEL = 3.0  # mm of travel on top of sewn work / bare fabric before a trim
 
 PATTERN_CHOICES = ('auto', 'trellis', 'lattice', 'brick', 'seeding', 'none')
@@ -290,22 +294,37 @@ def split_compact(m, ppmm, max_area=200.0, max_elong=1.6, min_area=12.0, min_sol
     return m & ~kn, kn
 
 
-def knots(m, ppmm, rng, spacing=0.75, r=0.45, spokes=5):
-    """imitation French knots: small stars (centre-out-centre spokes) packed in m"""
+def knots(m, ppmm, rng, spacing=KNOT_SPACING, r=KNOT_R):
+    """imitation French knots packed in m: small double pentagrams (see _knot).
+    Knots are placed so that no needle hole comes closer than KNOT_HOLE_GAP to a hole
+    of a knot already placed: the fabric is never pierced twice in the same spot."""
     if not m.any():
         return []
-    er = ndi.binary_erosion(m, iterations=max(1, int(0.4 * ppmm)))
+    er = ndi.binary_erosion(m, iterations=max(1, int(0.7 * r * ppmm)))
     if not er.any():
         er = m
-    ys, xs = np.nonzero(er)
-    G = Grid(spacing)
+    H, W = er.shape
+    holes = Grid(max(KNOT_HOLE_GAP, 0.5))
     out = []
-    for k in rng.permutation(len(xs)):
-        x = (xs[k] + 0.5) / ppmm; y = (ys[k] + 0.5) / ppmm
-        if G.near(x, y, spacing):
+    # hexagonal grid with a random offset and a little jitter: packs like French knots do
+    ox, oy = rng.uniform(0, spacing, 2)
+    rows = np.arange(oy, H / ppmm, spacing * math.sqrt(3) / 2)
+    cand = [(x + (i % 2) * spacing / 2, y) for i, y in enumerate(rows)
+            for x in np.arange(ox, W / ppmm, spacing)]
+    for x, y in cand:
+        x += rng.uniform(-0.03, 0.03) * spacing; y += rng.uniform(-0.03, 0.03) * spacing
+        iy, ix = int(y * ppmm), int(x * ppmm)
+        if not (0 <= iy < H and 0 <= ix < W and er[iy, ix]):
             continue
-        G.add(x, y, 0)
-        out.append(_star(x, y, r, spokes, rng))
+        for _ in range(12):                    # turn it until it keeps clear of nearby holes
+            seq = _knot(x, y, r, rng)
+            if not any(holes.near(px, py, KNOT_HOLE_GAP) for px, py in seq):
+                break
+        else:
+            continue
+        for px, py in seq:
+            holes.add(px, py, 0)
+        out.append(seq)
     return out
 
 
@@ -430,13 +449,20 @@ def _cross(X, d1, d2, r):
     return [tuple(X - b1 * r), tuple(X + b1 * r), tuple(X), tuple(X - b2 * r), tuple(X + b2 * r)]
 
 
-def _star(x, y, r, spokes, rng):
-    """imitation French knot: centre-out-centre spokes in star order"""
+def _knot(x, y, r, rng):
+    """imitation French knot: two five-point stars ({5/2} star polygons) on a circle of
+    radius r, the second turned 36 degrees. Every stitch is a chord of 1.3-1.5 mm through
+    the middle, so the thread piles up in the centre while the needle only goes in on the
+    circle, each hole once (the two start holes twice). The old 5-spoke star went
+    in and out of the centre 6 times with 0.45 mm stitches: the top thread could not
+    lock on such short stitches (loops on the back) and the same piece of thread was
+    sawn back and forth in the needle eye until it frayed and broke."""
     a0 = rng.uniform(0, 2 * math.pi)
-    seq = [(x, y)]
-    for j in range(spokes):
-        a = a0 + j * 4 * math.pi / spokes
-        seq += [(x + r * math.cos(a), y + r * math.sin(a)), (x, y)]
+    seq = []
+    for a1 in (a0, a0 + 3 * math.pi / 5):          # second star starts 108 deg on: 1.4 mm hop
+        for j in range(6):
+            a = a1 + j * 4 * math.pi / 5
+            seq.append((x + r * math.cos(a), y + r * math.sin(a)))
     return seq
 
 
@@ -454,14 +480,14 @@ def trellis(m, ppmm, rng, spacing=3.2, tie=0.45):
     return laid, ties
 
 
-def lattice(m, ppmm, rng, spacing=3.2, r=0.5):
+def lattice(m, ppmm, rng, spacing=3.2, r=KNOT_R):
     """lattice couched with French knots (plates 3 and 18): the trellis grid, a knot
     tying every crossing and a knot in the centre of every other square"""
     if not m.any():
         return [], []
     laid, cross, cent = _grid(m, ppmm, rng, spacing)
-    tops = [_star(X[0], X[1], r, 5, rng) for X, _, _ in cross]
-    tops += [_star(C[0], C[1], r, 5, rng) for C, par in cent if par == 0]
+    tops = [_knot(X[0], X[1], r, rng) for X, _, _ in cross]
+    tops += [_knot(C[0], C[1], r, rng) for C, par in cent if par == 0]
     return laid, tops
 
 
@@ -762,6 +788,10 @@ def build(args):
                     clean.append(q)
             pat.add_stitch_absolute(pe.JUMP, (clean[0][0] - cx) * U, (clean[0][1] - cy) * U)
             sp.append((clean[0][0], clean[0][1], 'jump')); ti_.append(idx)
+            xy = np.array([q[:2] for q in clean], float)
+            # tie-in and tie-off: without them the trim pulls the tail of the last stitch out
+            clean = ([(q[0], q[1], 'lock') for q in svg2pes.lock(xy, True)[:-1]] + clean
+                     + [(q[0], q[1], 'lock') for q in svg2pes.lock(xy, False)])
             for x, y, k in clean:
                 pat.add_stitch_absolute(pe.STITCH, (x - cx) * U, (y - cy) * U)
                 sp.append((x, y, k)); ti_.append(idx)

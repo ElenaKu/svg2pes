@@ -10,7 +10,7 @@ with the numbered parts, the sewing order and where the hoop centre goes for eac
 
 How the parts are joined
 
-  * Cross-stitch (charts and --mode cross / cross-outline). The parts meet along an
+  * Cross-stitch (charts and --mode cross / cross-outline / cross-lines). The parts meet along an
     irregular staircase of cells, not a straight line, and the staircase prefers the
     borders between colours, so a small shift is hard to see. The crosses on the seam
     are shared: the first hooping sews only their bottom leg "/", the next hooping sews
@@ -49,7 +49,7 @@ HOOPS = {'4x4': (100.0, 100.0), '5x7': (130.0, 180.0), '6x10': (160.0, 260.0),
 MARK_ARM = 2.0          # mm, arm of a "+" registration mark
 MARK_IN = 2.0           # mm, how far past the overlap a mark sits inside the next part
 U = 10.0                # mm -> PES units (0.1 mm)
-CROSS_MODES = ('cross', 'cross-outline')
+CROSS_MODES = ('cross', 'cross-outline', 'cross-lines')
 
 
 def add_arguments(ap):
@@ -512,6 +512,13 @@ def _svg_cross(args, src):
     import handfill
     cell = float(args.cross)
     ppmm = min(float(args.ppmm), 12.0)
+    if args.mode == 'cross-lines':
+        # only the outlines layer, as lines of crosses in --outline-color
+        mask, w_mm, h_mm = svg2pes.rasterize(src, args.layer, args.size, ppmm)
+        on, _, _ = crossstitch.line_cells(mask, ppmm, cell, w_mm, h_mm, args)
+        if not on.any():
+            raise SystemExit('nothing to embroider in the outlines layer (try a smaller --cross)')
+        return np.where(on, 0, -1).astype(np.int32), [tuple(handfill._hexrgb(args.outline_color))], cell, None
     groups = handfill.fill_groups(src, args.fills_layer)
     try:
         opolys, _ = svg2pes.outline_polygons(src, args.layer)
