@@ -11,6 +11,7 @@ import argparse
 import base64
 import io
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -37,7 +38,7 @@ class UserError(Exception):
 
 
 # options that are internal to the CLI and never shown in the form
-HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers',
+HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
           'hoop'}   # the hoop comes from the page's hoop picker
 # shown at the top of the form, in this order; everything else goes to "advanced"
 PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'colors', 'hand_style', 'angle',
@@ -640,6 +641,7 @@ def _view_pes(path):
                  name=str(pat.extras.get('Name') or ''), version=pat.extras.get('version'))
     return {
         'viewed': True,
+        'pes': base64.b64encode(data).decode(),     # for "Download" in another format
         'stats': _jsonable(stats),
         'path': {'x': xs, 'y': ys, 'k': ks, 'kinds': kinds, 'c': cs, 'palette': palette},
         'canvas_mm': [max(1.0, (x1 - x0) / 10), max(1.0, (y1 - y0) / 10)],
@@ -650,3 +652,34 @@ def _view_pes(path):
 def view_pes(path):
     """read a PES embroidery file for the viewer: stitch path, threads and statistics"""
     return run(_view_pes, path)
+
+def export(req):
+    """the downloaded file in another format (svg2pes.FORMATS), made from the PES the
+    page already has, so changing the format needs no new conversion.
+    req: {format, pes (base64)} for one design, or {format, base, hoopings: {parts:
+    [{number, pes}], plan (data URL), lines}} for all hoopings (a ZIP).
+    Returns {name: suffix with extension, data: base64}"""
+    import zipfile
+    fmt = str(req.get('format') or 'pes').lower()
+    if fmt not in svg2pes.FORMATS:
+        raise UserError(400, f'Unknown format {fmt}')
+    try:
+        if 'hoopings' in req:
+            hp = req['hoopings']
+            base = re.sub(r'[^\w.-]+', '_', str(req.get('base') or 'design'))[:60] or 'design'
+            lines = [str(ln) for ln in hp['lines']]
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+                for p in hp['parts']:
+                    pes_name = os.path.basename(str(p.get('file') or f'{base}_part{int(p["number"])}.pes'))
+                    name = os.path.splitext(pes_name)[0] + '.' + fmt
+                    z.writestr(name, svg2pes.export(base64.b64decode(p['pes']), fmt))
+                    lines = [ln.replace(pes_name, name) for ln in lines]   # the guide names the part files
+                kind = 'tiles' if hp.get('tiles') else 'hoopings'
+                z.writestr(f'{base}_{kind}.png', base64.b64decode(hp['plan'].split(',', 1)[-1]))
+                z.writestr(f'{base}_{kind}.txt', '\r\n'.join(lines) + '\r\n')
+            return {'name': f'_{kind}.zip', 'data': base64.b64encode(buf.getvalue()).decode()}
+        data = svg2pes.export(base64.b64decode(req['pes']), fmt)
+    except (KeyError, TypeError, ValueError) as e:
+        raise UserError(400, f'Could not make the {fmt.upper()} file: {e}')
+    return {'name': '.' + fmt, 'data': base64.b64encode(data).decode()}

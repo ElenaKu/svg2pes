@@ -958,6 +958,57 @@ def write_pes(pat, out, brand='design'):
     return th
 
 
+# Output formats besides PES. Every mode builds a PES; export() rewrites it in the
+# format of another machine brand with pyembroidery (same settings as Ink/Stitch:
+# explicit trims, a jump after every trim). Checked by reading each file back:
+# stitches, colour changes and trims (other than the ones at a colour change, which
+# the machine cuts anyway) are kept in every format.
+FORMATS = {
+    'pes': 'PES: Brother, Baby Lock (PES v6, thread colours and names)',
+    'dst': 'DST: Tajima and almost every other machine (no thread colours: set them on the machine)',
+    'jef': 'JEF: Janome, Elna (colours rounded to the Janome thread chart)',
+    'exp': 'EXP: Melco, Bernina (no thread colours)',
+    'vp3': 'VP3: Husqvarna Viking, Pfaff (thread colours kept)',
+    'xxx': 'XXX: Singer (thread colours kept)',
+    'pec': 'PEC: older Brother machines (the stitch part of a PES)',
+}
+EXPORT_SETTINGS = {'trims': True, 'full_jump': True}
+
+
+def export(pes, fmt='pes'):
+    """the PES bytes rewritten in format fmt (a FORMATS key); bytes"""
+    fmt = (fmt or 'pes').lower()
+    if fmt not in FORMATS:
+        raise ValueError(f'unknown format {fmt}: use one of {", ".join(FORMATS)}')
+    if fmt == 'pes':
+        return pes
+    pat = pe.read_pes(io.BytesIO(pes))
+    buf = io.BytesIO()
+    getattr(pe, 'write_' + fmt)(pat, buf, dict(EXPORT_SETTINGS))
+    return buf.getvalue()
+
+
+def export_file(pes_path, fmt, out_path=None):
+    """rewrite a PES file on disk in format fmt; returns the new path (the PES is removed
+    when the new file has another name)"""
+    out_path = out_path or os.path.splitext(pes_path)[0] + '.' + fmt
+    with open(pes_path, 'rb') as f:
+        data = export(f.read(), fmt)
+    with open(out_path, 'wb') as f:
+        f.write(data)
+    if os.path.abspath(out_path) != os.path.abspath(pes_path):
+        os.remove(pes_path)
+    return out_path
+
+
+def output_format(args):
+    """--format, or the output file's extension when it names a known format"""
+    if getattr(args, 'format', None):
+        return args.format
+    ext = os.path.splitext(args.output or '')[1].lower().lstrip('.')
+    return ext if ext in FORMATS else 'pes'
+
+
 def print_threads(stats):
     for line in threads.describe(stats.get('threads')):
         print(line)
@@ -1061,7 +1112,10 @@ def build_parser():
     """all converter options; the web UI builds its form from this parser"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('input', help='SVG drawing, or a Pattern Maker cross-stitch chart (.xsd), '
-                    'or a ready-made lace frame: oval, square, rhombus, circle'); ap.add_argument('output', nargs='?', help='default: same name as input, .pes')
+                    'or a ready-made lace frame: oval, square, rhombus, circle'); ap.add_argument('output', nargs='?', help='default: same name as input, with the extension of --format')
+    ap.add_argument('--format', choices=list(FORMATS), default=None,
+                    help='output file format: ' + '; '.join(FORMATS.values()) +
+                         '. Default: the extension of the output file, else pes')
     ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'cross-lines', 'crewel', 'lace'], default='outlines',
                     help='outlines: running stitch along the outlines layer (default); '
                          'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py); '
@@ -1132,7 +1186,7 @@ def default_options():
     """{dest: default} for every converter option (no input/output)"""
     ap = build_parser()
     return {a.dest: a.default for a in ap._actions
-            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'save_layers')}
+            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format')}
 
 
 def convert(svg_path, **options):
@@ -1211,11 +1265,19 @@ def main():
         args.mode = 'lace'
         if not args.output:
             args.output = os.path.basename(shape_tmp).split('_')[0] + '_lace.pes'
+    # every mode writes a PES; another --format is made from it at the end
+    args.format = output_format(args)
+    want = args.output
+    if args.output:
+        args.output = os.path.splitext(args.output)[0] + '.pes'
     try:
-        return _main(args)
+        _main(args)
     finally:
         if shape_tmp:
             os.remove(shape_tmp)
+    if args.format != 'pes' and not args.hoopings and not args.tiles:
+        out = want if want and os.path.splitext(want)[1].lower() == '.' + args.format else None
+        print(f'{args.format.upper()}: {export_file(args.output, args.format, out)}')
 
 
 def _main(args):
