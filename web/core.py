@@ -144,7 +144,8 @@ LABELS = {
     'no_underlay': ('No underlay', 'Do not sew underlay below satin and tatami'),
     # hand-stitch fill mode (handfill.py)
     'fills_layer': ('Fills layer', 'Coloured areas, usually "fills"'),
-    'colors': ('Thread colours', 'Similar shades are merged into this many colours'),
+    'colors': ('Thread colours', 'Similar shades are merged into this many colours. Cross-stitch charts (.xsd): '
+               'starts at the number of colours in the chart; a smaller number merges similar threads'),
     'hand_style': ('Stitch style', 'All styles are soft, not a dense machine fill'),
     'angle': ('Stitch angle, °', 'From horizontal. Plus: slanting right to left (top of the stitch on the left, like \\), '
               'minus: the other way (/)'),

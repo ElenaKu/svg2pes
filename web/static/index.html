@@ -494,12 +494,15 @@ function setValue(o, v) {
   if (o.kind === 'bool') el.checked = !!v; else el.value = v === null ? '' : v;
 }
 
+let chartColors = null, svgColors = null;   // see setChartColors()
 function mode() { return $('opt_mode') ? $('opt_mode').value : 'outlines'; }
 function applyMode() {
   const m = mode();
   document.querySelectorAll('[data-modes]').forEach(el => {
     el.style.display = el.dataset.modes.split(' ').includes(m) ? '' : 'none';
   });
+  // charts: "Thread colours" stands for "Merge chart colours down to", which stays hidden
+  if (chartColors && $('opt_chart_colors')) $('opt_chart_colors').closest('.field').style.display = 'none';
 }
 
 function collect() {
@@ -508,6 +511,10 @@ function collect() {
   out.hoop = hoopField().join('x');           // the hoop for "several hoopings"
   out.name = baseName();                      // file names inside the ZIP of the hoopings
   if (chart) out.hoopings = chartBig() && chartFitValue() === 'hoop';
+  if (chart && chartColors) {                 // chart colours: merge only when fewer are asked for
+    const n = Math.round(Number(out.colors) || 0);
+    out.chart_colors = n >= 1 && n < chartColors ? n : 0;
+  }
   return out;
 }
 function hoopings() { return chart ? chartBig() && chartFitValue() === 'hoop' : !!($('opt_hoopings') && $('opt_hoopings').checked); }
@@ -622,8 +629,7 @@ async function pick(f) {
   pictureShown(false);
   $('go').disabled = false;
   setMsgs([]);
-  chart = null; chartColors = null; $('chartPick').classList.remove('on');
-  if ($('opt_chart_colors')) $('opt_chart_colors').removeAttribute('max');
+  chart = null; unsetChartColors(); $('chartPick').classList.remove('on');
   if ($('opt_hoopings')) { const f = $('opt_hoopings').closest('.field'); f.style.display = ''; applyMode(); }
   if ($('opt_chart_region')) $('opt_chart_region').value = '';
   if (isChart(f)) {                         // a cross-stitch chart is always sewn as machine cross-stitch
@@ -716,12 +722,24 @@ function showChart(j) {
   $('chartPick').classList.add('on');
   pictureShown(true);
 }
-// "Merge chart colours down to" starts at the chart's own number of colours (= keep all); lower merges
-let chartColors = null;
+// Charts: the "Thread colours" field shows the chart's own number of colours after upload (all
+// colours kept). A smaller number typed there merges similar threads down to it (sent as chart_colors).
+// The SVG value of the field is kept aside and comes back when an SVG is picked again.
 function setChartColors() {
-  const el = $('opt_chart_colors');
+  const el = $('opt_colors');
   if (!el || !chartColors) return;
+  if (svgColors === null) svgColors = el.value;
   el.value = chartColors; el.max = chartColors; el.min = '1';
+  const adv = $('opt_chart_colors');                   // the same thing; one field is enough
+  if (adv) adv.closest('.field').style.display = 'none';
+}
+function unsetChartColors() {
+  chartColors = null;
+  const el = $('opt_colors');
+  if (el) { el.removeAttribute('max'); if (svgColors !== null) el.value = svgColors; }
+  svgColors = null;
+  const adv = $('opt_chart_colors');
+  if (adv) { adv.value = 0; adv.closest('.field').style.display = ''; }
 }
 function field() { const [W, H] = hoopField(); return [W - 2 * MARGIN, H - 2 * MARGIN]; }
 function crossMax() { return Math.max(CROSS_MIN, Number($('opt_cross') && $('opt_cross').value) || 2); }
@@ -858,7 +876,7 @@ $('go').onclick = async () => {
   if (!file) return;
   if (chart) chartLayout();               // writes the chosen part into the options
   const opts = collect();
-  store('opts', Object.assign({}, opts, { chart_region: '' }));
+  store('opts', Object.assign({}, opts, { chart_region: '' }, chart && svgColors !== null ? { colors: Number(svgColors) || null, chart_colors: 0 } : {}));
   if (chart && partMode()) opts.cross = partCross();   // the part fills the hoop with the frame's cross size
   $('go').disabled = true; $('busy').classList.add('on');
   const t0 = Date.now();
