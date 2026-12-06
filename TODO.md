@@ -119,3 +119,9 @@ Tasks:
       good fusible stabilizer for cotton.
 - [ ] Outlines (cross-outline) are cut at the middle of the staircase with 1 mm overlap, not given whole to the
       later part; change if the seam shows.
+
+Alternative (Elena 2026-12-06): separate squares, each on its own fabric, sewn together by hand. Done:
+`--tiles` (`tiles.py`): equal squares, straight cuts between crosses, stitched label + cut line + seam line in
+the last thread, assembly plan, ZIP on the website.
+
+- [ ] Elena sews a 2 x 2 test and says whether the 7 mm allowance and the guide in the darkest thread suit her.
