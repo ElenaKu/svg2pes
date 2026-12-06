@@ -182,6 +182,8 @@ LABELS = {
     'chart_blends': ('Blends in charts', 'Cross-stitch charts (.xsd) only. A blend is two threads in one needle. '
                      'Split: each blended cross is sewn with both threads, one after the other, so both colours show; '
                      'one more thread change per blend. Mixed: one thread of the mixed colour'),
+    'chart_erase': ('Parts of the chart not to sew', 'Cross-stitch charts (.xsd) only: set by the chart editor '
+                    '(the Edit button under the chart): erased cells and thread colours'),
     'chart_region': ('Part of the chart to sew', 'Cross-stitch charts (.xsd) only: column, row, width, height in '
                      'chart cells. Set by dragging the hoop frame over the chart; empty = the whole chart'),
     'cross_min_piece': ('Merge pieces smaller than, crosses', 'Tiny pieces take the colour around them, '
@@ -273,6 +275,10 @@ def option_schema():
     return out
 
 
+# text options that may be long: the chart editor writes one rectangle per erased run of cells
+TEXT_LIMITS = {'chart_erase': 400_000}
+
+
 def clean_options(raw):
     """validate user options against the schema: types, choices, sane limits"""
     schema = {o['name']: o for o in option_schema()}
@@ -295,7 +301,7 @@ def clean_options(raw):
                     raise ValueError
                 v = c[0]
             else:
-                v = str(v)[:200]
+                v = str(v)[:TEXT_LIMITS.get(k, 200)]
         except (TypeError, ValueError):
             raise UserError(400, f'Invalid value for "{o["label"]}": {v!r}')
         opts[k] = v
@@ -304,6 +310,8 @@ def clean_options(raw):
         opts['name'] = re.sub(r'[^\w.-]+', '_', str(raw['name']))[:60] or 'design'   # file names in the ZIP
     if 'hoop' in raw and raw['hoop']:
         opts['hoop'] = str(raw['hoop'])[:20]          # 'WxH' mm from the page's hoop picker
+    if opts.get('mode') == 'lace':                    # lace is always one hooping: a leftover tick is ignored
+        opts['hoopings'] = opts['tiles'] = False
     smax = LIMITS['size_mm_hoopings'] if opts.get('hoopings') or opts.get('tiles') else LIMITS['size_mm']
     if 'size' in opts and not 5 <= opts['size'] <= smax:
         raise UserError(400, f'Size must be between 5 and {smax:g} mm')
@@ -411,7 +419,24 @@ def _chart_info(path):
             + '. It is sewn as machine cross-stitch, one cross per chart cell.')
     return {'layers': [], 'layer': 'outlines', 'fills_layer': 'fills', 'aspect': w / h, 'chart': True,
             'chart_box': [x0, y0, int(w), int(h)], 'chart_size': [int(ch['width']), int(ch['height'])],
-            'chart_colors': used, 'notes': [note], 'thumb': 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()}
+            'chart_colors': used, 'notes': [note], 'thumb': 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode(),
+            'chart_edit': _chart_edit_data(ch)}
+
+
+def _chart_edit_data(ch):
+    """the whole chart for the page's chart editor: cells (palette index + 1 per cell, 0 =
+    empty, little-endian uint16, base64), palette, back stitches and knots in chart cells"""
+    cells = (ch['cells'].astype(np.int32) + 1).astype('<u2')
+    pal = []
+    for p in ch['palette']:
+        name = ('blend ' + ' + '.join(b['number'] for b in p['blend'])) if p.get('blend') \
+            else (p['number'] + ' ' + p['name']).strip()
+        pal.append({'hex': p['hex'], 'name': name})
+    r = lambda v: round(float(v), 3)
+    return {'w': int(ch['width']), 'h': int(ch['height']),
+            'cells': base64.b64encode(cells.tobytes()).decode(), 'palette': pal,
+            'lines': [[r(a), r(b), r(c), r(d), int(p)] for a, b, c, d, p in ch['lines']],
+            'knots': [[r(a), r(b), int(p)] for a, b, p in ch['knots']]}
 
 
 def inspect(path, layer='', fills_layer='', mode='outlines'):
@@ -505,10 +530,6 @@ def _canvas(info):
 
 def convert(path, opts):
     """run the converter with cleaned options; JSON-ready result for the page"""
-    if opts.get('hoopings') and opts.get('mode') == 'lace':
-        raise UserError(400, 'Lace is sewn in one hooping: untick "Bigger than the hoop"')
-    if opts.get('tiles') and opts.get('mode') == 'lace':
-        raise UserError(400, 'Lace is sewn in one hooping: untick "separate squares"')
     if opts.get('tiles'):
         return convert_hoopings(path, opts)
     if opts.get('hoopings'):
