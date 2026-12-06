@@ -204,6 +204,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
             <label><input type="radio" name="chartFit" value="part" checked> <span id="cfPart">Sew a part of the chart</span></label>
             <label><input type="radio" name="chartFit" value="whole"> <span id="cfWhole">Sew the whole chart with smaller crosses</span></label>
             <label><input type="radio" name="chartFit" value="hoop"> <span id="cfHoop">Sew the whole chart in several hoopings</span></label>
+            <label><input type="radio" name="chartFit" value="tiles"> <span id="cfTiles">Sew the whole chart as separate squares, join them by hand</span></label>
           </div>
           <div class="row2" id="cfTools">
             <button class="small" type="button" id="cfSmaller" title="Smaller part, bigger crosses">Smaller part</button>
@@ -513,17 +514,23 @@ function collect() {
   for (const o of schema) out[o.name] = getValue(o);
   out.hoop = hoopField().join('x');           // the hoop for "several hoopings"
   out.name = baseName();                      // file names inside the ZIP of the hoopings
-  out.hoopings = hoopings();
+  if (chart) {
+    out.hoopings = chartBig() && chartFitValue() === 'hoop';
+    out.tiles = chartBig() && chartFitValue() === 'tiles';
+  } else { out.hoopings = boxOn('opt_hoopings'); out.tiles = boxOn('opt_tiles'); }
   if (chart && chartColors) {                 // chart colours: merge only when fewer are asked for
     const n = Math.round(Number(out.colors) || 0);
     out.chart_colors = n >= 1 && n < chartColors ? n : 0;
   }
   return out;
 }
-// "Bigger than the hoop" counts only where the form shows it: lace is always one hooping, so a box
-// left ticked from earlier work (it is remembered between visits) must not block a lace frame
-function hoopingsShown() { const f = $('opt_hoopings') && $('opt_hoopings').closest('.field'); return !!f && f.style.display !== 'none'; }
-function hoopings() { return chart ? chartBig() && chartFitValue() === 'hoop' : !!($('opt_hoopings') && $('opt_hoopings').checked && hoopingsShown()); }
+// "Bigger than the hoop" boxes count only where the form shows them: lace is always one hooping, so a
+// box left ticked from earlier work (they are remembered between visits) must not block a lace frame
+function boxOn(id) { const el = $(id), f = el && el.closest('.field'); return !!el && el.checked && f.style.display !== 'none'; }
+function hoopings() {
+  if (chart) return chartBig() && ['hoop', 'tiles'].includes(chartFitValue());
+  return boxOn('opt_hoopings') || boxOn('opt_tiles');
+}
 
 async function initOptions() {
   schema = (await api.options()).options;
@@ -533,9 +540,11 @@ async function initOptions() {
   const hoop = load('hoop'); if (hoop) { $('hoop').value = hoop.sel; $('hoopW').value = hoop.w; $('hoopH').value = hoop.h; }
   $('hoopCustom').style.display = $('hoop').value === 'custom' ? 'flex' : 'none';
   $('opt_size').addEventListener('input', () => { sizeTouched = true; chartLayout(); });
-  if ($('opt_hoopings')) $('opt_hoopings').addEventListener('change', () => {
-    if (!$('opt_hoopings').checked) fitSize();
-    else if (!chart) { const [W, H] = hoopField(); $('opt_size').value = Math.round(Math.max(W, H) * 1.8); sizeTouched = true; }
+  // "several hoopings" and "separate squares" are two ways to sew a big design: one at a time
+  for (const [id, other] of [['opt_hoopings', 'opt_tiles'], ['opt_tiles', 'opt_hoopings']]) if ($(id)) $(id).addEventListener('change', () => {
+    if ($(id).checked && $(other)) $(other).checked = false;
+    if (!hoopings()) fitSize();
+    else if (!chart && $(id).checked) { const [W, H] = hoopField(); $('opt_size').value = Math.round(Math.max(W, H) * 1.8); sizeTouched = true; }
   });
   if ($('opt_cross')) $('opt_cross').addEventListener('input', () => { if (chart) { chart.c = crossMax(); centerFrame(); chartLayout(); } });
   $('opt_layer').addEventListener('change', () => inspect());
@@ -636,7 +645,8 @@ async function pick(f) {
   $('go').disabled = false;
   setMsgs([]);
   chart = null; unsetChartColors(); $('chartPick').classList.remove('on');
-  if ($('opt_hoopings')) { const f = $('opt_hoopings').closest('.field'); f.style.display = ''; applyMode(); }
+  for (const id of ['opt_hoopings', 'opt_tiles']) if ($(id)) $(id).closest('.field').style.display = '';
+  applyMode();
   if ($('opt_chart_region')) $('opt_chart_region').value = '';
   if (isChart(f)) {                         // a cross-stitch chart is always sewn as machine cross-stitch
     if ($('opt_mode')) { $('opt_mode').value = 'cross'; applyMode(); }
@@ -763,6 +773,13 @@ function hoopCount(c) {
   if (chart.box[2] <= lc + 1 && chart.box[3] <= lr + 1) return [1, 1];
   return [Math.max(1, Math.ceil(chart.box[2] / lc - 1e-9)), Math.max(1, Math.ceil(chart.box[3] / lr - 1e-9))];
 }
+// separate squares a chart needs with crosses of c mm (as tiles.py cuts it: 1 mm free, seam allowance on every side)
+function tileCount(c) {
+  const [W, H] = hoopField(), s = Number($('opt_tile_seam') && $('opt_tile_seam').value) || 7;
+  const lim = Math.max(4, Math.floor((Math.min(W, H) - 2 - 2 * s) / c + 1e-6));
+  const tx = Math.max(1, Math.ceil(chart.box[2] / lim - 1e-9)), ty = Math.max(1, Math.ceil(chart.box[3] / lim - 1e-9));
+  return [tx, ty, Math.ceil(Math.max(chart.box[2] / tx, chart.box[3] / ty) - 1e-9)];
+}
 function frameSize() { const [cw, ch] = capAt(chart.c); return [Math.min(cw, chart.box[2]), Math.min(ch, chart.box[3])]; }
 function centerFrame() {
   const [fw, fh] = frameSize();
@@ -787,7 +804,9 @@ function chartLayout() {
   $('cfWhole').textContent = `Sew the whole chart with smaller crosses (about ${fmt(fitWhole, 2)} mm)`;
   const [hx, hy] = hoopCount(cmax);
   $('cfHoop').textContent = `Sew the whole chart in ${hx * hy} hoopings (${hx} × ${hy}) with crosses of ${fmt(cmax)} mm`;
-  if ($('opt_hoopings')) $('opt_hoopings').closest('.field').style.display = 'none';
+  const [tx, ty, tc] = tileCount(cmax);
+  $('cfTiles').textContent = `Sew the whole chart as ${tx * ty} separate squares (${tx} × ${ty}, ${fmt(tc * cmax, 0)} mm each), join them by hand`;
+  for (const id of ['opt_hoopings', 'opt_tiles']) if ($(id)) $(id).closest('.field').style.display = 'none';
   $('cfTools').style.display = part ? '' : 'none';
   $('capHint').textContent = part ? 'Drag the frame to choose the part; tap the picture outside it to choose another file'
                                   : 'Tap the picture to choose another file';
@@ -899,7 +918,7 @@ $('go').onclick = async () => {
     const n = j.path.x.length;
     $('prog').max = n; $('prog').value = n; $('prog').disabled = false; $('play').disabled = false;
     $('dlPes').disabled = false; $('dlPng').disabled = false;
-    $('dlPes').textContent = j.hoopings ? 'Download all hoopings (ZIP)' : 'Download PES';
+    $('dlPes').textContent = j.hoopings ? (j.hoopings.tiles ? 'Download all squares (ZIP)' : 'Download all hoopings (ZIP)') : 'Download PES';
     maskImg = null;
     if (j.mask) { maskImg = new Image(); maskImg.onload = draw; maskImg.src = j.mask; }
     showStats(); resetView(); draw();
@@ -917,6 +936,39 @@ function colWord(n) { return n === 1 ? 'colour' : 'colours'; }
 function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
 function setMsgs(list) { $('msgs').innerHTML = list.map(([c, t]) => `<li class="${c}">${t}</li>`).join(''); }
 
+function showTiles() {
+  const hp = result.hoopings, [W, H] = hp.field, parts = hp.parts;
+  const st = parts.reduce((a, p) => a + p.stitches, 0);
+  const tiles = [
+    [int(parts.length), `squares (${hp.grid[0]} × ${hp.grid[1]}) for the ${W}×${H} mm hoop`],
+    [`${fmt(hp.side, 1)} mm`, `each square finished; cut ${fmt(hp.side + 2 * hp.seam, 1)} mm`],
+    [`${fmt(hp.size_mm[0], 0)} × ${fmt(hp.size_mm[1], 0)}`, 'finished piece, mm'],
+    [int(st), 'stitches in all squares'],
+    ...(hp.cross_mm ? [[fmt(hp.cross_mm), 'cross size, mm']] : []),
+  ];
+  const rows = parts.map(p => `<tr><td><b>${esc(p.label)}</b></td><td>${esc(p.file)}</td>`
+    + `<td>${p.empty ? 'plain: only the guide' : int(p.stitches)}</td><td>${p.colors}</td><td>${p.design_trims}</td>`
+    + `<td><button class="small" data-part="${p.number - 1}">PES</button></td></tr>`).join('');
+  $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('')
+    + `<div style="grid-column:1/-1;overflow-x:auto"><table class="parts"><tr><th>square</th><th>file</th><th>stitches</th>`
+    + `<th>thread blocks</th><th>trims</th><th></th></tr>${rows}</table></div>`
+    + `<div style="grid-column:1/-1"><a href="${hp.plan}" target="_blank" download="${esc(baseName())}_tiles.png">`
+    + `<img src="${hp.plan}" alt="Assembly plan: the squares, their labels and how to sew them together" style="width:100%;border:1px solid #ddd;border-radius:6px"></a>`
+    + `<div class="hint">The plan to print: where every square goes and how to join them. It is in the ZIP too.</div></div>`
+    + threadTable(parts.flatMap(p => p.threads || []).filter((t, i, a) => a.findIndex(u => u.number === t.number) === i)
+      .map((t, i) => ({ ...t, n: i + 1 })));
+  $('stats').querySelectorAll('button[data-part]').forEach(b => b.onclick = () => {
+    const p = parts[Number(b.dataset.part)];
+    download(new Blob([b64bytes(p.pes)], { type: 'application/octet-stream' }), p.file);
+  });
+  const msgs = [['ok', `Done in ${fmt(result.secs, 0)} s. ${parts.length} squares, one PES file each, every one on its own piece of fabric. `
+    + `Each file ends with a guide in its last thread: the label (A1 is top left) in the seam allowance, the cut line and the seam line. `
+    + `Cut the squares on the outer line and sew them together by hand along the seam lines.`]];
+  for (const p of parts) if (!p.fits) msgs.push(['err', `Square ${esc(p.label)} is ${fmt(p.bbox_mm[0])}×${fmt(p.bbox_mm[1])} mm and does not fit the ${W}×${H} mm hoop.`]);
+  for (const p of parts) if (p.design_trims > 10) msgs.push(['warn', `Square ${esc(p.label)} has ${p.design_trims} jumps with trims.` + (hp.cross_mm ? ' Fewer thread colours means fewer trims.' : '')]);
+  for (const n of result.stats.layer_notes || []) msgs.push(['ok', 'Layers: ' + esc(n)]);
+  setMsgs(msgs);
+}
 function showHoopings() {
   const hp = result.hoopings, [W, H] = hp.field, parts = hp.parts;
   const st = parts.reduce((a, p) => a + p.stitches, 0);
@@ -969,7 +1021,7 @@ function b64bytes(b64) {
 }
 
 function showStats() {
-  if (result.hoopings) return showHoopings();
+  if (result.hoopings) return result.hoopings.tiles ? showTiles() : showHoopings();
   const s = result.stats;
   const [bw, bh] = s.bbox_mm;
   const [W, H] = hoopField();
@@ -1027,7 +1079,7 @@ function download(blob, name) {
 const baseName = () => (file ? file.name.replace(/\.(svg|xsd)$/i, '') : 'design');
 $('dlPes').onclick = () => {
   if (result.hoopings) {
-    download(new Blob([b64bytes(result.hoopings.zip)], { type: 'application/zip' }), baseName() + '_hoopings.zip');
+    download(new Blob([b64bytes(result.hoopings.zip)], { type: 'application/zip' }), baseName() + (result.hoopings.tiles ? '_tiles.zip' : '_hoopings.zip'));
     return;
   }
   const bin = atob(result.pes), u8 = new Uint8Array(bin.length);
@@ -1067,7 +1119,7 @@ function worldBox() {
   if (result.hoopings) {
     const [W, H] = result.hoopings.field, show = $('showHoop').checked;
     let x0 = 0, y0 = 0, x1 = cw, y1 = ch;
-    if (show) for (const p of result.hoopings.parts) {
+    if (show && !result.hoopings.tiles) for (const p of result.hoopings.parts) {
       x0 = Math.min(x0, p.centre[0] - W / 2); y0 = Math.min(y0, p.centre[1] - H / 2);
       x1 = Math.max(x1, p.centre[0] + W / 2); y1 = Math.max(y1, p.centre[1] + H / 2);
     }
@@ -1095,7 +1147,11 @@ function draw() {
   const [cw, ch] = result.canvas_mm;
   const P = result.path, n = Number($('prog').value), kinds = P.kinds;
   const dpr = window.devicePixelRatio || 1;
-  if ($('showHoop').checked && result.hoopings) {
+  if ($('showHoop').checked && result.hoopings && result.hoopings.tiles) {
+    // separate squares: their labels (the squares themselves show by their cut lines)
+    ctx.fillStyle = '#c2185b'; ctx.font = `bold ${14 * dpr / k}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const p of result.hoopings.parts) ctx.fillText(p.label, p.centre[0], p.centre[1]);
+  } else if ($('showHoop').checked && result.hoopings) {
     const [W, H] = result.hoopings.field;
     const PC = ['#c2185b', '#1976d2', '#388e3c', '#f57c00', '#7b1fa2', '#00838f', '#5d4037', '#c62828', '#303f9f'];
     ctx.setLineDash([6 / k * dpr, 4 / k * dpr]); ctx.lineWidth = 1.2 * dpr / k;
