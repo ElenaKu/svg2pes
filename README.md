@@ -226,6 +226,23 @@ hoop centre goes for each part (in mm from the top-left corner of the design) an
 - On the website: tick "Bigger than the hoop" (for charts: "Sew the whole chart in several hoopings"),
   download everything as one ZIP.
 
+## Thread brands (`--threads` option)
+
+By default the PES keeps the exact design colours. With a brand, every colour is replaced by the nearest
+thread of that brand's colour card (CIEDE2000 difference), the PES thread list gets the brand, the colour
+number and its name, and the program prints the list of spools to buy:
+
+```
+py svg2pes.py flower.svg --mode both --threads madeira-polyneon    # Madeira Polyneon 40 (polyester)
+py svg2pes.py flower.svg --mode both --threads madeira-rayon       # Madeira Classic Rayon 40
+py svg2pes.py flower.svg --mode both --threads floriani            # Floriani Polyester
+```
+
+Works in every mode and with `--hoopings` (the plan lists the threads of each part). Embroidery software
+(PE-Design, Embrilliance, Ink/Stitch) shows the brand numbers; the machine screen may still show the
+nearest colour of its own Brother chart, so use the printed list. The colour values are screen
+approximations from the Ink/Stitch thread palettes (GPL-3.0): check a real shade card before buying.
+
 ## Web interface
 
 In the browser: load an SVG, choose the hoop and settings, view the preview and the route, download the PES.

@@ -825,7 +825,7 @@ def convert(svg_path, **options):
     args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
     pat, sp, ti_, pal_hex, stats, cl, palette, T = build(args)
     buf = io.BytesIO()
-    pe.write_pes(pat, buf, svg2pes.pes_settings())
+    stats['threads'] = svg2pes.write_pes(pat, buf, opts['threads'])
     data = buf.getvalue()
     stats.update(svg2pes.stitch_stats(pe.read_pes(io.BytesIO(data))))
     return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti_, palette=pal_hex,
@@ -836,7 +836,7 @@ def run_cli(args):
     """svg2pes.py --mode crewel and crewel.py: write the PES and the two previews"""
     out = args.output or os.path.splitext(args.input)[0] + '_crewel.pes'
     pat, sp, ti_, pal_hex, stats, cl, palette, T = build(args)
-    pe.write_pes(pat, out, svg2pes.pes_settings())
+    stats['threads'] = svg2pes.write_pes(pat, out, args.threads)
     stats.update(svg2pes.stitch_stats(pe.read_pes(out)))
     print(f'wrote {out}')
     print(f"  size {stats['bbox_mm'][0]:.1f} x {stats['bbox_mm'][1]:.1f} mm, {stats['stitches']} stitches, "
@@ -846,6 +846,7 @@ def run_cli(args):
     print(f"  open fillings mm2: " + ', '.join(f"{k} {stats[k + '_mm2']}" for k in PATTERN_CHOICES[1:-1]))
     print(f"  needle: at most {stats['needle_hits_max']} hits in one 0.3 mm spot, "
           f"{stats['spots_hit_6plus']} spots hit 6+ times (knot centres)")
+    svg2pes.print_threads(stats)
     if not args.no_preview:
         base = os.path.splitext(args.preview or out)[0]
         if base.endswith('_preview'):

@@ -51,6 +51,7 @@ import pyembroidery as pe
 import fills
 import layers
 import styles
+import threads
 
 
 # ----------------------------------------------------------------------------
@@ -949,6 +950,19 @@ def pes_settings():
     return {'pes version': 6, 'max_stitch': int(MACHINE_MAX_STITCH_MM * 10)}
 
 
+def write_pes(pat, out, brand='design'):
+    """write the PES (file path or stream) with the threads of --threads brand
+    (threads.py); returns the thread list in sewing order"""
+    th = threads.apply(pat, brand)
+    pe.write_pes(pat, out, pes_settings())
+    return th
+
+
+def print_threads(stats):
+    for line in threads.describe(stats.get('threads')):
+        print(line)
+
+
 def needle_hits(pat, cell_mm=0.3):
     """(most needle penetrations in one 0.3 mm spot, number of spots hit 6+ times).
     Brother warns that 3+ stitches on top of each other can break thread or needle;
@@ -1096,6 +1110,7 @@ def build_parser():
     ap.add_argument('--no-underlay', action='store_true', help='no underlay under fills')
     ap.add_argument('--preview', help='preview PNG path (default: <output>_preview.png)')
     ap.add_argument('--no-preview', action='store_true')
+    threads.add_arguments(ap)
     import handfill
     handfill.add_arguments(ap)
     import crossstitch
@@ -1150,7 +1165,7 @@ def convert(svg_path, **options):
             args = argparse.Namespace(input=src, output=None, preview=None, no_preview=True, **opts)
             pat, sp, stats, mask = build(args)
             buf = io.BytesIO()
-            pe.write_pes(pat, buf, pes_settings())
+            stats['threads'] = write_pes(pat, buf, opts['threads'])
             data = buf.getvalue()
             stats.update(stitch_stats(pe.read_pes(io.BytesIO(data))))
             res = dict(pes=data, stats=stats, stitch_pts=sp, mask=mask)
@@ -1216,7 +1231,7 @@ def main():
 
 def run_outlines(args, name):
     pat, sp, stats, mask = build(args)
-    pe.write_pes(pat, args.output, pes_settings())
+    stats['threads'] = write_pes(pat, args.output, args.threads)
     # also verify by reading back
     back = pe.read(args.output)
     ss = stitch_stats(back)
@@ -1229,7 +1244,9 @@ def run_outlines(args, name):
     if args.preview:
         print(f'preview: {args.preview}')
     for k, v in stats.items():
-        print(f'{k}: {v:.2f}' if isinstance(v, float) else f'{k}: {v}')
+        if k != 'threads':
+            print(f'{k}: {v:.2f}' if isinstance(v, float) else f'{k}: {v}')
+    print_threads(stats)
 
 
 if __name__ == '__main__':
