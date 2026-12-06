@@ -354,14 +354,95 @@ def colour_route(cells, colour, later, pos, passes, budget, kinds=None):
     return pieces, pos
 
 
-def colour_order(cells, light_to_dark, passes, budget, max_search=6, kinds=None):
+# a thread change (the machine stops, the thread is changed by hand) counts as this many trims
+STOP_COST = 2.0
+
+
+def backstitch_cells(lines, knots, shape):
+    """{colour: set of (i, j)}: the cells under the back stitches and knots of each colour.
+    A back stitch along a cell edge lies on both cells beside it, a slanted one on the cells
+    it crosses; the end points (shared corners, needle holes of the crosses) do not count."""
+    rows, cols = shape
+    out = {}
+    eps = 1e-6
+    for x1, y1, x2, y2, c in lines:
+        s = out.setdefault(c, set())
+        n = max(2, int(math.ceil(max(abs(x2 - x1), abs(y2 - y1)) * 4)))
+        for k in range(1, n):
+            t = k / n
+            x, y = x1 + (x2 - x1) * t, y1 + (y2 - y1) * t
+            for i in {math.floor(x - eps), math.floor(x + eps)}:
+                for j in {math.floor(y - eps), math.floor(y + eps)}:
+                    if 0 <= i < cols and 0 <= j < rows:
+                        s.add((i, j))
+    for x, y, c in knots:
+        s = out.setdefault(c, set())
+        for i in range(math.floor(x - 0.5), math.floor(x + 0.5) + 1):
+            for j in range(math.floor(y - 0.5), math.floor(y + 0.5) + 1):
+                if 0 <= i < cols and 0 <= j < rows:
+                    s.add((i, j))
+    return out
+
+
+def backstitch_needs(cells, bs_cells):
+    """{colour: frozenset of cross colours under its back stitches}: the back stitches of a
+    colour can follow its own crosses in the same thread (no stop) once these are sewn."""
+    return {c: frozenset(int(cells[j, i]) for i, j in pts if cells[j, i] >= 0) for c, pts in bs_cells.items()}
+
+
+def stops_for(order, needs, solo=()):
+    """thread changes that back stitches add to a cross colour order: one for each colour whose
+    back stitches cannot follow its crosses right away (crosses under them still to come)."""
+    done, extra = set(), 0
+    for c in order:
+        done.add(c)
+        if c in needs and (c in solo or not needs[c] <= done):
+            extra += 1
+    return extra
+
+
+def order_for_backstitch(order, needs, solo=(), rank=None):
+    """Local search on a cross colour order (too many colours for the exact search): move
+    single colours so that more back stitch colours follow their own crosses, each move
+    must save a thread change; on a tie keep the order closest to the given one."""
+    order = list(order)
+    rank = rank or {c: n for n, c in enumerate(order)}
+
+    def inv(o):
+        return sum(1 for a in range(len(o)) for b in range(a + 1, len(o)) if rank[o[a]] > rank[o[b]])
+
+    best = (stops_for(order, needs, solo), inv(order))
+    for _ in range(4 * len(order)):
+        improved = None
+        for a in range(len(order)):
+            for b in range(len(order)):
+                if a == b:
+                    continue
+                o = order[:a] + order[a + 1:]
+                o.insert(b, order[a])
+                key = (stops_for(o, needs, solo), inv(o))
+                if key[0] < best[0] and (improved is None or key < improved[0]):
+                    improved = (key, o)
+        if improved is None:
+            break
+        best, order = improved
+    return order
+
+
+def colour_order(cells, light_to_dark, passes, budget, max_search=6, kinds=None, needs=None, solo=()):
     """Sewing order of the colours. The crosses do not overlap, so the order only
     decides which colours can hide travel under the ones sewn after them: pick the
     order with the fewest pieces (= trims), on a tie the one closest to light ->
-    dark. Exact search over subsets (k * 2^(k-1) routes) up to max_search colours."""
+    dark. Exact search over subsets (k * 2^(k-1) routes) up to max_search colours.
+    needs: {colour: cross colours under its back stitches} (see backstitch_needs): a colour
+    whose back stitches can follow its crosses saves a thread change (STOP_COST trims);
+    solo: colours whose back stitches never share their thread (blends)."""
     k = len(light_to_dark)
-    if k <= 1 or k > max_search or budget <= 0:
+    needs = needs or {}
+    if k <= 1:
         return light_to_dark
+    if k > max_search or budget <= 0:
+        return order_for_backstitch(light_to_dark, needs, solo) if needs else light_to_dark
     rank = {c: n for n, c in enumerate(light_to_dark)}
     full = frozenset(light_to_dark)
     memo = {}
@@ -384,6 +465,8 @@ def colour_order(cells, light_to_dark, passes, budget, max_search=6, kinds=None)
                 # dark thread hidden under lighter crosses shows a little: tiny penalty per inversion
                 inv = sum(1 for d in later if rank[d] < rank[c])
                 v = cost + pieces(c, later) + 0.01 * inv
+                if c in needs and (c in solo or not needs[c] <= full - later):
+                    v += STOP_COST
                 R2 = R | {c}
                 if R2 not in nxt or v < nxt[R2][0] - 1e-9:
                     nxt[R2] = (v, seq + [c])
@@ -521,12 +604,22 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
             tries += [(8 * travel, min_piece)] if travel > 0 else []
         else:
             tries += [(max(4 * travel, 10.0), mp) for mp in range(min_piece + 1, min_piece + 6)]
+    bs_cells = backstitch_cells(lines, knots, grid.shape)
+    solo = frozenset(blends)
+
+    def mm(q):
+        return (gx + q[0] * cell / 2, gy + q[1] * cell / 2)
+
     for travel_mm, mp in tries:
         cells = merge_specks(grid, mp)
+        needs = backstitch_needs(cells, bs_cells)
         budget = travel_mm / (cell * math.sqrt(2))     # in cells crossed under later colours
         order = colour_order(cells, [c for c in sorted(range(len(palette)), key=lambda c: -lab[c][0])
-                                     if (cells == c).any()], passes, budget, kinds=kinds)
-        blocks, pos = [], None          # (colour, thread rgb, thread name, pieces)
+                                     if (cells == c).any()], passes, budget, kinds=kinds, needs=needs, solo=solo)
+        # (colour, thread rgb, thread name, pieces, kind): kind 'cross' (pieces of (corner, kind))
+        # or 'line' (back stitches of the colour right after its crosses, pieces of (x, y) mm)
+        blocks, pos = [], None
+        merged = set()
         for ti, c in enumerate(order):
             later = np.isin(cells, order[ti + 1:])
             if c in blends:
@@ -540,11 +633,22 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
                 for k, (rgb_k, name_k) in enumerate(comps):
                     lk = later | (cells == c) if k < len(comps) - 1 else later
                     pieces, pos = colour_route(cells, c, lk, pos, 2, budget, kinds)
-                    blocks.append((c, rgb_k, name_k, pieces))
+                    blocks.append((c, rgb_k, name_k, pieces, 'cross'))
             else:
                 pieces, pos = colour_route(cells, c, later, pos, passes, budget, kinds)
-                blocks.append((c, palette[c], None, pieces))
-        trims = sum(len(b[3]) - 1 for b in blocks)
+                blocks.append((c, palette[c], None, pieces, 'cross'))
+                # its back stitches in the same thread, when every cross under them is sewn already
+                if c in needs and needs[c] <= set(order[:ti + 1]):
+                    mine_l = [l for l in lines if l[4] == c]
+                    mine_k = [q for q in knots if q[2] == c]
+                    r = backstitch_routes(mine_l, mine_k, cell, gx, gy, lab, pos=mm(pos) if pos else None)
+                    if r:
+                        blocks.append((c, palette[c], None, r[0][1], 'line'))
+                        last = r[0][1][-1][-1]
+                        merged.add(c)
+                        # back to grid half units for the next colour's nearest start
+                        pos = (int(round((last[0] - gx) * 2 / cell)), int(round((last[1] - gy) * 2 / cell)))
+        trims = sum(len(b[3]) - 1 for b in blocks if b[4] == 'cross')
         if max_trims <= 0 or trims <= max_trims:
             break
     cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
@@ -555,89 +659,88 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
                  cross_mm=cell, cross_passes=passes, grid=[int(cells.shape[1]), int(cells.shape[0])])
     stitch_pts, thread_idx = [], []
 
-    def mm(q):
-        return (gx + q[0] * cell / 2, gy + q[1] * cell / 2)
-
     def put(cmd, x, y):
         pat.add_stitch_absolute(cmd, (x - cx) * U, (y - cy) * U)
 
     stats.update(cross_travel_used=travel_mm, cross_min_piece_used=mp)
+    # back stitches that could not follow their crosses: at the end, light to dark
+    rest_l = [l for l in lines if l[4] not in merged]
+    rest_k = [q for q in knots if q[2] not in merged]
+    end_pos = mm(pos) if pos else None
+    for c, pieces in backstitch_routes(rest_l, rest_k, cell, gx, gy, lab, pos=end_pos):
+        blocks.append((c, palette[c], None, pieces, 'line'))
     ti, prev = -1, None
-    for c, col, tname, pieces in blocks:
+    for c, col, tname, pieces, kind in blocks:
         col = tuple(int(v) for v in col)
-        if col != prev:                 # the same thread twice in a row (a blend next to its solid): no stop
-            if ti >= 0:
+        if col != prev:                 # the same thread twice in a row (a blend next to its solid,
+            if ti >= 0:                 # back stitches after their crosses): no stop
                 pat.add_command(pe.COLOR_CHANGE)
             ti += 1
             pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'name': f'Thread {ti + 1}',
                             'hex': handfill._hex(col)})
             stats['palette'].append(dict(hex=handfill._hex(col), crosses=0, area_mm2=0.0, runs=0))
+            if kind == 'line':
+                stats['palette'][-1]['outline'] = True
             if tname:
                 stats['palette'][-1]['name'] = tname
             stats['colors'] += 1
         prev = col
+        e = stats['palette'][-1]
+        if kind == 'line':
+            e['back_stitch'] = True
+            for pi, pts in enumerate(pieces):
+                pts = np.array(pts, float)
+                if stitch_pts:
+                    put(pe.JUMP, *pts[0])
+                    stitch_pts.append((float(pts[0][0]), float(pts[0][1]), 'jump')); thread_idx.append(ti)
+                    if e['runs']:
+                        stats['jumps'] += 1; stats['trims'] += 1
+                put(pe.STITCH, *pts[0])
+                stitch_pts.append((float(pts[0][0]), float(pts[0][1]), 'start')); thread_idx.append(ti)
+                if len(pts) > 2:
+                    for q in svg2pes.lock(pts, True):
+                        put(pe.STITCH, *q)
+                for a, b in zip(pts[:-1], pts[1:]):
+                    put(pe.STITCH, *b)
+                    stitch_pts.append((float(b[0]), float(b[1]), 'line')); thread_idx.append(ti)
+                    stats['total_mm'] += math.hypot(*(b - a))
+                if len(pts) > 2:
+                    for q in svg2pes.lock(pts, False):
+                        put(pe.STITCH, *q)
+                pat.add_command(pe.TRIM)
+                e['runs'] += 1
+            stats['runs'] += len(pieces)
+            continue
         first_piece = True
         for pi, piece in enumerate(pieces):
             pts = np.array([mm(q) for q, _ in piece])
             if stitch_pts:
                 put(pe.JUMP, *pts[0])
                 stitch_pts.append((float(pts[0][0]), float(pts[0][1]), 'jump')); thread_idx.append(ti)
-                if not first_piece or stats['palette'][-1]['runs']:
+                if not first_piece or e['runs']:
                     stats['jumps'] += 1; stats['trims'] += 1
             first_piece = False
             put(pe.STITCH, *pts[0])
             stitch_pts.append((float(pts[0][0]), float(pts[0][1]), 'start')); thread_idx.append(ti)
             for q in svg2pes.lock(pts, True):
                 put(pe.STITCH, *q)
-            for (q, kind), a, b in zip(piece[1:], pts[:-1], pts[1:]):
+            for (q, kind_q), a, b in zip(piece[1:], pts[:-1], pts[1:]):
                 put(pe.STITCH, *b)
-                stitch_pts.append((float(b[0]), float(b[1]), kind)); thread_idx.append(ti)
+                stitch_pts.append((float(b[0]), float(b[1]), kind_q)); thread_idx.append(ti)
                 d = math.hypot(*(b - a))
                 stats['total_mm'] += d
-                if kind == 'travel':
+                if kind_q == 'travel':
                     stats['travel_mm'] += d; stats['travel_hidden_mm'] += d
             for q in svg2pes.lock(pts, False):
                 put(pe.STITCH, *q)
             pat.add_command(pe.TRIM)
         n = int((cells == c).sum())
-        e = stats['palette'][-1]
         e['crosses'] += n; e['area_mm2'] = round(e['crosses'] * cell * cell, 1); e['runs'] += len(pieces)
         if c in blends:
             e['blend'] = True
         stats['runs'] += len(pieces)
     stats['blends'] = len([c for c in blends if (cells == c).any()])
-    extra = backstitch_routes(lines, knots, cell, gx, gy, lab, pos=mm(pos) if pos else None)
-    nthreads = ti + 1
-    for c, pieces in extra:
-        col = palette[c]
-        pat.add_command(pe.COLOR_CHANGE)
-        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'name': f'Thread {nthreads + 1}',
-                        'hex': handfill._hex(col)})
-        ti = nthreads
-        nthreads += 1
-        for pi, pts in enumerate(pieces):
-            pts = np.array(pts, float)
-            put(pe.JUMP, *pts[0])
-            stitch_pts.append((float(pts[0][0]), float(pts[0][1]), 'jump')); thread_idx.append(ti)
-            if pi:
-                stats['jumps'] += 1; stats['trims'] += 1
-            put(pe.STITCH, *pts[0])
-            stitch_pts.append((float(pts[0][0]), float(pts[0][1]), 'start')); thread_idx.append(ti)
-            if len(pts) > 2:
-                for q in svg2pes.lock(pts, True):
-                    put(pe.STITCH, *q)
-            for a, b in zip(pts[:-1], pts[1:]):
-                put(pe.STITCH, *b)
-                stitch_pts.append((float(b[0]), float(b[1]), 'line')); thread_idx.append(ti)
-                stats['total_mm'] += math.hypot(*(b - a))
-            if len(pts) > 2:
-                for q in svg2pes.lock(pts, False):
-                    put(pe.STITCH, *q)
-            pat.add_command(pe.TRIM)
-        stats['palette'].append(dict(hex=handfill._hex(col), crosses=0, area_mm2=0.0, runs=len(pieces),
-                                     outline=True))
-        stats['colors'] += 1
-        stats['runs'] += len(pieces)
+    extra = [(b[0], b[3]) for b in blocks if b[4] == 'line']
     stats['back_stitches'] = len(lines)
     stats['knots'] = len(knots)
     pat.add_command(pe.END)
