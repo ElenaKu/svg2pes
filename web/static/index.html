@@ -177,20 +177,20 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
 <header>
   <h1>SVG → PES embroidery converter</h1>
   <p>Free and online: SVG line art to a Brother PES file in running stitch, with no jumps</p>
-  <div class="accepts">Accepts <b>SVG</b> drawings and <b>XSD</b> cross-stitch charts <span>(Pattern Maker)</span></div>
+  <div class="accepts">Accepts <b>SVG</b> drawings and <b>XSD</b> cross-stitch charts <span>(Pattern Maker)</span>, opens <b>PES</b> to view</div>
   <!--BUILD-->
 </header>
 <main>
   <section>
     <div class="panel">
       <h2>1. File</h2>
-      <div id="drop" tabindex="0" role="button" aria-label="Choose an SVG file or a cross-stitch chart">
-        <strong id="fname">Drop an SVG or XSD file here</strong>
+      <div id="drop" tabindex="0" role="button" aria-label="Choose an SVG file, a cross-stitch chart or a PES embroidery file">
+        <strong id="fname">Drop an SVG, XSD or PES file here</strong>
         <span id="fsub">or tap to choose one</span>
       </div>
       <!-- no "accept" filter: phones grey out .xsd (it has no registered file type); the file is checked after picking -->
       <input type="file" id="file">
-      <div class="hint" id="dropHint">Also reads hand cross-stitch charts from Pattern Maker (.xsd)</div>
+      <div class="hint" id="dropHint">Also reads hand cross-stitch charts from Pattern Maker (.xsd) and opens ready PES embroidery files to look at them</div>
       <div class="row2" id="shapes" role="group" aria-label="Ready-made lace frames">
         <span class="hint" style="margin:0">No drawing? Lace frame:</span>
         <button class="small" type="button" data-shape="oval">Oval</button>
@@ -276,7 +276,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
       </div>
       <div id="stage">
         <canvas id="cv"></canvas>
-        <div id="empty">Load an SVG and press “Convert”.<br>The embroidery preview will appear here.</div>
+        <div id="empty">Load an SVG and press “Convert”, or open a PES file.<br>The embroidery preview will appear here.</div>
         <div id="busy"><div><div class="spin"></div><span id="busyText">Converting…</span></div></div>
       </div>
       <div class="player">
@@ -319,6 +319,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
     <li>Choose an SVG file: line art, a coloring page, a logo outline or a drawing exported from Inkscape or Illustrator.</li>
     <li>Pick your hoop (4×4″, 5×7″, 6×10″, 8×8″, 8×12″ or a custom size) and a stitch style.</li>
     <li>Press Convert, check the preview and download the PES file for your embroidery machine.</li>
+    <li>Already have a PES file? Open it to see the stitches, the route, the threads, trims and jumps.</li>
   </ul>
   <h2>Stitch styles</h2>
   <ul>
@@ -416,6 +417,7 @@ const api = BROWSER ? {
   async convert(f, options) {
     return wcall('convert', { svg: await fileData(f), options });
   },
+  async view(f) { return wcall('view', { pes: new Uint8Array(await f.arrayBuffer()) }); },
   async export(req) { return wcall('export', { req }); },
 } : {
   async options() { return (await fetch('api/options')).json(); },
@@ -428,6 +430,7 @@ const api = BROWSER ? {
     const fd = new FormData(); fd.append('file', f); fd.append('options', JSON.stringify(options));
     return post('api/convert', fd);
   },
+  async view(f) { const fd = new FormData(); fd.append('file', f); return post('api/view', fd); },
   async export(req) {
     const r = await fetch('api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req) });
     const j = await r.json().catch(() => ({ detail: r.statusText }));
@@ -603,7 +606,7 @@ function fitSize() {
 ['hoop', 'hoopW', 'hoopH'].forEach(id => $(id).addEventListener('input', () => {
   $('hoopCustom').style.display = $('hoop').value === 'custom' ? 'flex' : 'none';
   store('hoop', { sel: $('hoop').value, w: $('hoopW').value, h: $('hoopH').value });
-  fitSize(); draw();
+  fitSize(); if (result && result.viewed) showStats(); draw();
 }));
 $('reset').onclick = () => { for (const o of schema) if (o.name !== 'layer' && o.name !== 'fills_layer') setValue(o, o.default); setChartColors(); applyMode(); fitSize(); store('opts', {}); };
 
@@ -662,11 +665,14 @@ async function pick(f) {
   let head = new Uint8Array(0);
   try { head = new Uint8Array(await f.slice(0, 65536).arrayBuffer()); } catch (e) { /* unreadable: inspect reports it */ }
   f._chart = head[0] === 0x10 && head[1] === 0x05;
-  if (!f._chart && head.length && !new TextDecoder('utf-8', { fatal: false }).decode(head).includes('<svg')) {
-    setMsgs([['err', `“${esc(f.name)}” is not an SVG drawing or an XSD cross-stitch chart. Choose an .svg or .xsd file.`]]);
+  // a PES embroidery file (by its first bytes: phones may drop the ending) is opened in the viewer
+  f._pes = String.fromCharCode(...head.slice(0, 4)) === '#PES';
+  if (!f._chart && !f._pes && head.length && !new TextDecoder('utf-8', { fatal: false }).decode(head).includes('<svg')) {
+    setMsgs([['err', `“${esc(f.name)}” is not an SVG drawing, an XSD cross-stitch chart or a PES embroidery file. Choose an .svg, .xsd or .pes file.`]]);
     return;
   }
   file = f; result = null;
+  $('go').style.display = f._pes ? 'none' : '';
   editReset(f);
   $('fname').textContent = f.name;
   $('fsub').textContent = (f.size / 1024).toFixed(0) + ' KB · tap to choose another';
@@ -680,6 +686,12 @@ async function pick(f) {
   for (const id of ['opt_hoopings', 'opt_tiles']) if ($(id)) $(id).closest('.field').style.display = '';
   applyMode();
   if ($('opt_chart_region')) $('opt_chart_region').value = '';
+  if (f._pes) {
+    $('thumbWrap').classList.remove('on'); $('thumbLayers').innerHTML = ''; thumbSvg = null;
+    $('capHint').textContent = 'A ready embroidery file: shown as it is, nothing to convert. Drop or tap above to choose another file.';
+    $('fsub').textContent = (f.size / 1024).toFixed(0) + ' KB · PES embroidery · tap to choose another';
+    return viewPes(f);
+  }
   if (isChart(f)) {                         // a cross-stitch chart is always sewn as machine cross-stitch
     if ($('opt_mode')) { $('opt_mode').value = 'cross'; applyMode(); }
     $('thumbWrap').classList.remove('on'); $('thumbLayers').innerHTML = ''; thumbSvg = null;
@@ -1005,17 +1017,8 @@ $('go').onclick = async () => {
   }, 500);
   try {
     const j = await api.convert(file, opts);
-    result = j; result.secs = (Date.now() - (t1 || t0)) / 1000;
-    $('empty').style.display = 'none';
-    const n = j.path.x.length;
-    $('prog').max = n; $('prog').value = n; $('prog').disabled = false; $('play').disabled = false;
-    $('dlPes').disabled = false; $('dlPng').disabled = false;
-    dlLabel();
-    maskImg = null;
-    if (j.mask) { maskImg = new Image(); maskImg.onload = draw; maskImg.src = j.mask; }
-    showStats(); resetView(); draw();
-    // on a phone the preview is below the settings: bring it into view
-    if (window.matchMedia("(max-width: 900px)").matches) $("stage").scrollIntoView({ behavior: "smooth", block: "start" });
+    j.secs = (Date.now() - (t1 || t0)) / 1000;
+    showResult(j);
   } catch (e) {
     setMsgs([['err', e.message]]);
   } finally {
@@ -1023,6 +1026,68 @@ $('go').onclick = async () => {
     $('busy').classList.remove('on'); $('go').disabled = false;
   }
 };
+
+function showResult(j) {
+  result = j;
+  $('empty').style.display = 'none';
+  const n = j.path.x.length;
+  $('prog').max = n; $('prog').value = n; $('prog').disabled = false; $('play').disabled = false;
+  $('dlPes').disabled = false; $('dlPng').disabled = false;
+  dlLabel();
+  maskImg = null;
+  if (j.mask) { maskImg = new Image(); maskImg.onload = draw; maskImg.src = j.mask; }
+  showStats(); resetView(); draw();
+  // on a phone the preview is below the settings: bring it into view
+  if (window.matchMedia("(max-width: 900px)").matches) $("stage").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// ------------------------------------------------------------------ PES viewer
+async function viewPes(f) {
+  $('busy').classList.add('on');
+  const tick = setInterval(() => { $('busyText').textContent = BROWSER && !pyReady ? (pyLoad || 'Loading the program…') : 'Reading the PES…'; }, 300);
+  try {
+    const j = await api.view(f);
+    if (f !== file) return;                  // another file was picked meanwhile
+    showResult(j);
+  } catch (e) {
+    if (f === file) setMsgs([['err', 'Could not read the PES file: ' + esc(e.message)]]);
+  } finally {
+    clearInterval(tick); $('busyText').textContent = 'Converting…';
+    $('busy').classList.remove('on');
+  }
+}
+function showPesStats() {
+  const s = result.stats, [bw, bh] = s.bbox_mm, [W, H] = hoopField();
+  const minutes = s.stitches / 600 + s.trims * 0.1 + s.color_changes * 0.5;
+  const tiles = [
+    [`${fmt(bw)} × ${fmt(bh)}`, 'size, mm'],
+    [int(s.stitches), 'stitches'],
+    [result.path.palette.map(h => `<i class="sw" style="background:${h}"></i>`).join(''), `${s.colors} thread ${colWord(s.colors)}, in sewing order`],
+    [int(s.color_changes), 'colour changes'],
+    [int(s.trims), 'trims'],
+    [int(s.jumps), 'jumps' + (s.loose_jumps ? ` (${s.loose_jumps} without a trim)` : '')],
+    [`${fmt(s.min_len)} / ${fmt(s.median_len)} / ${fmt(s.max_len)}`, 'stitch min / median / max, mm'],
+    [int(s.short_lt_1mm), 'stitches shorter than 1 mm'],
+    [fmt(s.total_m, 1), 'thread on top, m'],
+    [`≈ ${Math.max(1, Math.round(minutes))} min`, 'sewing time (600 st/min)'],
+  ];
+  if (s.stops) tiles.push([int(s.stops), 'machine stops']);
+  const rows = s.threads.map(t => `<tr><td>${t.n}</td><td><i class="sw" style="background:${t.hex}"></i></td>`
+    + `<td>${t.number ? `<b>${esc(t.number)}</b> ` : ''}${esc(t.name || '—')}</td><td>${esc(t.brand)}</td>`
+    + `<td>${int(t.stitches)}</td><td>${fmt(t.length_m, 1)}</td></tr>`).join('');
+  $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('')
+    + `<div style="grid-column:1/-1;overflow-x:auto"><table class="parts"><tr><th>#</th><th>colour</th><th>thread in the file</th>`
+    + `<th>chart</th><th>stitches</th><th>thread, m</th></tr>${rows}</table>`
+    + `<div class="hint">Thread names and numbers are as saved in the file; screen colours are approximate.</div></div>`;
+  const msgs = [['ok', `PES ${s.version ? 'version ' + esc(s.version) + ' ' : ''}file${s.name && s.name !== 'Untitled' ? ` “${esc(s.name)}”` : ''}: shown as it is, nothing was changed. To save it in another format (DST, JEF…), pick the format under the result and press Download.`]];
+  if (bw > W || bh > H) msgs.push(['err', `The ${fmt(bw)}×${fmt(bh)} mm design does not fit the ${W}×${H} mm hoop chosen in Settings.`]);
+  else msgs.push(['ok', `Fits the ${W}×${H} mm hoop chosen in Settings.`]);
+  if (s.loose_jumps) msgs.push(['warn', `${s.loose_jumps} jump(s) without a trim: the thread stays across the fabric and is cut by hand. Red dashes on the route.`]);
+  if (s.trims > 10) msgs.push(['warn', `Many trims (${s.trims}).`]);
+  if (s.max_len > 7) msgs.push(['warn', `${int(s.long_gt_7mm)} stitch(es) longer than 7 mm: they can snag.`]);
+  if (s.spots_hit_6plus) msgs.push(['warn', `${int(s.spots_hit_6plus)} spot(s) where the needle goes in 6 or more times (up to ${s.needle_hits_max}): fine for knots and crosses, elsewhere it can break the thread.`]);
+  setMsgs(msgs);
+}
 
 function colWord(n) { return n === 1 ? 'colour' : 'colours'; }
 function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
@@ -1114,6 +1179,7 @@ function b64bytes(b64) {
 
 function showStats() {
   if (result.hoopings) return result.hoopings.tiles ? showTiles() : showHoopings();
+  if (result.viewed) return showPesStats();
   const s = result.stats;
   const [bw, bh] = s.bbox_mm;
   const [W, H] = hoopField();
@@ -1168,7 +1234,7 @@ function download(blob, name) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-const baseName = () => (file ? file.name.replace(/\.(svg|xsd)$/i, '') : 'design');
+const baseName = () => (file ? file.name.replace(/\.(svg|xsd|pes)$/i, '') : 'design');
 // output format (pes is made by the converter; the others are rewritten from it on download)
 const FMT_HINTS = {
   pes: 'PES version 6 with the thread colours and names.',
@@ -1231,7 +1297,7 @@ const COLORS = {
   deco: '#262626', fill: '#3a3a3a', applique: '#00897b',
 };
 const LEGEND_TEXT = {
-  run: 'sewing order (blue → red)', dup: 'double pass', bridge: 'bridge', jump: 'jump',
+  run: 'sewing order (blue → red)', dup: 'double pass', bridge: 'bridge', jump: 'jump', trim: 'trim',
   travel: 'travel', underlay: 'underlay', satin: 'satin', tatami: 'tatami',
   deco: 'decorative line', fill: 'pattern fill', applique: 'appliqué',
 };
@@ -1339,7 +1405,7 @@ function draw() {
     const thin = 1.2 * dpr / k, fat = 2.4 * dpr / k;   // constant on-screen width
     for (let i = 1; i < n; i++) {
       const kd = kinds[P.k[i]];
-      if (kd === 'stop') continue;
+      if (kd === 'stop' || kd === 'trim') continue;
       ctx.beginPath(); ctx.moveTo(P.x[i - 1], P.y[i - 1]); ctx.lineTo(P.x[i], P.y[i]);
       if (kd === 'jump') { ctx.setLineDash([3 * dpr / k, 2 * dpr / k]); ctx.strokeStyle = COLORS.jump; ctx.lineWidth = thin; }
       else if (COLORS[kd]) { ctx.setLineDash([]); ctx.strokeStyle = COLORS[kd]; ctx.lineWidth = (kd === 'dup' || kd === 'bridge') ? fat : thin; }
@@ -1350,6 +1416,15 @@ function draw() {
     ctx.fillStyle = '#e53935';
     const KS = kinds.indexOf('start');
     for (let i = 0; i < n; i++) if (P.k[i] === KS) { ctx.beginPath(); ctx.arc(P.x[i], P.y[i], 3 * dpr / k, 0, 7); ctx.fill(); }
+    const KT = kinds.indexOf('trim'), t = 3.5 * dpr / k;   // trims: a small dark cross
+    if (KT >= 0) {
+      ctx.strokeStyle = '#212121'; ctx.lineWidth = 1.6 * dpr / k; ctx.beginPath();
+      for (let i = 0; i < n; i++) if (P.k[i] === KT) {
+        ctx.moveTo(P.x[i] - t, P.y[i] - t); ctx.lineTo(P.x[i] + t, P.y[i] + t);
+        ctx.moveTo(P.x[i] + t, P.y[i] - t); ctx.lineTo(P.x[i] - t, P.y[i] + t);
+      }
+      ctx.stroke();
+    }
     ctx.fillStyle = '#6a1b9a';
     const m = 4.5 * dpr / k;
     for (let i = 0; i < n; i++) if (P.k[i] === KSTOP) ctx.fillRect(P.x[i] - m, P.y[i] - m, 2 * m, 2 * m);
@@ -1370,8 +1445,10 @@ function roundRect(x, y, w, h, r) {
 
 function legend() {
   if (view !== 'route' || !result) { $('legend').innerHTML = ''; return; }
-  const ks = result.path.kinds.filter(k => LEGEND_TEXT[k]);
+  const P = result.path, has = new Set(P.k);
+  const ks = P.kinds.filter((k, i) => LEGEND_TEXT[k] && (!result.viewed || has.has(i)));
   $('legend').innerHTML = ks.map(k => {
+    if (k === 'trim') return `<span><b style="font-size:13px;line-height:1">✕</b>${LEGEND_TEXT[k]}</span>`;
     const bg = k === 'run' ? 'linear-gradient(90deg,hsl(250 85% 45%),hsl(125 85% 45%),hsl(0 85% 45%))' : COLORS[k];
     return `<span><i style="background:${bg}"></i>${LEGEND_TEXT[k]}</span>`;
   }).join('') + (result.path.kinds.includes('start') ? '<span><i style="background:#e53935;width:8px;height:8px;border-radius:50%"></i>start</span>' : '')
