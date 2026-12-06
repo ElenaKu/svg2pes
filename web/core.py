@@ -147,8 +147,8 @@ LABELS = {
     'cross_max_trims': ('Most trims', 'When a design needs more jumps with trims, travel is hidden further '
                         'and then small pieces are merged until it fits. 0: no limit'),
     'chart_colors': ('Merge chart colours down to', 'Cross-stitch charts (.xsd) only: similar threads are '
-                     'merged into this many colours, each group takes its most used thread. Fewer colours = '
-                     'fewer thread changes and trims. 0: keep every colour of the chart'),
+                     'merged into this many colours, each group takes its most used thread. Starts at the number '
+                     'of colours in the chart (all of them are kept); lower it for fewer thread changes and trims'),
     'chart_blends': ('Blends in charts', 'Cross-stitch charts (.xsd) only. A blend is two threads in one needle. '
                      'Split: each blended cross is sewn with both threads, one after the other, so both colours show; '
                      'one more thread change per blend. Mixed: one thread of the mixed colour'),
@@ -349,7 +349,8 @@ def _chart_info(path):
     img = Image.fromarray(pal[cells]).resize((w * k, h * k), Image.NEAREST)
     buf = io.BytesIO()
     img.save(buf, 'PNG', optimize=True)
-    used_set = set(cells[cells >= 0].ravel().tolist()) | {l[4] for l in ch['lines']}
+    used_set = (set(cells[cells >= 0].ravel().tolist()) | {l[-1] for l in ch['lines']}
+                | {k[-1] for k in ch['knots']})
     used = len(used_set)
     nbl = sum(1 for i in used_set if len(ch['palette'][i].get('blend') or []) > 1)
     note = (f'Cross-stitch chart: {w} × {h} crosses, {used} thread colours'
@@ -359,7 +360,7 @@ def _chart_info(path):
             + '. It is sewn as machine cross-stitch, one cross per chart cell.')
     return {'layers': [], 'layer': 'outlines', 'fills_layer': 'fills', 'aspect': w / h, 'chart': True,
             'chart_box': [x0, y0, int(w), int(h)], 'chart_size': [int(ch['width']), int(ch['height'])],
-            'notes': [note], 'thumb': 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()}
+            'chart_colors': used, 'notes': [note], 'thumb': 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()}
 
 
 def inspect(path, layer='', fills_layer='', mode='outlines'):

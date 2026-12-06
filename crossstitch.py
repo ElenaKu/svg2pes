@@ -70,7 +70,7 @@ def add_arguments(ap):
     g.add_argument('--chart-colors', type=int, default=0,
                    help='cross-stitch charts (.xsd) only: merge similar thread colours down to this many '
                         '(each group takes its most used thread). Fewer colours = fewer colour changes and '
-                        'trims (default 0 = keep every colour of the chart)')
+                        'trims (default: as many as the chart has, every colour is kept; 0 means the same)')
     g.add_argument('--chart-blends', choices=['split', 'mixed'], default='split',
                    help='cross-stitch charts (.xsd) only: blends (two threads in one needle in hand embroidery). '
                         'split = every blended cross is sewn once with each thread, both lighter, so both colours '

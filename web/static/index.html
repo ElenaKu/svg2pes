@@ -544,7 +544,7 @@ function fitSize() {
   store('hoop', { sel: $('hoop').value, w: $('hoopW').value, h: $('hoopH').value });
   fitSize(); draw();
 }));
-$('reset').onclick = () => { for (const o of schema) if (o.name !== 'layer' && o.name !== 'fills_layer') setValue(o, o.default); applyMode(); fitSize(); store('opts', {}); };
+$('reset').onclick = () => { for (const o of schema) if (o.name !== 'layer' && o.name !== 'fills_layer') setValue(o, o.default); setChartColors(); applyMode(); fitSize(); store('opts', {}); };
 
 // ------------------------------------------------------------------ file
 const drop = $('drop');
@@ -596,7 +596,8 @@ async function pick(f) {
   pictureShown(false);
   $('go').disabled = false;
   setMsgs([]);
-  chart = null; $('chartPick').classList.remove('on');
+  chart = null; chartColors = null; $('chartPick').classList.remove('on');
+  if ($('opt_chart_colors')) $('opt_chart_colors').removeAttribute('max');
   if ($('opt_hoopings')) { const f = $('opt_hoopings').closest('.field'); f.style.display = ''; applyMode(); }
   if ($('opt_chart_region')) $('opt_chart_region').value = '';
   if (isChart(f)) {                         // a cross-stitch chart is always sewn as machine cross-stitch
@@ -681,11 +682,20 @@ async function inspect(fresh) {
 const CROSS_MIN = 1.0;
 let chart = null;          // {box: [x0, y0, w, h] stitched area in chart cells, fx, fy: frame corner in it, c: cross mm}
 function showChart(j) {
+  chartColors = j.chart_colors || null;
+  setChartColors();
   chart = { box: j.chart_box, fx: 0, fy: 0, c: crossMax() };
   $('chartImg').onload = () => { chart.c = crossMax(); centerFrame(); chartLayout(); };
   $('chartImg').src = j.thumb;
   $('chartPick').classList.add('on');
   pictureShown(true);
+}
+// "Merge chart colours down to" starts at the chart's own number of colours (= keep all); lower merges
+let chartColors = null;
+function setChartColors() {
+  const el = $('opt_chart_colors');
+  if (!el || !chartColors) return;
+  el.value = chartColors; el.max = chartColors; el.min = '1';
 }
 function field() { const [W, H] = hoopField(); return [W - 2 * MARGIN, H - 2 * MARGIN]; }
 function crossMax() { return Math.max(CROSS_MIN, Number($('opt_cross') && $('opt_cross').value) || 2); }
