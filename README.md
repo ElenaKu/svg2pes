@@ -186,6 +186,20 @@ py svg2pes.py flower.svg --mode cross-outline --passes 2 --outline-color #3b2a25
 
 Also used: `--fills-layer`, `--colors` (4), `--min-area`, `--grow`, `--size`. `--cross-cover` (0.5) is the share of a cell that must be coloured to get a cross.
 
+### Outlines only, as lines of crosses (`--mode cross-lines`)
+
+Only the outlines layer, no fills and no running stitch: every line of the drawing becomes a line of crosses one cross wide, in one `--outline-color` thread (black by default), like a back line drawn on a hand cross-stitch chart.
+
+```
+py svg2pes.py flower.svg --mode cross-lines                 # -> flower_cross_lines.pes
+py svg2pes.py flower.svg --mode cross-lines --cross 1.5     # smaller crosses: more of the drawing's detail
+```
+
+- the lines are reduced to their centre line; every grid cell the centre line runs through gets a cross, then the staircase is thinned so the line is one cross wide (crosses touching at the corners). Solid ink areas wider than `--blob-width` get a cross in every cell they cover;
+- the crosses are sewn like in `--mode cross` (`--cross`, `--cross-passes`): touching crosses in one continuous run along their arms;
+- with one colour there is nothing to hide travel under, so every separate piece needs a trim. While there are more than `--cross-max-trims` (10), the closest pieces are joined with a short staircase of extra crosses across the gap (up to `--cross-travel` mm, 10);
+- works with `--hoopings` too. A fine, detailed drawing looks coarse in 2 mm crosses: try `--cross 1.5` or a bigger `--size`.
+
 ### Hand cross-stitch charts (Pattern Maker `.xsd`)
 
 A chart saved by Pattern Maker for Cross Stitch (`.xsd`) can be given instead of an SVG, on the command line and on the website. It is always sewn as machine cross-stitch: one cross per chart cell, in the chart's own thread colours (the threads are listed with their numbers and names).
