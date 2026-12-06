@@ -20,7 +20,7 @@ Convert SVG line art into a PES embroidery file for Brother and Baby Lock machin
 | Filled areas | A running stitch cannot cover an area | Black blobs wider than 0.9 mm are stitched around their outline, 0.2 mm inside the edge (half the thread width) |
 | Pull compensation | Needed for satin and fills | Not needed for running stitch |
 | Stitch count | Usually up to 10–20k for 4×4 | About 2–2.5k; sewing takes about 4–6 minutes |
-| Format | PES (Brother) | PES version 6 (opens in PE-Design, Embrilliance, Ink/Stitch). The file is read back to verify it |
+| Format | PES (Brother) | PES version 6 (opens in PE-Design, Embrilliance, Ink/Stitch). The file is read back to verify it. DST, JEF, EXP, VP3, XXX and PEC on request (`--format`) |
 
 ## Results on two test drawings
 
@@ -306,6 +306,33 @@ Works in every mode and with `--hoopings` (the plan lists the threads of each pa
 (PE-Design, Embrilliance, Ink/Stitch) shows the brand numbers; the machine screen may still show the
 nearest colour of its own Brother chart, so use the printed list. The colour values are screen
 approximations from the Ink/Stitch thread palettes (GPL-3.0): check a real shade card before buying.
+
+## Other machine formats (`--format` option)
+
+Every mode makes a PES first; `--format` rewrites it for another machine brand (with pyembroidery,
+explicit trims like Ink/Stitch). The output file's extension works too: `out.dst` means `--format dst`.
+
+| Format | Machines | Thread colours |
+|---|---|---|
+| `pes` (default) | Brother, Baby Lock | kept, with brand names (`--threads`) |
+| `dst` | Tajima, and read by almost every machine | not stored: choose the threads on the machine in the preview's order |
+| `jef` | Janome, Elna | rounded to the nearest Janome thread |
+| `exp` | Melco, Bernina | not stored |
+| `vp3` | Husqvarna Viking, Pfaff | kept |
+| `xxx` | Singer | kept |
+| `pec` | older Brother machines that ask for PEC | kept (Brother chart) |
+
+```
+py svg2pes.py flower.svg --mode both --format dst
+py svg2pes.py flower.svg flower.jef --mode cross
+py svg2pes.py big.svg --hoopings --format vp3     # one VP3 per hooping
+```
+
+Each format was checked by reading the file back: stitches, colour changes (thread changes and the
+stops of appliqué and hoopings) and trims are kept. Trims right at a colour change are dropped, because
+the machine cuts the thread there anyway. Bernina's ART and the old Husqvarna HUS/VIP formats are closed
+and can not be written. On the website, pick the format next to the Download button; changing it needs
+no new conversion.
 
 ## Web interface
 

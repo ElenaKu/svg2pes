@@ -58,6 +58,9 @@ def _call(fn, *a):
 
 _inspect = core.inspect
 
+def _export(raw):
+    return core.export(json.loads(raw))
+
 def _clean_and_convert(path, raw):
     return core.convert(path, core.clean_options(json.loads(raw)))
 `);
@@ -102,6 +105,8 @@ onmessage = async ({ data: m }) => {
         result = call('_inspect', writeSvg(m.svg), m.layer || '', m.fills_layer || '', m.mode || 'outlines');
       } else if (m.cmd === 'convert') {
         result = call('_clean_and_convert', writeSvg(m.svg), JSON.stringify(m.options || {}));
+      } else if (m.cmd === 'export') {
+        result = call('_export', JSON.stringify(m.req || {}));
       } else {
         throw new Error('unknown command ' + m.cmd);
       }
