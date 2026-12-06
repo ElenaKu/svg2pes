@@ -25,6 +25,7 @@ How the thread runs (the structure of a classic machine cross-stitch file):
     python crossstitch.py flower.svg --cross 2.5 --colors 6
     python svg2pes.py flower.svg --mode cross        # same, through the main CLI
     python svg2pes.py flower.svg --mode cross-outline   # crosses, then the outlines layer on top
+    python svg2pes.py flower.svg --mode cross-lines     # only the outlines layer, as lines of crosses
 
 Pure Python (numpy / scipy / pyembroidery), shares the colour handling of
 handfill.py (--fills-layer, --colors, --min-area, --grow, --seed).
@@ -63,7 +64,8 @@ def add_arguments(ap):
     g.add_argument('--cross-travel', type=float, default=10.0,
                    help='separate pieces of one colour closer than this, mm, are joined by travel '
                         'hidden under crosses of a later colour; farther ones get a jump with trim. '
-                        '0 = always trim (default 10)')
+                        '0 = always trim (default 10). --mode cross-lines: gaps between pieces of the line up to '
+                        'this are closed with extra crosses while there are more trims than --cross-max-trims')
     g.add_argument('--cross-min-piece', type=int, default=2,
                    help='pieces of one colour with fewer crosses than this take the colour around them, '
                         'so they need no jump and trim (default 2: single crosses; 1 = keep all)')
@@ -656,6 +658,112 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
     return pat, stitch_pts, thread_idx, stats, lbl >= 0, rgb
 
 
+def line_cells(mask, ppmm, cell, w_mm, h_mm, args):
+    """Grid cells the drawing's lines run through, as a one-cross-wide line.
+    mask: the outlines layer rasterized with a 1 mm margin (svg2pes.rasterize).
+    Thin lines are reduced to their centre line first, every cell that centre line
+    passes through gets a cross, then the staircase is thinned so that a line is one
+    cross wide (crosses touching at the corners, like a hand-charted back line).
+    Solid ink areas (wider than --blob-width) keep a cross in every cell they cover."""
+    import cv2
+    from skimage.morphology import thin
+    skel, loops, labels, _ = svg2pes.centerline(mask, ppmm, args.blob_width, args.speck)
+    centre = skel.copy()
+    for c, _lab in loops:
+        p = np.round(c[:, ::-1]).astype(np.int32).reshape(-1, 1, 2)
+        tmp = np.zeros(mask.shape, np.uint8)
+        cv2.polylines(tmp, [p], False, 1, 1)
+        centre |= tmp > 0
+    cols = max(1, math.ceil(w_mm / cell - 1e-6))
+    rows = max(1, math.ceil(h_mm / cell - 1e-6))
+    gx = 1.0 + (w_mm - cols * cell) / 2
+    gy = 1.0 + (h_mm - rows * cell) / 2
+    ys, xs = np.nonzero(centre)
+    i = np.floor((xs / ppmm - gx) / cell).astype(int)
+    j = np.floor((ys / ppmm - gy) / cell).astype(int)
+    ok = (i >= 0) & (i < cols) & (j >= 0) & (j < rows)
+    hits = np.zeros((rows, cols), np.int32)
+    np.add.at(hits, (j[ok], i[ok]), 1)
+    # a cell the centre line only clips at a corner (under ~0.2 mm of line) gets no cross
+    on = hits >= max(1, int(round(0.2 * ppmm)))
+    # keep the line connected where that dropped a corner cell: re-add cells that join pieces
+    weak = (hits > 0) & ~on
+    if weak.any():
+        ring = np.ones((3, 3), int)
+        n0 = ndi.label(on, structure=ring)[1]
+        for jj, ii in zip(*np.nonzero(weak)):
+            trial = on.copy(); trial[jj, ii] = True
+            if ndi.label(trial, structure=ring)[1] < n0:
+                on, n0 = trial, n0 - 1
+    on = thin(on)
+    # solid ink areas: a cross wherever the ink covers most of the cell
+    solid = labels > 0
+    if solid.any():
+        sg, _, _ = cell_grid(np.where(solid, 0, -1).astype(np.int32), 1, ppmm, cell, w_mm, h_mm, 0.6)
+        on |= sg >= 0
+    return on, gx, gy
+
+
+def bridge_pieces(on, max_trims, max_gap):
+    """Join separate pieces of the line with the fewest extra crosses (straight
+    staircase of crosses across the gap, at most max_gap empty cells) while there are
+    more than max_trims + 1 pieces: every separate piece costs a jump and a trim, and
+    one colour has no other crosses to hide the travel under. Closest gaps first."""
+    ring = np.ones((3, 3), int)
+    on = on.copy()
+    added = 0
+    while True:
+        lab, n = ndi.label(on, structure=ring)
+        if n <= max_trims + 1 or n <= 1:
+            return on, added
+        # distance from every cell to the largest piece, find the nearest other piece
+        sizes = np.bincount(lab.ravel()); sizes[0] = 0
+        best = None
+        for k in range(1, n + 1):
+            others = (lab > 0) & (lab != k)
+            dist, (pj, pi) = ndi.distance_transform_edt(~others, return_indices=True)
+            ks = np.nonzero(lab == k)
+            d = dist[ks]
+            m = int(np.argmin(d))
+            if best is None or d[m] < best[0]:
+                a = (ks[0][m], ks[1][m]); b = (pj[a], pi[a])
+                best = (d[m], a, b)
+        gap, a, b = best
+        if gap - 1 > max_gap:
+            return on, added
+        steps = int(max(abs(b[0] - a[0]), abs(b[1] - a[1])))
+        for t in range(1, steps):
+            q = (int(round(a[0] + (b[0] - a[0]) * t / steps)), int(round(a[1] + (b[1] - a[1]) * t / steps)))
+            if not on[q]:
+                on[q] = True; added += 1
+
+
+def build_lines(args):
+    """--mode cross-lines: only the outlines layer, as a line of crosses one cross
+    wide in --outline-color (no fills, no running stitch)."""
+    cell = float(args.cross)
+    if not 1.0 <= cell <= 5.0:
+        raise SystemExit('--cross must be between 1 and 5 mm')
+    passes = int(args.cross_passes)
+    if passes not in (2, 4):
+        raise SystemExit('--cross-passes must be 2 or 4')
+    ppmm = min(float(args.ppmm), 12.0)
+    mask, w_mm, h_mm = svg2pes.rasterize(args.input, args.layer, args.size, ppmm, getattr(args, 'bbox', None))
+    on, gx, gy = line_cells(mask, ppmm, cell, w_mm, h_mm, args)
+    max_trims = int(getattr(args, 'cross_max_trims', 0) or 0)
+    added = 0
+    if max_trims > 0:
+        on, added = bridge_pieces(on, max_trims, max(1, int(round(float(args.cross_travel) / cell))))
+    if not on.any():
+        raise SystemExit('nothing to embroider in the outlines layer (try a smaller --cross)')
+    grid = np.where(on, 0, -1).astype(np.int32)
+    col = handfill._hexrgb(args.outline_color)
+    a1 = argparse.Namespace(**vars(args)); a1.cross_min_piece = 1; a1.cross_max_trims = 0
+    res = sew_cells(a1, grid, [col], cell, passes, ppmm, gx, gy, w_mm, h_mm, mask.shape)
+    res[3]['bridge_crosses'] = added
+    return res
+
+
 def build_with_outlines(args):
     """--mode cross-outline: the crosses first, then the outlines layer on top in
     --outline-color (running stitch or any --line style). Both layers share one frame
@@ -910,7 +1018,10 @@ def build_chart(args):
 def _build_any(args):
     if is_chart(args.input):
         return build_chart(args)
-    return build_with_outlines(args) if getattr(args, 'mode', 'cross') == 'cross-outline' else build(args)
+    mode = getattr(args, 'mode', 'cross')
+    if mode == 'cross-lines':
+        return build_lines(args)
+    return build_with_outlines(args) if mode == 'cross-outline' else build(args)
 
 
 # ----------------------------------------------------------------------------

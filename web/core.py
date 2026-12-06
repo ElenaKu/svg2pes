@@ -51,6 +51,7 @@ CHOICE_LABELS = {
              'both': 'fill and outline: colours first, then outlines on top',
              'cross': 'machine cross-stitch from the fills layer',
              'cross-outline': 'cross-stitch and outline: crosses first, then outlines on top',
+             'cross-lines': 'outlines only, as lines of crosses',
              'crewel': 'crewel: long-and-short along the form, knots, stem-stitch outlines'},
     'crewel_pattern': {'auto': 'auto: a different filling for each large area, seeding for small ones',
                        'trellis': 'trellis (tied with crosses) everywhere it fits',
@@ -75,7 +76,8 @@ CHOICE_LABELS = {
 # form labels and hints; options without a label here show their --help text
 LABELS = {
     'mode': ('What to embroider', 'The colour fill is sewn with soft slanted stitches; in "fill and outline" mode the outlines go '
-             'on top in a separate thread. Cross-stitch turns the fills layer into a grid of crosses. '
+             'on top in a separate thread. Cross-stitch turns the fills layer into a grid of crosses; '
+             '"outlines only, as lines of crosses" sews just the drawing\'s lines, one cross wide, in the outline colour. '
              'Crewel lays long-and-short stitches along the shapes (petals towards the centre, leaves '
              'lengthwise), knots in round centres, outlines in stem stitch. Crewel takes a minute or two'),
     'layer': ('SVG layer', 'Which layer to take the outlines from'),
@@ -143,7 +145,8 @@ LABELS = {
                      'arms of crosses, so no travel lines are visible'),
     'cross_cover': ('Cross when cell is filled at least', 'Share of a grid cell, 0..1, that must be coloured to get a cross'),
     'cross_travel': ('Hidden travel up to, mm', 'Separate pieces of one colour are joined under crosses of a colour '
-                     'sewn later. Farther apart: jump with trim. 0: always trim'),
+                     'sewn later. Farther apart: jump with trim. 0: always trim. Outlines as crosses: gaps up to '
+                     'this are closed with extra crosses when there would be more trims than allowed'),
     'cross_max_trims': ('Most trims', 'When a design needs more jumps with trims, travel is hidden further '
                         'and then small pieces are merged until it fits. 0: no limit'),
     'chart_colors': ('Merge chart colours down to', 'Cross-stitch charts (.xsd) only: similar threads are '
@@ -188,11 +191,15 @@ def _modes(dest):
         return ['crewel']
     extra = ['crewel'] if dest in crewel.SHARED_DESTS else []
     if dest == 'outline_color':
-        return ['both', 'cross-outline'] + extra
+        return ['both', 'cross-outline', 'cross-lines'] + extra
     if dest in crossstitch.OPTION_DESTS:
-        return ['cross', 'cross-outline']
+        if dest in ('cross_cover', 'cross_min_piece'):
+            return ['cross', 'cross-outline']           # colour areas only
+        return ['cross', 'cross-outline', 'cross-lines']
     if dest in handfill.OPTION_DESTS:
         return ['handfill', 'both'] + (['cross', 'cross-outline'] if dest in crossstitch.SHARED_DESTS else []) + extra
+    if dest in ('layer', 'outline_source', 'blob_width', 'speck'):
+        extra = extra + ['cross-lines']
     return ['outlines', 'both', 'cross-outline'] + extra
 
 
