@@ -174,8 +174,8 @@ LABELS = {
     'hand_stitch': ('Stitch length, mm', 'Empty: by stitch style (3 / 4.5 / 6)'),
     'jitter': ('Stitch irregularity', 'From 0 to 0.6. Empty: by stitch style'),
     'base': ('Base layer under the stitches', 'A smooth fill in the same direction is sewn first under '
-             'each colour, so the fabric does not show between the hand-style stitches; the hand stitches on '
-             'top give the texture'),
+             'each colour, so the fabric does not show between the hand-style or crewel stitches; the stitches '
+             'on top give the texture. Crewel: the base follows the same curved direction as the long-and-short'),
     'base_tone': ('Base thread', 'Same: no extra thread changes. A lighter or darker shade adds depth, '
                   'like painted shading, but every colour gets one more thread change'),
     'base_angle': ('Base direction, °', 'Empty: the same as the stitch angle'),
