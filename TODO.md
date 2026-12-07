@@ -125,3 +125,19 @@ Alternative (Elena 2026-12-06): separate squares, each on its own fabric, sewn t
 the last thread, assembly plan, ZIP on the website.
 
 - [ ] Elena sews a 2 x 2 test and says whether the 7 mm allowance and the guide in the darkest thread suit her.
+
+## 5. Paid launch (dictated 2026-12-07, prices are a draft)
+
+Goal: on sale before New Year 2027, sold separately from Line Art and Pattern Composer. Full plan with all three
+apps: https://claude.ai/artifact/HbcVm8wQpjEbRcd1N7RvUo
+
+- [ ] Prices to confirm with Elena: file packs (for example 50 files for $10), $6 per month, and a one-time
+      $39 lifetime option with a daily cap of about 100 files. Free trial: not decided.
+- [ ] The paid site computes on the server only. Check what happens to the free browser version on GitHub Pages
+      (https://elenaku.github.io/svg2pes/, Pyodide, described in DEPLOY.md): while it is online, the converter
+      runs for everyone without payment. Elena decides: switch it off, or keep it as a limited free version.
+- [ ] Hosting: Elena thinks the decision was Hugging Face. To check: a free Space sleeps when idle, and the
+      Space must be private so the code is not public. No GPU is needed.
+- [ ] Stripe, preferably Managed Payments; own Stripe product and payment link. Elena applies for the account.
+- [ ] How the site recognises a paying user: license key by email or sign-in by email.
+- [ ] Server-side access check and usage counters (pack balance, daily cap for the lifetime option).
