@@ -21,10 +21,12 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+# the converter to test: this repository, or SVG2PES_ROOT (CI runs a copy of these tests on the base branch)
+ROOT = os.environ.get('SVG2PES_ROOT') or os.path.dirname(HERE)
 sys.path[:0] = [ROOT, os.path.join(ROOT, 'web')]
-FIXTURES = os.path.join(ROOT, 'tests', 'fixtures')
-DEFAULT_RECORD = os.path.join(ROOT, 'tests', 'golden.json')
+FIXTURES = os.path.join(HERE, 'fixtures')
+DEFAULT_RECORD = os.path.join(HERE, 'golden.json')
 
 VOLATILE = {'seconds'}          # stats that are timings, not results
 FORMATS = ('dst', 'jef', 'exp', 'vp3', 'xxx', 'pec')

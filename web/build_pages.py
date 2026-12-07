@@ -103,6 +103,8 @@ def main(out):
         stamp = '<a class="build" href="%scommit/%s" title="Built from commit %s">%s</a>' % (
             REPO_URL, sha, sha, sha[:7])
         html = html.replace('<!--BUILD-->', stamp, 1)
+        # a new build must not run with an old page script from the browser cache
+        html = html.replace('src="static/app.js"', 'src="static/app.js?v=%s"' % sha[:12], 1)
     with open(os.path.join(out, 'index.html'), 'w', encoding='utf-8') as f:
         f.write(html)
     shutil.copy(os.path.join(ROOT, 'web/static/og.png'), static)
@@ -111,6 +113,7 @@ def main(out):
     write_seo_files(out)
     shutil.copy(os.path.join(ROOT, 'web/static/worker.js'), static)
     shutil.copy(os.path.join(ROOT, 'web/static/editor.js'), static)
+    shutil.copy(os.path.join(ROOT, 'web/static/app.js'), static)
     with open(os.path.join(static, 'config.js'), 'w') as f:
         f.write("window.SVG2PES = { backend: 'browser', py: 'py/', static: 'static/' };\n")
     for src in SOURCES:
