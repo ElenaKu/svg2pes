@@ -46,7 +46,7 @@ HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview'
           'hoop'}   # the hoop comes from the page's hoop picker
 # shown at the top of the form, in this order; everything else goes to "advanced"
 PRIMARY = ['mode', 'chart_style', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'colors', 'shades',
-           'hand_style', 'angle',
+           'hand_style', 'base', 'angle',
            'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'pearl_rows', 'lace_border',
            'lace_spacing', 'bridge', 'stitch', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
@@ -84,6 +84,12 @@ CHOICE_LABELS = {
                        'brick': 'brick (small satin blocks) everywhere it fits',
                        'seeding': 'seeding everywhere it fits', 'none': 'none: long-and-short everywhere'},
     'cross_passes': {4: 'bold: each arm sewn 3 times, like floss', 2: 'light: each arm once'},
+    'base': {'none': 'none: only the hand stitches (fabric shows between them)',
+             'light': 'light base: rows 0.55 mm under the hand stitches',
+             'dense': 'dense base: rows 0.35 mm, like tatami, fabric fully covered'},
+    'base_tone': {'same': 'same thread as the hand stitches',
+                  'lighter': 'a lighter shade (one more thread per colour)',
+                  'darker': 'a darker shade (one more thread per colour)'},
     'hand_style': {'hatch': 'hatching: sparse light rows',
                    'longshort': 'long-and-short, like hand embroidery',
                    'satin': 'hand satin, denser'},
@@ -174,6 +180,15 @@ LABELS = {
     'spacing': ('Row spacing, mm', 'Empty: by stitch style (1 / 0.6 / 0.45)'),
     'hand_stitch': ('Stitch length, mm', 'Empty: by stitch style (3 / 4.5 / 6)'),
     'jitter': ('Stitch irregularity', 'From 0 to 0.6. Empty: by stitch style'),
+    'base': ('Base layer under the stitches', 'A smooth fill in the same direction is sewn first under '
+             'each colour, so the fabric does not show between the hand-style stitches; the hand stitches on '
+             'top give the texture'),
+    'base_tone': ('Base thread', 'Same: no extra thread changes. A lighter or darker shade adds depth, '
+                  'like painted shading, but every colour gets one more thread change'),
+    'base_angle': ('Base direction, °', 'Empty: the same as the stitch angle'),
+    'base_spacing': ('Base row spacing, mm', 'Empty: by base type (0.55 / 0.35)'),
+    'base_inset': ('Base inset from the edge, mm', 'The base stays inside each colour by this much, '
+                   'so the hand stitches cover its border'),
     'min_area': ('Remove specks smaller than, mm²', 'They merge into the neighbouring colour'),
     'grow': ('Close gaps between colours up to, mm', ''),
     'max_connect': ('Join pieces with a stitch when closer than, mm', 'Further apart: jump with trim'),
@@ -575,15 +590,16 @@ def convert(path, opts):
         # with a thread brand the preview shows the brand's colours
         swap = {t['design'].lower(): t['hex'] for t in res['stats'].get('threads') or [] if t['brand']}
         path_json['palette'] = [swap.get(h.lower(), h) for h in res['palette']]
-    thread_map = None
+    thread_svg = None
     if not chart.is_chart(path):
-        # the SVG's fill colours merged into threads: the editor shows the drawing in them
+        # the drawing with its colours merged into the threads: the page shows it to choose
+        # stitch styles by block (areas.thread_svg)
         try:
             import areas
             o = svg2pes.default_options(); o.update(opts)
-            thread_map = areas.thread_map(path, o)
-        except (SystemExit, Exception):  # noqa: BLE001 - the editor then shows the SVG's own colours
-            thread_map = None
+            thread_svg = areas.thread_svg(path, o)
+        except (SystemExit, Exception):  # noqa: BLE001 - then no stitch styles for this design
+            thread_svg = None
     frame = None
     fr = res['stats'].get('frame')
     if fr is not None and res['stitch_pts']:
@@ -596,7 +612,7 @@ def convert(path, opts):
         'pes': base64.b64encode(res['pes']).decode(),
         'stats': _jsonable(res['stats']),
         'options': opts,
-        'thread_map': thread_map,
+        'thread_svg': thread_svg,
         'frame': frame,
         'path': path_json,
         'canvas_mm': [w / ppmm, h / ppmm],

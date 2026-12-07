@@ -444,20 +444,19 @@ async function inspect(fresh) {
 // converted (origFile is kept, and the editor always starts from it with the removed set).
 // Chart: the editor gives the converter's chart_erase text; the chart picture, its stitched box
 // and colour count are worked out again from what is left.
-let threadMap = null;      // SVG fill colour -> thread colour, from the last conversion of this file
 let origFile = null, svgText = null, svgGone = null, svgStyle = null, chartData = null, chartState = null, chartErase = '';
 function editReset(f) {
-  origFile = f; svgText = null; svgGone = null; svgStyle = null; threadMap = null; tapEnd(); if (tapShapes) tapShapes.host.remove(); tapShapes = null; chartData = null; chartState = null; chartErase = '';
+  origFile = f; svgText = null; svgGone = null; svgStyle = null; tapEnd(); if (tapShapes) tapShapes.host.remove(); tapShapes = null; tapText = null; tapImg = null; chartData = null; chartState = null; chartErase = '';
   editShown(false);
 }
 function editShown(on) {
   $('editRow').classList.toggle('on', on);
   const forChart = !!(origFile && isChart(origFile));
-  $('editBtn').textContent = forChart ? '✂ Remove parts…' : '✂ Remove parts or set style…';
-  const n = svgGone ? svgGone.size : 0, ns = svgStyle ? svgStyle.size : 0, edited = n > 0 || ns > 0 || !!chartState;
+  $('editBtn').textContent = '✂ Remove parts…';
+  const n = svgGone ? svgGone.size : 0, styled = file && file._styled, edited = n > 0 || !!styled || !!chartState;
   const notes = [];
   if (n) notes.push(`${n} shape${n === 1 ? '' : 's'} removed`);
-  if (ns) notes.push(`${ns} shape${ns === 1 ? '' : 's'} in ${[...new Set(svgStyle.values())].map(k => ({ applique: 'appliqué' })[k] || k).join(', ')}`);
+  if (styled) notes.push(styled);
   $('editNote').textContent = notes.length ? notes.join(', ') : chartState ? 'Parts of the chart erased' : '';
   $('editUndo').style.display = edited ? '' : 'none';
 }
@@ -474,8 +473,8 @@ function chartEdited(st) {
   result = null;
 }
 async function svgEdited(st) {
-  svgGone = st.gone; svgStyle = st.style || new Map();
-  const f = svgGone.size || svgStyle.size ? new File([st.text], origFile.name, { type: 'image/svg+xml' }) : origFile;
+  svgGone = st.gone; svgStyle = null;
+  const f = svgGone.size ? new File([st.text], origFile.name, { type: 'image/svg+xml' }) : origFile;
   f._chart = false;
   file = f; result = null;
   await showThumb(f);
@@ -489,13 +488,13 @@ $('editBtn').onclick = async () => {
       Editor.chart({ data: chartData, state: chartState, done: chartEdited });
     } else {
       if (svgText === null) svgText = await origFile.text();
-      Editor.svg({ text: svgText, name: origFile.name, gone: svgGone, style: svgStyle, threads: threadMap, done: svgEdited });
+      Editor.svg({ text: svgText, name: origFile.name, gone: svgGone, styles: false, done: svgEdited });
     }
   } catch (e) { setMsgs([['err', 'Could not open the editor: ' + esc(e.message)]]); }
 };
 $('editUndo').onclick = () => {
   if (chart && chartData) chartEdited({ state: null, text: '' });
-  else if (svgGone) svgEdited({ gone: new Set(), style: new Map(), text: svgText });
+  else svgEdited({ gone: new Set(), text: svgText });
 };
 
 // ------------------------------------------------------------------ chart bigger than the hoop
@@ -704,7 +703,7 @@ $('go').onclick = async () => {
 
 function showResult(j) {
   result = j;
-  if (j.thread_map) threadMap = j.thread_map;
+  if (j.thread_svg && tapShapes && tapText !== j.thread_svg) tapLoad(j.thread_svg);
   tapShow();
   $('empty').style.display = 'none';
   const n = j.path.x.length;
@@ -1065,7 +1064,9 @@ function draw() {
   }
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const KJ = kinds.indexOf('jump'), KSTOP = kinds.indexOf('stop');
-  if (view === 'thread' && P.c) {
+  if (tapOn && tapShapes) {
+    drawThreads();
+  } else if (view === 'thread' && P.c) {
     ctx.lineWidth = 0.35;
     let cur = -1;
     for (let i = 1; i < n; i++) {
@@ -1115,7 +1116,6 @@ function draw() {
     const m = 4.5 * dpr / k;
     for (let i = 0; i < n; i++) if (P.k[i] === KSTOP) ctx.fillRect(P.x[i] - m, P.y[i] - m, 2 * m, 2 * m);
   }
-  drawTapped();
   // current needle position while playing
   if (n > 0 && n < P.x.length) {
     ctx.fillStyle = '#c2185b';
@@ -1203,13 +1203,15 @@ const up = e => {
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('dblclick', () => { resetView(); draw(); });
 
-// ------------------------------------------------------------------ stitch styles by tapping the preview
-// "✎ Stitch styles": tap an area of the embroidery to select the drawing's shape under it with every
-// touching shape of the same thread (tap again to unselect), "Same thread" adds every shape sewn with its thread, then a style. The style goes into
-// the SVG like the editor's (data-stitch + data-thread, areas.py) and the design is converted again.
-// A tap is found in SVG units through the frame the conversion reports (svg = (mm - c) / scale + xc).
-let tapOn = false, tapSel = new Set(), tapShapes = null;
-function tapUsable() { return !!(result && result.frame && !result.viewed && !result.hoopings && !chart && origFile && window.Editor); }
+// ------------------------------------------------------------------ stitch styles on the thread-colour drawing
+// "✎ Stitch styles" shows, in place of the stitches, the drawing after its colours are merged into the
+// design's threads (areas.thread_svg, sent with every conversion of an SVG): one flat block per area of
+// one thread, the outlines on top. Tap blocks to select them, then a style; the style is written into
+// that thread SVG (data-stitch on the block) and the thread SVG is converted instead of the original,
+// so the blocks chosen are exactly the areas sewn. Taps are found in SVG units through the frame the
+// conversion reports (svg = (mm - c) / scale + xc).
+let tapOn = false, tapSel = new Set(), tapShapes = null, tapImg = null, tapText = null;
+function tapUsable() { return !!(result && result.frame && result.thread_svg && !result.viewed && !result.hoopings && !chart && origFile && window.Editor); }
 function tapShow() {
   if (!tapUsable() && tapOn) tapEnd();
   $('tapBtn').style.display = tapUsable() ? '' : 'none';
@@ -1217,9 +1219,21 @@ function tapShow() {
   cv.classList.toggle('tap', tapOn);
   if (tapOn) tapBar();
 }
-async function tapStart() {
-  if (svgText === null) svgText = await origFile.text();
-  if (!tapShapes) tapShapes = Editor.svgShapes(svgText);
+function tapLoad(text) {          // the thread SVG: hidden copy for taps + a picture to draw
+  if (tapText === text && tapShapes) return;
+  if (tapShapes) tapShapes.host.remove();
+  tapText = text; tapShapes = Editor.svgShapes(text); tapImg = null;
+  const { vb } = tapShapes, big = 2400 / Math.max(vb[2], vb[3]);
+  const d = new DOMParser().parseFromString(text, 'image/svg+xml'), r = d.documentElement;
+  r.setAttribute('viewBox', vb.join(' ')); r.setAttribute('width', vb[2] * big); r.setAttribute('height', vb[3] * big);
+  r.setAttribute('preserveAspectRatio', 'none');
+  for (const s of [...d.querySelectorAll('script,foreignObject,iframe,embed,object,image')]) s.remove();
+  const img = new Image();
+  img.onload = () => { tapImg = img; draw(); };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(d));
+}
+function tapStart() {
+  tapLoad(result.thread_svg);
   tapOn = true; tapSel = new Set(); tapShow(); draw();
 }
 function tapEnd() {
@@ -1227,162 +1241,101 @@ function tapEnd() {
   if ($('tapBar')) { $('tapBar').classList.remove('on'); $('tapBar').innerHTML = ''; }
   if ($('tapBtn')) { $('tapBtn').setAttribute('aria-pressed', 'false'); cv.classList.remove('tap'); }
 }
-const ownHex = s => { const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(s).fill || ''); return m ? '#' + [m[1], m[2], m[3]].map(v => (+v).toString(16).padStart(2, '0')).join('') : null; };
-const threadOfShape = s => { const h = ownHex(s); return h && threadMap && threadMap[h] ? threadMap[h] : h; };
-function tapEligible(i, s) {
-  if (svgGone && svgGone.has(i)) return false;
-  const layer = (result.options && result.options.layer) || 'outlines';
-  if (s.closest(`g[id="${CSS.escape(layer)}"], g[id="background"]`)) return false;
-  const f = getComputedStyle(s).fill;
-  return !!f && f !== 'none';
-}
+const blockStyle = s => (s.getAttribute('data-stitch') || '').toLowerCase();
+const threadOfShape = s => s.getAttribute('data-thread') || s.getAttribute('fill');
+function tapBlocks() { return [...tapShapes.byId.values()].filter(s => /^thread-block-/.test(s.id || '')); }
 function tapAt(e) {
-  const f = result.frame, { svg, byId, vb } = tapShapes;
+  const f = result.frame, { vb } = tapShapes;
   const [mx, my] = toMmT(e), ux = (mx - f.cx) / f.scale + f.xc, uy = (my - f.cy) / f.scale + f.yc;
-  const ids = [...byId.keys()].sort((a, b) => b - a);          // topmost first
-  for (const i of ids) {
-    const s = byId.get(i);
-    if (!s.isPointInFill || !tapEligible(i, s)) continue;
+  const blocks = tapBlocks().reverse();             // topmost first
+  for (const s of blocks) {
     const m = s.getCTM();
     if (!m) continue;
     const p = new DOMPoint(ux - vb[0], uy - vb[1]).matrixTransform(m.inverse());
     let hit = false;
-    try { hit = s.isPointInFill(p); } catch (err) { hit = false; }
-    if (hit) {
-      // a block of one thread is often several touching shapes in the drawing: take them all
-      const block = tapBlock(i);
-      if (tapSel.has(i)) for (const j of block) tapSel.delete(j); else for (const j of block) tapSel.add(j);
-      tapBar(); draw(); return;
-    }
+    try { hit = s.isPointInFill(p) || s.isPointInStroke(p); } catch (err) { hit = false; }
+    if (hit) { tapSel.has(s.id) ? tapSel.delete(s.id) : tapSel.add(s.id); tapBar(); draw(); return; }
   }
-}
-// Shape outline as a Path2D in its own units (path, rect, circle, ellipse, polygon, polyline, line).
-function shapePath(s) {
-  const n = s.localName, a = k => parseFloat(s.getAttribute(k)) || 0;
-  if (n === 'path') return s.getAttribute('d') ? new Path2D(s.getAttribute('d')) : null;
-  const P = new Path2D();
-  if (n === 'rect') { P.rect(a('x'), a('y'), a('width'), a('height')); return P; }
-  if (n === 'circle') { P.arc(a('cx'), a('cy'), a('r'), 0, 2 * Math.PI); return P; }
-  if (n === 'ellipse') { P.ellipse(a('cx'), a('cy'), a('rx'), a('ry'), 0, 0, 2 * Math.PI); return P; }
-  if (n === 'polygon' || n === 'polyline') {
-    const v = (s.getAttribute('points') || '').trim().split(/[\s,]+/).map(Number);
-    if (v.length < 4) return null;
-    P.moveTo(v[0], v[1]); for (let k = 2; k + 1 < v.length; k += 2) P.lineTo(v[k], v[k + 1]);
-    P.closePath(); return P;
-  }
-  return null;
-}
-// The tapped shape plus every shape of the same thread that touches it, directly or through others
-// (within about half a millimetre). Shapes are drawn into a small label image, 4 px per mm.
-function tapBlock(i0) {
-  const { byId } = tapShapes, f = result.frame, th = threadOfShape(byId.get(i0));
-  const ids = [...byId.keys()].filter(i => { const s = byId.get(i); return tapEligible(i, s) && threadOfShape(s) === th; }).sort((a, b) => a - b);
-  if (ids.length < 2) return [i0];
-  const items = [];
-  for (const i of ids) {
-    const s = byId.get(i), m = s.getCTM(), P = shapePath(s);
-    if (m && P) items.push({ i, s, m, P });
-  }
-  const u = f.scale * 4;                            // px per SVG unit: 4 px per mm
-  let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
-  for (const it of items) {
-    let b; try { b = it.s.getBBox(); } catch (e) { continue; }
-    for (const [x, y] of [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]]) {
-      const p = new DOMPoint(x, y).matrixTransform(it.m);
-      minx = Math.min(minx, p.x); miny = Math.min(miny, p.y); maxx = Math.max(maxx, p.x); maxy = Math.max(maxy, p.y);
-    }
-  }
-  if (!isFinite(minx)) return [i0];
-  const k = Math.min(u, 1600 / Math.max(1e-9, maxx - minx), 1600 / Math.max(1e-9, maxy - miny));
-  const cw = Math.ceil((maxx - minx) * k) + 8, ch = Math.ceil((maxy - miny) * k) + 8;
-  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
-  const g = c.getContext('2d', { willReadFrequently: true });
-  g.imageSmoothingEnabled = false;
-  // label n+1 as an exact colour; blended edge pixels are ignored
-  const col = n => { const v = (n + 1) * 37; return [v & 255, (v >> 8) & 255, (v >> 16) & 255]; };
-  const lab = new Map();
-  items.forEach((it, n) => {
-    const [r, gg, b] = col(n); lab.set((r << 16) | (gg << 8) | b, n);
-    g.save(); g.translate(4, 4); g.scale(k, k); g.translate(-minx, -miny);
-    g.transform(it.m.a, it.m.b, it.m.c, it.m.d, it.m.e, it.m.f);
-    g.fillStyle = `rgb(${r},${gg},${b})`;
-    g.fill(it.P, getComputedStyle(it.s).fillRule === 'evenodd' ? 'evenodd' : 'nonzero');
-    g.restore();
-  });
-  const D = g.getImageData(0, 0, cw, ch).data, L = new Int32Array(cw * ch).fill(-1);
-  for (let p = 0, q = 0; q < L.length; p += 4, q++) {
-    if (D[p + 3] !== 255) continue;
-    const n = lab.get((D[p] << 16) | (D[p + 1] << 8) | D[p + 2]);
-    if (n !== undefined) L[q] = n;
-  }
-  // links between labels within R px (about 0.5 mm)
-  const R = Math.max(1, Math.round(0.5 * k / f.scale)), adj = items.map(() => new Set());
-  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
-    const a = L[y * cw + x]; if (a < 0) continue;
-    for (let dy = 0; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
-      if (dy === 0 && dx <= 0) continue;
-      const xx = x + dx, yy = y + dy; if (xx < 0 || xx >= cw || yy >= ch) continue;
-      const b = L[yy * cw + xx]; if (b >= 0 && b !== a) { adj[a].add(b); adj[b].add(a); }
-    }
-  }
-  const start = items.findIndex(it => it.i === i0);
-  if (start < 0) return [i0];
-  const seen = new Set([start]), todo = [start];
-  while (todo.length) for (const b of adj[todo.pop()]) if (!seen.has(b)) { seen.add(b); todo.push(b); }
-  return [...seen].map(n => items[n].i);
 }
 function toMmT(e) {
   const dpr = window.devicePixelRatio || 1, r = cv.getBoundingClientRect(), { k, ox, oy } = transform();
   return [((e.clientX - r.left) * dpr - ox) / k, ((e.clientY - r.top) * dpr - oy) / k];
 }
 function tapBar() {
-  const B = $('tapBar'), n = tapSel.size, styled = svgStyle ? svgStyle.size : 0;
-  B.innerHTML = `<span class="hint">${n ? `${n} part${n === 1 ? '' : 's'} selected (blue). Tap more, or add every part of the same thread, then choose the stitch.`
-    : 'Tap an area of the embroidery to select it (a whole block of one thread is taken; tap again to unselect). Drag to move, two fingers or the mouse wheel to zoom.'}</span>`;
+  const B = $('tapBar'), n = tapSel.size, blocks = tapBlocks(), count = {};
+  for (const s of blocks) { const k = blockStyle(s); if (Editor.STYLES[k]) count[k] = (count[k] || 0) + 1; }
+  const styled = Object.values(count).reduce((a, b) => a + b, 0);
+  const given = Object.entries(count).map(([k, c]) => `<b style="color:${Editor.STYLES[k][2]}">${Editor.STYLES[k][0]}</b> ${c}`).join(', ');
+  B.innerHTML = `<span class="hint">${n ? `${n} block${n === 1 ? '' : 's'} selected (blue). Tap more, or add every block of the same thread, then choose the stitch.`
+    : 'The drawing in the thread colours, as the design sews it. Tap a block to select it (tap again to unselect). Drag to move, two fingers or the mouse wheel to zoom.'}`
+    + (given ? `<br>Styled (striped): ${given}.` : '') + '</span>';
   const mk = (label, title, fn, dis) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = label; b.title = title; b.disabled = !!dis; b.onclick = fn; B.appendChild(b); return b; };
-  mk('Same thread', 'Add every part sewn with the thread of the selected parts', () => {
-    const { byId } = tapShapes, th = new Set([...tapSel].map(i => threadOfShape(byId.get(i))));
-    for (const [i, s] of byId) if (tapEligible(i, s) && th.has(threadOfShape(s))) tapSel.add(i);
+  mk('Same thread', 'Add every block sewn with the thread of the selected blocks', () => {
+    const th = new Set(blocks.filter(s => tapSel.has(s.id)).map(threadOfShape));
+    for (const s of blocks) if (th.has(threadOfShape(s))) tapSel.add(s.id);
     tapBar(); draw();
   }, !n);
   B.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
   for (const [k, [label, hint]] of Object.entries(Editor.STYLES)) mk(label, hint, () => tapApply(k), !n);
-  mk('As the rest', 'Sew the selected parts like the rest of the design', () => tapApply(null), !n || !svgStyle || ![...tapSel].some(i => svgStyle.has(i)));
+  mk('As the rest', 'Sew the selected blocks like the rest of the design', () => tapApply(null), !n || !blocks.some(s => tapSel.has(s.id) && blockStyle(s)));
   B.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
   mk('Clear selection', 'Unselect everything', () => { tapSel = new Set(); tapBar(); draw(); }, !n);
-  if (styled) mk('Remove all styles', 'Sew everything in the chosen mode again', () => { tapSel = new Set([...svgStyle.keys()]); tapApply(null); });
-  mk('Done', 'Stop choosing stitch styles', () => { tapEnd(); draw(); });
+  if (styled) mk('Remove all styles', 'Sew everything in the chosen mode again', () => { tapSel = new Set(blocks.filter(blockStyle).map(s => s.id)); tapApply(null); });
+  mk('⬇ Thread SVG', 'Download this drawing in the thread colours (with the styles) as an SVG', () => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([tapText], { type: 'image/svg+xml' }));
+    a.download = origFile.name.replace(/\.svg$/i, '') + '_threads.svg'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+  mk('Done', 'Back to the embroidery', () => { tapEnd(); draw(); });
   B.classList.add('on');
 }
-async function tapApply(style) {
-  const { byId } = tapShapes;
-  const st = new Map(svgStyle || []);
-  for (const i of tapSel) style ? st.set(i, style) : st.delete(i);
-  const gone = svgGone || new Set();
-  const text = gone.size || st.size ? Editor.svgWrite(svgText, gone, st, i => byId.get(i) && threadOfShape(byId.get(i))) : svgText;
-  svgGone = gone; svgStyle = st;
-  const f = gone.size || st.size ? new File([text], origFile.name, { type: 'image/svg+xml' }) : origFile;
+function tapApply(style) {
+  const d = new DOMParser().parseFromString(tapText, 'image/svg+xml');
+  for (const id of tapSel) {
+    const s = d.getElementById(id);
+    if (!s) continue;
+    if (style) { s.setAttribute('data-stitch', style); s.setAttribute('data-thread', s.getAttribute('data-thread') || s.getAttribute('fill')); }
+    else s.removeAttribute('data-stitch');
+  }
+  const text = new XMLSerializer().serializeToString(d);
+  const f = new File([text], origFile.name, { type: 'image/svg+xml' });
   f._chart = false;
+  const cnt = {};
+  for (const s of d.querySelectorAll('[data-stitch]')) { const k = s.getAttribute('data-stitch'); if (Editor.STYLES[k]) cnt[k] = (cnt[k] || 0) + 1; }
+  f._styled = Object.entries(cnt).map(([k, c]) => `${c} block${c === 1 ? '' : 's'} in ${Editor.STYLES[k][0].toLowerCase()}`).join(', ');
   file = f;                                  // the preview stays until the new result comes
-  tapSel = new Set();
+  tapLoad(text);
   editShown(true);
   showThumb(f);
-  tapBar(); draw();
+  tapEnd(); draw();
   $('go').click();
 }
-function drawTapped() {
-  if (!tapOn || !tapSel.size || !tapShapes || !result || !result.frame) return;
+let hatchCache = {};
+function hatch(col) {
+  if (!hatchCache[col]) {
+    const c = document.createElement('canvas'); c.width = c.height = 10;
+    const g = c.getContext('2d'); g.strokeStyle = col; g.lineWidth = 2.2;
+    g.beginPath(); for (let o = -10; o <= 20; o += 10) { g.moveTo(o, 10); g.lineTo(o + 10, 0); } g.stroke();
+    hatchCache[col] = c;
+  }
+  const p = ctx.createPattern(hatchCache[col], 'repeat');
+  p.setTransform(ctx.getTransform().inverse().scale(window.devicePixelRatio || 1));
+  return p;
+}
+function drawThreads() {                     // the thread SVG in place of the stitches
   const f = result.frame, { byId, vb } = tapShapes;
   ctx.save();
   ctx.transform(f.scale, 0, 0, f.scale, f.cx - f.xc * f.scale, f.cy - f.yc * f.scale);
+  if (tapImg) { ctx.imageSmoothingEnabled = true; ctx.drawImage(tapImg, vb[0], vb[1], vb[2], vb[3]); }
   ctx.translate(vb[0], vb[1]);
-  ctx.fillStyle = 'rgba(10,132,255,.5)'; ctx.strokeStyle = '#0a84ff';
-  for (const i of tapSel) {
-    const s = byId.get(i), m = s && s.getCTM();
-    const P = s && shapePath(s);
-    if (!m || !P) continue;
+  for (const s of tapBlocks()) {
+    const k = blockStyle(s), sel = tapSel.has(s.id);
+    if (!sel && !Editor.STYLES[k]) continue;
+    const m = s.getCTM(), d = s.getAttribute('d');
+    if (!m || !d) continue;
     ctx.save(); ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
-    ctx.fill(P, getComputedStyle(s).fillRule === 'evenodd' ? 'evenodd' : 'nonzero');
+    const P = new Path2D(d);
+    if (Editor.STYLES[k]) { ctx.fillStyle = hatch(Editor.STYLES[k][2]); ctx.fill(P, 'evenodd'); }
+    if (sel) { ctx.fillStyle = 'rgba(10,132,255,.55)'; ctx.fill(P, 'evenodd'); }
     ctx.restore();
   }
   ctx.restore();

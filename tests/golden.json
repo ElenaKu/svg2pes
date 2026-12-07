@@ -3,7 +3,7 @@
   "dst": "afd398d8a1849e46",
   "exp": "d192754dff5e871c",
   "jef": "1e74568edf5be695",
-  "json": "b4f3e1510bd7029e",
+  "json": "7e3b4d510410e79f",
   "pec": "b114b274d61d20a0",
   "pes": "1988862bbf0a329e",
   "summary": {
@@ -16,60 +16,60 @@
   "xxx": "9b6b38fa6b7967e2"
  },
  "area-satin-both": {
-  "dst": "65cc1da5b85d4cb1",
-  "exp": "bb6c32c33cc94c24",
-  "jef": "aeb542a40ead218c",
-  "json": "6cbbf712a6e35e5b",
-  "pec": "fbfc304969c3e3ee",
-  "pes": "127eb300b8c237c1",
+  "dst": "16adf34a7f8cb546",
+  "exp": "9efa0e176e2ed644",
+  "jef": "6dbf832a02d6035c",
+  "json": "55342f5aa8451ab0",
+  "pec": "2514e7ce2e47583b",
+  "pes": "aebec4f98bdcd560",
   "summary": {
    "colors": 5,
    "jumps": 1,
-   "stitches": 2109,
+   "stitches": 2112,
    "trims": 1
   },
-  "view": "b20131f6fdc74a40",
-  "vp3": "fca64b9146960d30",
-  "xxx": "daf834e3755a2e94"
+  "view": "1ac0067b5ffc9752",
+  "vp3": "0010b97696eb59dd",
+  "xxx": "7dcb0344a582937b"
  },
  "both": {
-  "dst": "65cc1da5b85d4cb1",
-  "exp": "bb6c32c33cc94c24",
-  "jef": "aeb542a40ead218c",
-  "json": "6cbbf712a6e35e5b",
-  "pec": "fbfc304969c3e3ee",
-  "pes": "127eb300b8c237c1",
+  "dst": "16adf34a7f8cb546",
+  "exp": "9efa0e176e2ed644",
+  "jef": "6dbf832a02d6035c",
+  "json": "55342f5aa8451ab0",
+  "pec": "2514e7ce2e47583b",
+  "pes": "aebec4f98bdcd560",
   "summary": {
    "colors": 5,
    "jumps": 1,
-   "stitches": 2109,
+   "stitches": 2112,
    "trims": 1
   },
-  "view": "b20131f6fdc74a40",
-  "vp3": "fca64b9146960d30",
-  "xxx": "daf834e3755a2e94"
+  "view": "1ac0067b5ffc9752",
+  "vp3": "0010b97696eb59dd",
+  "xxx": "7dcb0344a582937b"
  },
  "both-madeira": {
-  "dst": "65cc1da5b85d4cb1",
-  "exp": "bb6c32c33cc94c24",
-  "jef": "139bb718944f26fd",
-  "json": "ce263c757f0872b9",
-  "pec": "e639846d76813754",
-  "pes": "cca84851c8e670ca",
+  "dst": "16adf34a7f8cb546",
+  "exp": "9efa0e176e2ed644",
+  "jef": "c4873a107b4c4207",
+  "json": "41da16a6af64e018",
+  "pec": "afacb9f7436c0600",
+  "pes": "5b3b6d9cf0ba8896",
   "summary": {
    "colors": 5,
    "jumps": 1,
-   "stitches": 2109,
+   "stitches": 2112,
    "trims": 1
   },
-  "view": "8530ac999b21b2e1",
-  "vp3": "6337f27642e1515d",
-  "xxx": "10f1077721c762a4"
+  "view": "d6c4e144bfa162fb",
+  "vp3": "c18ae4b3f934db4e",
+  "xxx": "cace63a70e90fae0"
  },
  "cli-both": {
-  "flower_layers_both.pes": "127eb300b8c237c1",
-  "flower_layers_both_preview.png": "1c7a9c6c784f8020",
-  "stdout": "7b8c8cf17890c0ab"
+  "flower_layers_both.pes": "aebec4f98bdcd560",
+  "flower_layers_both_preview.png": "37b6d36c1f0b54ca",
+  "stdout": "f7f6216816398a3a"
  },
  "cli-crewel": {
   "flower_layers_crewel.pes": "0cbf2e3b559e44d3",
@@ -89,12 +89,12 @@
  },
  "cli-hoopings": {
   "flower_layers_hoop1.pes": "21a129b0fccf5bb8",
-  "flower_layers_hoop2.pes": "b6bbeea4e432b3fa",
+  "flower_layers_hoop2.pes": "935b38eb8accbb19",
   "flower_layers_hoop3.pes": "4667a90007040e7c",
   "flower_layers_hoop4.pes": "288effc3bc071c21",
-  "flower_layers_hoopings.png": "28b193d8f65b2437",
-  "flower_layers_hoopings.txt": "ec5dee25f28ab2b2",
-  "stdout": "e780c1f8b8fc93e1"
+  "flower_layers_hoopings.png": "1b0498102dd5459e",
+  "flower_layers_hoopings.txt": "a40b04248c5d10ed",
+  "stdout": "109e88be3afb5d6b"
  },
  "cli-lace": {
   "flower_layers_lace.pes": "efa88a49048fa259",
@@ -119,7 +119,7 @@
   "dst": "b8e5ae919d1bbedf",
   "exp": "bc6d388d302ed5c1",
   "jef": "184d368812bb9fd3",
-  "json": "b0e42c1ef5922368",
+  "json": "fa8ba1ba6fbcb793",
   "pec": "ea1eeefbdfa8d5d0",
   "pes": "0cbf2e3b559e44d3",
   "summary": {
@@ -136,7 +136,7 @@
   "dst": "3dfb79d919b749c8",
   "exp": "f059e47c58b6a262",
   "jef": "4e1cb9e351608ac8",
-  "json": "554cdb3c9414c56c",
+  "json": "3dac0f8b15cd7976",
   "pec": "9a9e05ecfc040d47",
   "pes": "593390adc6f7bf20",
   "summary": {
@@ -153,7 +153,7 @@
   "dst": "855ff7eac6dbc3f9",
   "exp": "b9383825efc88d83",
   "jef": "43ff31fd722c9539",
-  "json": "256e848a9fe17218",
+  "json": "0cdd7c84b61c6765",
   "pec": "75621d63150e282d",
   "pes": "f617cd79a17ca449",
   "summary": {
@@ -170,7 +170,7 @@
   "dst": "64b3d8fa01cbac08",
   "exp": "28f99472396df7bf",
   "jef": "a522d667a2df669f",
-  "json": "262d9214164a01ec",
+  "json": "3a2d1e2acb62b17b",
   "pec": "de917b94019c5c5a",
   "pes": "5cdc1b82ff16b2b3",
   "summary": {
@@ -187,7 +187,7 @@
   "dst": "c5f06f996be65817",
   "exp": "8569f41f1d02dca4",
   "jef": "f0fa9754d80ab606",
-  "json": "caae6ff672e2a6f5",
+  "json": "ba871cf86b2ce3c9",
   "pec": "93f3525152b7340c",
   "pes": "13be2d6945cb2c43",
   "summary": {
@@ -203,7 +203,7 @@
   "dst": "3f31066c66392510",
   "exp": "df493014cffa47d9",
   "jef": "fcca804bd89e50a1",
-  "json": "87fd44c8a2f96993",
+  "json": "ed387adba34699a3",
   "pec": "e070d2b076a7d3c2",
   "pes": "d96eb5d37254cde0",
   "summary": {
@@ -219,7 +219,7 @@
   "dst": "5ff17a0e7fec4c0f",
   "exp": "63954f992fbb536f",
   "jef": "f54de31dcb685e8e",
-  "json": "36aafb73944dbd56",
+  "json": "ec13db8d975b8aab",
   "pec": "59ed416393a0ac53",
   "pes": "727bc469927a5138",
   "summary": {
@@ -235,7 +235,7 @@
   "dst": "89787923d7f60be5",
   "exp": "97842d31d61c6ef4",
   "jef": "ff2c0dfb72ee2928",
-  "json": "db87538ea515fef7",
+  "json": "e163566a915a1254",
   "pec": "4e96647020750508",
   "pes": "73d2c1a9e9ca6192",
   "summary": {
@@ -251,7 +251,7 @@
   "dst": "31897ceb6aef4766",
   "exp": "1ddd61e2f67e30cb",
   "jef": "51f172176b103ab8",
-  "json": "3fc37bfe3f428995",
+  "json": "bbeef7e5559f1672",
   "pec": "4f1655dde0ab612f",
   "pes": "becc9c4856e9ca28",
   "summary": {
@@ -268,7 +268,7 @@
   "dst": "5e345af645029024",
   "exp": "389651696c5d8d14",
   "jef": "a623827fd5850293",
-  "json": "e782de1449851d1b",
+  "json": "a5c5646f086a2bdc",
   "pec": "85b3bb23bec87127",
   "pes": "00de6dad84dc2d06",
   "summary": {
@@ -285,7 +285,7 @@
   "dst": "024fce4b1ec4a7f4",
   "exp": "cf77743d64c7c7a3",
   "jef": "5c5fd67c2a8bc3af",
-  "json": "71fc89cccd552890",
+  "json": "5ba1b21df516990a",
   "pec": "b00734b2c2e7921e",
   "pes": "4cc0058ff147ef06",
   "summary": {
@@ -299,15 +299,15 @@
   "xxx": "a133d7d18e3dc469"
  },
  "hoopings": {
-  "json": "f3ba3c8cf37900af",
+  "json": "882003af54dbac28",
   "parts": [
    "21a129b0fccf5bb8",
-   "b6bbeea4e432b3fa",
+   "935b38eb8accbb19",
    "4667a90007040e7c",
    "288effc3bc071c21"
   ],
   "summary": {},
-  "zip_dst": "46ec305c66d9c5b8"
+  "zip_dst": "dff9c3b8efd48d1f"
  },
  "hoopings-cross": {
   "json": "15e4023e9236d448",
@@ -330,7 +330,7 @@
   "dst": "4b8b040c11d8a7bb",
   "exp": "981c2ca38e500a06",
   "jef": "a4694d9e69a82b6c",
-  "json": "0f306fa82801078f",
+  "json": "51f816ec8c979f69",
   "pec": "073483af260305f2",
   "pes": "efa88a49048fa259",
   "summary": {
@@ -347,7 +347,7 @@
   "dst": "2385992c1ec1e77c",
   "exp": "61eaa9d5eb0d962d",
   "jef": "16b77b2c107c255d",
-  "json": "172e2f914effe030",
+  "json": "01ff5ba40699447c",
   "pec": "c544d7d83f4a7493",
   "pes": "aa11096ee80ff4a8",
   "summary": {
@@ -363,7 +363,7 @@
   "dst": "d6fa8c73e6f813b9",
   "exp": "620f63daf8c8a20d",
   "jef": "2f1e85a45b16e46b",
-  "json": "07846f8dc47c4f59",
+  "json": "55e530b3e1cbf717",
   "pec": "eb68230bd9b1e877",
   "pes": "82f6207985ca9c7a",
   "summary": {
@@ -379,7 +379,7 @@
   "dst": "b9faf79ddfe8b759",
   "exp": "323d09b6393b5b37",
   "jef": "f303eada806ced0c",
-  "json": "de24466821e59b50",
+  "json": "a2a3a1e19149537f",
   "pec": "1168d6359c6031c2",
   "pes": "80315b64c8a4ed6b",
   "summary": {
@@ -395,7 +395,7 @@
   "dst": "ae0a682d3c04b368",
   "exp": "367ff2ebb4e156dd",
   "jef": "62a1b293a2ac24c1",
-  "json": "a9f09864704dcb19",
+  "json": "779bd4b69a4d017c",
   "pec": "f0d0eee7052dcdc2",
   "pes": "1f3b84f3549d0253",
   "summary": {
@@ -411,7 +411,7 @@
   "dst": "afd398d8a1849e46",
   "exp": "d192754dff5e871c",
   "jef": "1e74568edf5be695",
-  "json": "b4f3e1510bd7029e",
+  "json": "7e3b4d510410e79f",
   "pec": "b114b274d61d20a0",
   "pes": "1988862bbf0a329e",
   "summary": {
@@ -427,7 +427,7 @@
   "dst": "b81d650473c9173a",
   "exp": "36deb85de704f2f6",
   "jef": "07455f25d3138ed3",
-  "json": "b6bf8de15c583cb1",
+  "json": "37435c3ab5641264",
   "pec": "c529892471490230",
   "pes": "6dc72ef1a084479b",
   "summary": {
@@ -443,7 +443,7 @@
   "dst": "8329ac617d0d9cdb",
   "exp": "18a7ee9ed6219718",
   "jef": "5843e08acd043d05",
-  "json": "b5821daf7b56c2c1",
+  "json": "2c428c21855ba448",
   "pec": "3da5f673073de51d",
   "pes": "a359c8e5a1a7bb90",
   "summary": {
@@ -456,27 +456,27 @@
   "xxx": "83d1a4ce7de28c25"
  },
  "plain-both": {
-  "dst": "3b7db8dec6881d91",
-  "exp": "4e2d9d5d933999ea",
-  "jef": "38f940dfcb1aad97",
-  "json": "6ea4d4d78e991f64",
-  "pec": "9a23a4c9dfab1c21",
-  "pes": "fd2830b0999a0446",
+  "dst": "b42f0d5d9bf043d0",
+  "exp": "4755a660de32e0d6",
+  "jef": "f60ee9d4fc5c7037",
+  "json": "bf168067bae35412",
+  "pec": "28e58005af2da130",
+  "pes": "0ac1efb487572dd8",
   "summary": {
    "colors": 5,
    "jumps": 1,
-   "stitches": 1618,
+   "stitches": 1628,
    "trims": 1
   },
-  "view": "6b143cfeac21e540",
-  "vp3": "715536c07327da2d",
-  "xxx": "62eb6c995807a067"
+  "view": "590f82f369d42616",
+  "vp3": "f644d6381fd1fd37",
+  "xxx": "5068499877f629ad"
  },
  "plain-cross": {
   "dst": "fa3bec73ba8911ab",
   "exp": "6461bcf2a222fa9b",
   "jef": "a0e9aec2e8bc2cf6",
-  "json": "d2d5be9901615e60",
+  "json": "a061aaa18d8126ba",
   "pec": "d390ce0e572c865c",
   "pes": "d0d47b48ff05c3fd",
   "summary": {
@@ -493,7 +493,7 @@
   "dst": "e54a5357244beb16",
   "exp": "82065e7104466ca9",
   "jef": "c50802bfe77cc0dc",
-  "json": "8b4e23df8dc12d18",
+  "json": "e0b740d11f890527",
   "pec": "084c6630d385996e",
   "pes": "c53d4d6de9a23013",
   "summary": {
