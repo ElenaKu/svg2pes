@@ -331,7 +331,7 @@ def clean_options(raw):
     if 'size' in opts and not 5 <= opts['size'] <= smax:
         raise UserError(400, f'Size must be between 5 and {smax:g} mm')
     if 'ppmm' in opts and not 5 <= opts['ppmm'] <= LIMITS['ppmm']:
-        raise UserError(400, f'Resolution must be between 5 and {LIMITS['ppmm']:g} px/mm')
+        raise UserError(400, f'Resolution must be between 5 and {LIMITS["ppmm"]:g} px/mm')
     if 'stitch' in opts and opts['stitch'] < 0.5:
         raise UserError(400, 'Stitch cannot be shorter than 0.5 mm')
     return opts
