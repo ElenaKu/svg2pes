@@ -362,6 +362,36 @@ py -m uvicorn web.app:app --port 8000
 
 then open http://localhost:8000. Hosting options: [DEPLOY.md](DEPLOY.md).
 
+## Code layout and tests
+
+Plain Python modules in the repository root, loaded the same way by the command line, the server (`web/app.py`) and the browser version (Pyodide, `web/static/worker.js`):
+
+| File | What it does |
+|---|---|
+| `svg2pes.py` | command line and `convert()`, the library entry point; picks the module of each `--mode` (`mode_module`, `MODE_SUFFIX`) |
+| `raster.py` | reads the shapes of an SVG layer and rasterises them; the design frame |
+| `outlines.py` | the default mode: skeleton, line graph, route without jumps, running stitch, preview |
+| `pesio.py` | tie stitches, writing PES and the other formats, statistics of a finished file |
+| `common.py` | small shared helpers: colours, SVG tags, resampling |
+| `fills.py`, `styles.py` | fills (`--fill`) and line styles (`--line`) of the outline mode |
+| `handfill.py`, `crossstitch.py`, `crewel.py`, `lace.py` | the colour modes |
+| `chart.py`, `xsdpattern.py`, `chartstyles.py` | Pattern Maker charts: reading, region / erase / colours, other styles |
+| `hooping.py`, `tiles.py` | designs bigger than the hoop |
+| `areas.py`, `layers.py`, `threads.py` | per-area stitch styles, missing SVG layers, thread brands |
+| `web/core.py` | what the website calls (server and browser alike); `web/build_pages.py` builds the GitHub Pages site and lists the Python files it loads |
+
+Tests:
+
+```
+py -m pip install pytest
+py -m pytest tests                       # fast checks
+py tests/golden.py check                 # every mode on the test drawings: the files must not change
+py tests/golden.py record --extra DIR    # the same for your own .svg / .xsd files (kept out of git)
+py tests/golden.py check  --extra DIR
+```
+
+`tests/golden.py` keeps a fingerprint of every file the program makes (PES, other formats, website data, command-line files) for the synthetic drawings in `tests/fixtures`. A change that should not alter the embroidery (a clean-up) must leave all of them the same. On every pull request GitHub runs the fast checks and lists the cases whose output differs from `main`.
+
 ## Command line
 
 Windows (one install command, no external libraries such as cairo needed):
