@@ -62,6 +62,8 @@ py handfill.py flower.svg                                # the same, directly
 | `--base-tone` | `same` | `same`: the base is sewn in the same thread right before the hand stitches, joined by hidden travel (no extra thread change, no extra trim). `lighter` / `darker`: the base gets its own shade, one more thread change per colour |
 | `--base-angle`, `--base-spacing`, `--base-inset` | angle, by base, 0.3 mm | Direction and row spacing of the base; the base stays this far inside each colour so the hand stitches cover its edge. Pieces under 4 mm² get no base |
 
+The same `--base`, `--base-tone`, `--base-spacing` and `--base-inset` work in `--mode crewel`: the base rows follow the crewel direction field (no angle), even 2.5–3.5 mm stitches, no ragged overshoot; knots and open fillings get no base.
+
 ```
 py svg2pes.py flower.svg --mode both --base light                    # base in the same threads
 py svg2pes.py flower.svg --mode both --base dense --base-tone darker  # darker base, shading
