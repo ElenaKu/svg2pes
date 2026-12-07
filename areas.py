@@ -33,6 +33,7 @@ import numpy as np
 
 AREA_STYLES = ('applique', 'satin', 'tatami')
 ATTR = 'data-stitch'
+THREAD_ATTR = 'data-thread'
 SHAPES = {'path', 'rect', 'circle', 'ellipse', 'polygon'}
 STYLE_ORDER = {'applique': 0, 'satin': 1, 'tatami': 1}
 CONNECT_MM = 1.5
@@ -150,13 +151,15 @@ def read_areas(areas_svg, tol=0.5):
     import layers
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
-    root = ET.parse(areas_svg).getroot()
-    styles = [el.get(ATTR) for el in root.iter() if _local(el.tag) in SHAPES]
     items, _, _ = layers.read(areas_svg)
     groups = {}
-    for it, style in zip(items, styles):
-        if it.fill is None:
+    for it in items:
+        if it.fill is None or it.el is None:
             continue
+        style = it.el.get(ATTR)
+        # data-thread: the thread colour the design merged this colour into (site editor)
+        th = (it.el.get(THREAD_ATTR) or '').strip().lower()
+        rgb = tuple(int(th[i:i + 2], 16) for i in (1, 3, 5)) if re.fullmatch(r'#[0-9a-f]{6}', th) else tuple(it.fill)
         rings = [Polygon(p).buffer(0) for p, _ in it.polys(tol) if len(p) >= 3]
         rings = [r for r in rings if not r.is_empty]
         if not rings:
@@ -164,11 +167,32 @@ def read_areas(areas_svg, tol=0.5):
         g = rings[0]
         for r in rings[1:]:
             g = g.symmetric_difference(r)       # holes cut out (even-odd)
-        groups.setdefault((style, tuple(it.fill)), []).append(g)
+        groups.setdefault((style, rgb), []).append(g)
     out = []
     for (style, rgb), gs in groups.items():
         out.append((style, rgb, unary_union(gs).buffer(0)))
     return out
+
+
+def thread_map(svg_path, opts):
+    """{SVG fill colour hex: thread colour hex}: the colours of the fills layer merged into
+    the design's threads the way the colour modes merge them (handfill.label_map: k-means in
+    CIELAB, weighted by area; crewel uses its own thread count). The site's editor shows the
+    drawing in these colours, so a stitch style is chosen per thread, not per SVG shade."""
+    import handfill
+    import layers
+    src, _, tmp = layers.prepare(svg_path, layers.needed_layers('handfill', opts['layer'], opts['fills_layer']),
+                                 opts['outline_source'])
+    try:
+        groups = handfill.fill_groups(src, opts['fills_layer'])
+        k = opts['crewel_colors'] if opts.get('mode') == 'crewel' else opts['colors']
+        out = {}
+        handfill.label_map(groups, float(opts['size']), 6.0, max(1, int(k)), opts['min_area'], opts['grow'],
+                           opts['seed'], colour_map=out)
+        return out
+    finally:
+        if tmp:
+            os.remove(tmp)
 
 
 def frame_bbox(svg_path, mode, opts, extra):

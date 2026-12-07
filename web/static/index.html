@@ -101,6 +101,12 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
   background: #c2185b; border: 3px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); cursor: nwse-resize; touch-action: none; }
 #chartPick .choice { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 4px; font-size: 14px; }
 #chartPick .row2 { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+#tapBar { display: none; gap: 6px; align-items: center; flex-wrap: wrap; margin: -2px 0 10px; font-size: 13.5px; }
+#tapBar.on { display: flex; }
+#tapBar .hint { margin: 0; flex-basis: 100%; }
+#tapBar .sep { width: 1px; align-self: stretch; background: var(--line, #ddd); margin: 0 3px; }
+#tapBtn[aria-pressed=true] { background: #c2185b; color: #fff; border-color: #c2185b; }
+#cv.tap { cursor: pointer; }
 #editRow { display: none; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 #editRow.on { display: flex; }
 #editRow .hint { margin: 0; }
@@ -271,9 +277,12 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         </div>
         <label><input type="checkbox" id="showHoop" checked> hoop</label>
         <label><input type="checkbox" id="showSrc"> source</label>
+        <button class="small" id="tapBtn" type="button" style="display:none" aria-pressed="false"
+          title="Tap areas of the embroidery and give them their own stitch style: appliqué, satin or tatami">✎ Stitch styles</button>
         <span class="spacer"></span>
         <button class="small" id="fit" title="Mouse wheel: zoom, drag: pan">Fit</button>
       </div>
+      <div id="tapBar" role="group" aria-label="Stitch style for the tapped areas"></div>
       <div id="stage">
         <canvas id="cv"></canvas>
         <div id="empty">Load an SVG and press “Convert”, or open a PES file.<br>The embroidery preview will appear here.</div>
@@ -797,9 +806,10 @@ async function inspect(fresh) {
 // converted (origFile is kept, and the editor always starts from it with the removed set).
 // Chart: the editor gives the converter's chart_erase text; the chart picture, its stitched box
 // and colour count are worked out again from what is left.
+let threadMap = null;      // SVG fill colour -> thread colour, from the last conversion of this file
 let origFile = null, svgText = null, svgGone = null, svgStyle = null, chartData = null, chartState = null, chartErase = '';
 function editReset(f) {
-  origFile = f; svgText = null; svgGone = null; svgStyle = null; chartData = null; chartState = null; chartErase = '';
+  origFile = f; svgText = null; svgGone = null; svgStyle = null; threadMap = null; tapEnd(); if (tapShapes) tapShapes.host.remove(); tapShapes = null; chartData = null; chartState = null; chartErase = '';
   editShown(false);
 }
 function editShown(on) {
@@ -841,7 +851,7 @@ $('editBtn').onclick = async () => {
       Editor.chart({ data: chartData, state: chartState, done: chartEdited });
     } else {
       if (svgText === null) svgText = await origFile.text();
-      Editor.svg({ text: svgText, name: origFile.name, gone: svgGone, style: svgStyle, done: svgEdited });
+      Editor.svg({ text: svgText, name: origFile.name, gone: svgGone, style: svgStyle, threads: threadMap, done: svgEdited });
     }
   } catch (e) { setMsgs([['err', 'Could not open the editor: ' + esc(e.message)]]); }
 };
@@ -1056,6 +1066,8 @@ $('go').onclick = async () => {
 
 function showResult(j) {
   result = j;
+  if (j.thread_map) threadMap = j.thread_map;
+  tapShow();
   $('empty').style.display = 'none';
   const n = j.path.x.length;
   $('prog').max = n; $('prog').value = n; $('prog').disabled = false; $('play').disabled = false;
@@ -1465,6 +1477,7 @@ function draw() {
     const m = 4.5 * dpr / k;
     for (let i = 0; i < n; i++) if (P.k[i] === KSTOP) ctx.fillRect(P.x[i] - m, P.y[i] - m, 2 * m, 2 * m);
   }
+  drawTapped();
   // current needle position while playing
   if (n > 0 && n < P.x.length) {
     ctx.fillStyle = '#c2185b';
@@ -1527,7 +1540,11 @@ cv.addEventListener('wheel', e => {
   panX = mx - (mx - panX) * g; panY = my - (my - panY) * g; zoom = nz; draw();
 }, { passive: false });
 const ptrs = new Map(); let pinch = null;
-cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); cv.classList.add('drag'); });
+let tapDown = null;
+cv.addEventListener('pointerdown', e => {
+  tapDown = tapOn && !ptrs.size && e.button === 0 ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null;
+  cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); cv.classList.add('drag');
+});
 cv.addEventListener('pointermove', e => {
   if (!ptrs.has(e.pointerId)) return;
   const dpr = window.devicePixelRatio || 1;
@@ -1540,9 +1557,199 @@ cv.addEventListener('pointermove', e => {
   } else { panX += (e.clientX - px) * dpr; panY += (e.clientY - py) * dpr; }
   draw();
 });
-const up = e => { ptrs.delete(e.pointerId); pinch = null; if (!ptrs.size) cv.classList.remove('drag'); };
+const up = e => {
+  if (tapDown && tapDown.id === e.pointerId && e.type === 'pointerup' && ptrs.size === 1
+      && Math.hypot(e.clientX - tapDown.x, e.clientY - tapDown.y) < 6) tapAt(e);
+  tapDown = null;
+  ptrs.delete(e.pointerId); pinch = null; if (!ptrs.size) cv.classList.remove('drag'); };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('dblclick', () => { resetView(); draw(); });
+
+// ------------------------------------------------------------------ stitch styles by tapping the preview
+// "✎ Stitch styles": tap an area of the embroidery to select the drawing's shape under it with every
+// touching shape of the same thread (tap again to unselect), "Same thread" adds every shape sewn with its thread, then a style. The style goes into
+// the SVG like the editor's (data-stitch + data-thread, areas.py) and the design is converted again.
+// A tap is found in SVG units through the frame the conversion reports (svg = (mm - c) / scale + xc).
+let tapOn = false, tapSel = new Set(), tapShapes = null;
+function tapUsable() { return !!(result && result.frame && !result.viewed && !result.hoopings && !chart && origFile && window.Editor); }
+function tapShow() {
+  if (!tapUsable() && tapOn) tapEnd();
+  $('tapBtn').style.display = tapUsable() ? '' : 'none';
+  $('tapBtn').setAttribute('aria-pressed', String(tapOn));
+  cv.classList.toggle('tap', tapOn);
+  if (tapOn) tapBar();
+}
+async function tapStart() {
+  if (svgText === null) svgText = await origFile.text();
+  if (!tapShapes) tapShapes = Editor.svgShapes(svgText);
+  tapOn = true; tapSel = new Set(); tapShow(); draw();
+}
+function tapEnd() {
+  tapOn = false; tapSel = new Set();
+  if ($('tapBar')) { $('tapBar').classList.remove('on'); $('tapBar').innerHTML = ''; }
+  if ($('tapBtn')) { $('tapBtn').setAttribute('aria-pressed', 'false'); cv.classList.remove('tap'); }
+}
+const ownHex = s => { const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(s).fill || ''); return m ? '#' + [m[1], m[2], m[3]].map(v => (+v).toString(16).padStart(2, '0')).join('') : null; };
+const threadOfShape = s => { const h = ownHex(s); return h && threadMap && threadMap[h] ? threadMap[h] : h; };
+function tapEligible(i, s) {
+  if (svgGone && svgGone.has(i)) return false;
+  const layer = (result.options && result.options.layer) || 'outlines';
+  if (s.closest(`g[id="${CSS.escape(layer)}"], g[id="background"]`)) return false;
+  const f = getComputedStyle(s).fill;
+  return !!f && f !== 'none';
+}
+function tapAt(e) {
+  const f = result.frame, { svg, byId, vb } = tapShapes;
+  const [mx, my] = toMmT(e), ux = (mx - f.cx) / f.scale + f.xc, uy = (my - f.cy) / f.scale + f.yc;
+  const ids = [...byId.keys()].sort((a, b) => b - a);          // topmost first
+  for (const i of ids) {
+    const s = byId.get(i);
+    if (!s.isPointInFill || !tapEligible(i, s)) continue;
+    const m = s.getCTM();
+    if (!m) continue;
+    const p = new DOMPoint(ux - vb[0], uy - vb[1]).matrixTransform(m.inverse());
+    let hit = false;
+    try { hit = s.isPointInFill(p); } catch (err) { hit = false; }
+    if (hit) {
+      // a block of one thread is often several touching shapes in the drawing: take them all
+      const block = tapBlock(i);
+      if (tapSel.has(i)) for (const j of block) tapSel.delete(j); else for (const j of block) tapSel.add(j);
+      tapBar(); draw(); return;
+    }
+  }
+}
+// Shape outline as a Path2D in its own units (path, rect, circle, ellipse, polygon, polyline, line).
+function shapePath(s) {
+  const n = s.localName, a = k => parseFloat(s.getAttribute(k)) || 0;
+  if (n === 'path') return s.getAttribute('d') ? new Path2D(s.getAttribute('d')) : null;
+  const P = new Path2D();
+  if (n === 'rect') { P.rect(a('x'), a('y'), a('width'), a('height')); return P; }
+  if (n === 'circle') { P.arc(a('cx'), a('cy'), a('r'), 0, 2 * Math.PI); return P; }
+  if (n === 'ellipse') { P.ellipse(a('cx'), a('cy'), a('rx'), a('ry'), 0, 0, 2 * Math.PI); return P; }
+  if (n === 'polygon' || n === 'polyline') {
+    const v = (s.getAttribute('points') || '').trim().split(/[\s,]+/).map(Number);
+    if (v.length < 4) return null;
+    P.moveTo(v[0], v[1]); for (let k = 2; k + 1 < v.length; k += 2) P.lineTo(v[k], v[k + 1]);
+    P.closePath(); return P;
+  }
+  return null;
+}
+// The tapped shape plus every shape of the same thread that touches it, directly or through others
+// (within about half a millimetre). Shapes are drawn into a small label image, 4 px per mm.
+function tapBlock(i0) {
+  const { byId } = tapShapes, f = result.frame, th = threadOfShape(byId.get(i0));
+  const ids = [...byId.keys()].filter(i => { const s = byId.get(i); return tapEligible(i, s) && threadOfShape(s) === th; }).sort((a, b) => a - b);
+  if (ids.length < 2) return [i0];
+  const items = [];
+  for (const i of ids) {
+    const s = byId.get(i), m = s.getCTM(), P = shapePath(s);
+    if (m && P) items.push({ i, s, m, P });
+  }
+  const u = f.scale * 4;                            // px per SVG unit: 4 px per mm
+  let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+  for (const it of items) {
+    let b; try { b = it.s.getBBox(); } catch (e) { continue; }
+    for (const [x, y] of [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]]) {
+      const p = new DOMPoint(x, y).matrixTransform(it.m);
+      minx = Math.min(minx, p.x); miny = Math.min(miny, p.y); maxx = Math.max(maxx, p.x); maxy = Math.max(maxy, p.y);
+    }
+  }
+  if (!isFinite(minx)) return [i0];
+  const k = Math.min(u, 1600 / Math.max(1e-9, maxx - minx), 1600 / Math.max(1e-9, maxy - miny));
+  const cw = Math.ceil((maxx - minx) * k) + 8, ch = Math.ceil((maxy - miny) * k) + 8;
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingEnabled = false;
+  // label n+1 as an exact colour; blended edge pixels are ignored
+  const col = n => { const v = (n + 1) * 37; return [v & 255, (v >> 8) & 255, (v >> 16) & 255]; };
+  const lab = new Map();
+  items.forEach((it, n) => {
+    const [r, gg, b] = col(n); lab.set((r << 16) | (gg << 8) | b, n);
+    g.save(); g.translate(4, 4); g.scale(k, k); g.translate(-minx, -miny);
+    g.transform(it.m.a, it.m.b, it.m.c, it.m.d, it.m.e, it.m.f);
+    g.fillStyle = `rgb(${r},${gg},${b})`;
+    g.fill(it.P, getComputedStyle(it.s).fillRule === 'evenodd' ? 'evenodd' : 'nonzero');
+    g.restore();
+  });
+  const D = g.getImageData(0, 0, cw, ch).data, L = new Int32Array(cw * ch).fill(-1);
+  for (let p = 0, q = 0; q < L.length; p += 4, q++) {
+    if (D[p + 3] !== 255) continue;
+    const n = lab.get((D[p] << 16) | (D[p + 1] << 8) | D[p + 2]);
+    if (n !== undefined) L[q] = n;
+  }
+  // links between labels within R px (about 0.5 mm)
+  const R = Math.max(1, Math.round(0.5 * k / f.scale)), adj = items.map(() => new Set());
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+    const a = L[y * cw + x]; if (a < 0) continue;
+    for (let dy = 0; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      if (dy === 0 && dx <= 0) continue;
+      const xx = x + dx, yy = y + dy; if (xx < 0 || xx >= cw || yy >= ch) continue;
+      const b = L[yy * cw + xx]; if (b >= 0 && b !== a) { adj[a].add(b); adj[b].add(a); }
+    }
+  }
+  const start = items.findIndex(it => it.i === i0);
+  if (start < 0) return [i0];
+  const seen = new Set([start]), todo = [start];
+  while (todo.length) for (const b of adj[todo.pop()]) if (!seen.has(b)) { seen.add(b); todo.push(b); }
+  return [...seen].map(n => items[n].i);
+}
+function toMmT(e) {
+  const dpr = window.devicePixelRatio || 1, r = cv.getBoundingClientRect(), { k, ox, oy } = transform();
+  return [((e.clientX - r.left) * dpr - ox) / k, ((e.clientY - r.top) * dpr - oy) / k];
+}
+function tapBar() {
+  const B = $('tapBar'), n = tapSel.size, styled = svgStyle ? svgStyle.size : 0;
+  B.innerHTML = `<span class="hint">${n ? `${n} part${n === 1 ? '' : 's'} selected (blue). Tap more, or add every part of the same thread, then choose the stitch.`
+    : 'Tap an area of the embroidery to select it (a whole block of one thread is taken; tap again to unselect). Drag to move, two fingers or the mouse wheel to zoom.'}</span>`;
+  const mk = (label, title, fn, dis) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = label; b.title = title; b.disabled = !!dis; b.onclick = fn; B.appendChild(b); return b; };
+  mk('Same thread', 'Add every part sewn with the thread of the selected parts', () => {
+    const { byId } = tapShapes, th = new Set([...tapSel].map(i => threadOfShape(byId.get(i))));
+    for (const [i, s] of byId) if (tapEligible(i, s) && th.has(threadOfShape(s))) tapSel.add(i);
+    tapBar(); draw();
+  }, !n);
+  B.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
+  for (const [k, [label, hint]] of Object.entries(Editor.STYLES)) mk(label, hint, () => tapApply(k), !n);
+  mk('As the rest', 'Sew the selected parts like the rest of the design', () => tapApply(null), !n || !svgStyle || ![...tapSel].some(i => svgStyle.has(i)));
+  B.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
+  mk('Clear selection', 'Unselect everything', () => { tapSel = new Set(); tapBar(); draw(); }, !n);
+  if (styled) mk('Remove all styles', 'Sew everything in the chosen mode again', () => { tapSel = new Set([...svgStyle.keys()]); tapApply(null); });
+  mk('Done', 'Stop choosing stitch styles', () => { tapEnd(); draw(); });
+  B.classList.add('on');
+}
+async function tapApply(style) {
+  const { byId } = tapShapes;
+  const st = new Map(svgStyle || []);
+  for (const i of tapSel) style ? st.set(i, style) : st.delete(i);
+  const gone = svgGone || new Set();
+  const text = gone.size || st.size ? Editor.svgWrite(svgText, gone, st, i => byId.get(i) && threadOfShape(byId.get(i))) : svgText;
+  svgGone = gone; svgStyle = st;
+  const f = gone.size || st.size ? new File([text], origFile.name, { type: 'image/svg+xml' }) : origFile;
+  f._chart = false;
+  file = f;                                  // the preview stays until the new result comes
+  tapSel = new Set();
+  editShown(true);
+  showThumb(f);
+  tapBar(); draw();
+  $('go').click();
+}
+function drawTapped() {
+  if (!tapOn || !tapSel.size || !tapShapes || !result || !result.frame) return;
+  const f = result.frame, { byId, vb } = tapShapes;
+  ctx.save();
+  ctx.transform(f.scale, 0, 0, f.scale, f.cx - f.xc * f.scale, f.cy - f.yc * f.scale);
+  ctx.translate(vb[0], vb[1]);
+  ctx.fillStyle = 'rgba(10,132,255,.5)'; ctx.strokeStyle = '#0a84ff';
+  for (const i of tapSel) {
+    const s = byId.get(i), m = s && s.getCTM();
+    const P = s && shapePath(s);
+    if (!m || !P) continue;
+    ctx.save(); ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
+    ctx.fill(P, getComputedStyle(s).fillRule === 'evenodd' ? 'evenodd' : 'nonzero');
+    ctx.restore();
+  }
+  ctx.restore();
+}
+$('tapBtn').onclick = () => { if (tapOn) { tapEnd(); draw(); } else tapStart(); };
 
 initOptions().catch(e => setMsgs([['err', (BROWSER ? 'Could not load the program: ' : 'Server unavailable: ') + e.message]]));
 </script>

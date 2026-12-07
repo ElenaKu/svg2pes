@@ -85,11 +85,11 @@ def _num(v, default=0.0):
 
 class Item:
     """one visible shape: its path (transforms applied), colours and layer"""
-    __slots__ = ('path', 'fill', 'stroke', 'width', 'layers', 'order', '_polys')
+    __slots__ = ('path', 'fill', 'stroke', 'width', 'layers', 'order', '_polys', 'el')
 
-    def __init__(self, path, fill, stroke, width, layers, order):
+    def __init__(self, path, fill, stroke, width, layers, order, el=None):
         self.path, self.fill, self.stroke, self.width = path, fill, stroke, width
-        self.layers, self.order, self._polys = layers, order, None
+        self.layers, self.order, self._polys, self.el = layers, order, None, el
 
     def polys(self, tol):
         """[(points (N,2), closed)] flattened sub-paths"""
@@ -167,7 +167,7 @@ def read(svg_path):
                     stroke = None
                 w = _num(st.get('stroke-width'), 1.0) * math.sqrt(abs(m.a * m.d - m.b * m.c))
                 if fill is not None or (stroke is not None and w > 0):
-                    items.append(Item(p, fill, stroke, w, layers, len(items)))
+                    items.append(Item(p, fill, stroke, w, layers, len(items), el))
         for c in el:
             walk(c, m, st, layers)
 

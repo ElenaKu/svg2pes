@@ -564,10 +564,29 @@ def convert(path, opts):
         # with a thread brand the preview shows the brand's colours
         swap = {t['design'].lower(): t['hex'] for t in res['stats'].get('threads') or [] if t['brand']}
         path_json['palette'] = [swap.get(h.lower(), h) for h in res['palette']]
+    thread_map = None
+    if not crossstitch.is_chart(path):
+        # the SVG's fill colours merged into threads: the editor shows the drawing in them
+        try:
+            import areas
+            o = svg2pes.default_options(); o.update(opts)
+            thread_map = areas.thread_map(path, o)
+        except (SystemExit, Exception):  # noqa: BLE001 - the editor then shows the SVG's own colours
+            thread_map = None
+    frame = None
+    fr = res['stats'].get('frame')
+    if fr is not None and res['stitch_pts']:
+        # preview mm -> SVG units, to find the shape under a tap on the preview:
+        # svg = (mm - c) / scale + (xc, yc)
+        import areas
+        c = areas._centre(res)
+        frame = {'xc': float(fr[0]), 'yc': float(fr[1]), 'scale': float(fr[2]), 'cx': float(c[0]), 'cy': float(c[1])}
     return {
         'pes': base64.b64encode(res['pes']).decode(),
         'stats': _jsonable(res['stats']),
         'options': opts,
+        'thread_map': thread_map,
+        'frame': frame,
         'path': path_json,
         'canvas_mm': [w / ppmm, h / ppmm],
         'mask': _rgb_png(res['rgb'], ppmm) if 'rgb' in res else _mask_png(res['mask'], ppmm),
