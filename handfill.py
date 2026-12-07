@@ -46,11 +46,19 @@ STYLES = {
     'satin':     dict(spacing=0.45, stitch=6.0, jitter=0.15),
 }
 
+# base layer sewn under the hand stitches (--base): row spacing, stitch length, mm
+BASES = {
+    'light': dict(spacing=0.55, stitch=3.0),
+    'dense': dict(spacing=0.35, stitch=3.0),
+}
+BASE_TONES = {'same': 0.0, 'lighter': 12.0, 'darker': -12.0}   # CIELAB L shift of the base thread
+
 MAX_VISIBLE_TRAVEL = 3.0   # mm of travel on top of sewn colours / bare fabric before a trim is better
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('fills_layer', 'colors', 'hand_style', 'angle', 'spacing', 'hand_stitch',
-                'jitter', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed', 'outline_color')
+                'jitter', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed', 'outline_color',
+                'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset')
 
 
 def add_arguments(ap):
@@ -79,6 +87,19 @@ def add_arguments(ap):
     g.add_argument('--outline-color', default='#000000',
                    help='thread colour of the outlines in --mode both (default #000000)')
     g.add_argument('--seed', type=int, default=1, help='random seed for the hand-made irregularity')
+    g.add_argument('--base', choices=['none'] + list(BASES), default='none',
+                   help='base layer sewn first under the hand stitches so the fabric does not show through: '
+                        'none, light (rows 0.55 mm) or dense (rows 0.35 mm, like tatami) (default none)')
+    g.add_argument('--base-tone', choices=list(BASE_TONES), default='same',
+                   help='thread of the base layer: same as the hand stitches on top (no extra thread change), '
+                        'or a lighter / darker shade sewn as its own colour (default same)')
+    g.add_argument('--base-angle', type=float, default=None,
+                   help='direction of the base rows, degrees like --angle (default: same as --angle)')
+    g.add_argument('--base-spacing', type=float, default=None,
+                   help='distance between base rows, mm (default from --base: 0.55 / 0.35)')
+    g.add_argument('--base-inset', type=float, default=0.3,
+                   help='the base stays this far inside the edge of each colour, mm, so the hand stitches '
+                        'on top cover its border (default 0.3)')
     return ap
 
 
@@ -579,6 +600,36 @@ def order_runs(runs, start):
 # ----------------------------------------------------------------------------
 # 5. build
 # ----------------------------------------------------------------------------
+def _link(a, b, mask, tcost, ppmm):
+    """travel path (x, y mm points) from a to b inside mask (cheap: hidden under the hand
+    stitches of the same colour) or where tcost allows; None when it would show"""
+    from skimage.graph import MCP_Geometric
+    cost = np.where(mask, 1.0, np.inf if tcost is None else tcost)
+    h, w = mask.shape
+    pa = (min(h - 1, max(0, int(a[1] * ppmm))), min(w - 1, max(0, int(a[0] * ppmm))))
+    pb = (min(h - 1, max(0, int(b[1] * ppmm))), min(w - 1, max(0, int(b[0] * ppmm))))
+    if not (np.isfinite(cost[pa]) and np.isfinite(cost[pb])):
+        return None
+    mcp = MCP_Geometric(cost)
+    costs, _ = mcp.find_costs([pa], [pb], find_all_ends=False)
+    if not np.isfinite(costs[pb]):
+        return None
+    path = np.array(mcp.traceback(pb), float)
+    pi = path.astype(int)
+    if (cost[pi[:, 0], pi[:, 1]] >= 5.0).sum() / ppmm > MAX_VISIBLE_TRAVEL:
+        return None
+    xy = np.c_[(path[:, 1] + 0.5) / ppmm, (path[:, 0] + 0.5) / ppmm]
+    xy = svg2pes.rdp(svg2pes.smooth(xy, 1.0) if len(xy) > 3 else xy, 0.12)
+    out = [tuple(xy[0])]
+    for q in xy[1:]:                         # travel stitches no longer than 2 mm
+        p = out[-1]
+        n = max(1, int(math.ceil(math.hypot(q[0] - p[0], q[1] - p[1]) / 2.0)))
+        for t in np.linspace(0, 1, n + 1)[1:]:
+            out.append((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t))
+    out[0] = tuple(a); out[-1] = tuple(b)
+    return out
+
+
 def _hex(c):
     return '#%02x%02x%02x' % tuple(int(v) for v in c)
 
@@ -614,6 +665,82 @@ def build(args):
     ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
     filled = (cl >= 0).astype(np.uint8)
     gap = (cv2.morphologyEx(np.pad(filled, r), cv2.MORPH_CLOSE, ker)[r:-r, r:-r] > 0) & (cl < 0)
+    base = getattr(args, 'base', 'none') or 'none'
+    if base != 'none':
+        bst = BASES[base]
+        b_spacing = getattr(args, 'base_spacing', None) or bst['spacing']
+        if b_spacing < 0.2:
+            raise SystemExit('base spacing must be >= 0.2 mm')
+        b_angle = args.angle if getattr(args, 'base_angle', None) is None else args.base_angle
+        fr_base = fr if b_angle == args.angle else Frame(b_angle, cl.shape, ppmm)
+        b_tone = BASE_TONES[getattr(args, 'base_tone', 'same') or 'same']
+        b_inset = max(0.0, float(getattr(args, 'base_inset', 0.3) or 0.0))
+        stats.update(base=base, base_spacing=b_spacing, base_angle=b_angle, base_mm=0.0,
+                     base_tone=getattr(args, 'base_tone', 'same') or 'same')
+    state = dict(pos=pos, first_block=True, prev=None)
+
+    def emit_block(runs, col, name, area, later_set, kind=None):
+        """one thread colour: runs (lists of (x, y, kind)) joined by lock + trim + jump"""
+        if not state['first_block']:
+            pat.add_command(pe.COLOR_CHANGE)
+        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'name': name, 'hex': _hex(col)})
+        entry = dict(hex=_hex(col), area_mm2=round(area, 1), runs=len(runs))
+        if kind:
+            entry[kind] = True
+        stats['palette'].append(entry)
+        stats['colors'] += 1
+        tix = len(stats['palette']) - 1
+        prev = None
+        for ri, run in enumerate(runs):
+            # drop needle points closer than 0.3 mm to the previous one (thread breaks)
+            clean = [run[0]]
+            for q in run[1:]:
+                if math.hypot(q[0] - clean[-1][0], q[1] - clean[-1][1]) >= 0.3:
+                    clean.append(q)
+                elif q is run[-1] and len(clean) > 1:
+                    clean[-1] = (q[0], q[1], clean[-1][2])
+            run = clean
+            if len(run) < 2:
+                continue
+            pts = np.array([(x, y) for x, y, _ in run])
+            if prev is not None or not state['first_block']:
+                if prev is not None:
+                    for q in svg2pes.lock(prev, False):
+                        pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
+                    pat.add_command(pe.TRIM)
+                    stats['jumps'] += 1; stats['trims'] += 1
+                pat.add_stitch_absolute(pe.JUMP, (pts[0][0] - cx) * U, (pts[0][1] - cy) * U)
+                stitch_pts.append((pts[0][0], pts[0][1], 'jump')); thread_idx.append(tix)
+            pat.add_stitch_absolute(pe.STITCH, (pts[0][0] - cx) * U, (pts[0][1] - cy) * U)
+            stitch_pts.append((pts[0][0], pts[0][1], 'start')); thread_idx.append(tix)
+            for q in svg2pes.lock(pts, True):
+                pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
+            for (x, y, k), a in zip(run[1:], pts[:-1]):
+                pat.add_stitch_absolute(pe.STITCH, (x - cx) * U, (y - cy) * U)
+                stitch_pts.append((x, y, k)); thread_idx.append(tix)
+                d = math.hypot(x - a[0], y - a[1])
+                stats['total_mm'] += d
+                if k == 'base':
+                    stats['base_mm'] += d
+                if k == 'travel':
+                    stats['travel_mm'] += d
+                    py = min(cl.shape[0] - 1, max(0, int((y + a[1]) / 2 * ppmm)))
+                    px = min(cl.shape[1] - 1, max(0, int((x + a[0]) / 2 * ppmm)))
+                    below = cl[py, px]
+                    if below in later_set:
+                        stats['travel_hidden_mm'] += d
+                    elif below < 0:
+                        stats['travel_bare_mm'] += d
+            prev = pts
+        if prev is None:
+            return
+        stats['runs'] += len(runs)
+        for q in svg2pes.lock(prev, False):
+            pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
+        pat.add_command(pe.TRIM)
+        state['pos'] = tuple(prev[-1])
+        state['first_block'] = False
+
     for ti, c in enumerate(order):
         m = cl == c
         if not m.any():
@@ -628,65 +755,57 @@ def build(args):
             tcost[later] = 1.5            # under colours sewn later: hidden, cheap
             if under is not None:         # under the outlines sewn last: hidden too
                 tcost[under] = np.minimum(tcost[under], 1.5)
-        runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng, tcost)
         later_set = set(order[ti + 1:])
-        runs = [r for r in runs if len(r) >= 2]
-        if not runs:
-            continue
-        runs = order_runs(runs, pos)
         col = tuple(int(v) for v in palette[c])
-        if not first_block:
-            pat.add_command(pe.COLOR_CHANGE)
-        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'name': f'Thread {ti + 1}',
-                        'hex': _hex(col)})
         area = float(m.sum()) / ppmm ** 2
-        stats['palette'].append(dict(hex=_hex(col), area_mm2=round(area, 1), runs=len(runs)))
-        stats['colors'] += 1
-        for ri, run in enumerate(runs):
-            # drop needle points closer than 0.3 mm to the previous one (thread breaks)
-            clean = [run[0]]
-            for q in run[1:]:
-                if math.hypot(q[0] - clean[-1][0], q[1] - clean[-1][1]) >= 0.3:
-                    clean.append(q)
-                elif q is run[-1] and len(clean) > 1:
-                    clean[-1] = (q[0], q[1], clean[-1][2])
-            run = clean
-            if len(run) < 2:
-                continue
-            pts = np.array([(x, y) for x, y, _ in run])
-            if ri > 0 or not first_block:
-                if ri > 0:
-                    for q in svg2pes.lock(prev, False):
-                        pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
-                    pat.add_command(pe.TRIM)
-                    stats['jumps'] += 1; stats['trims'] += 1
-                pat.add_stitch_absolute(pe.JUMP, (pts[0][0] - cx) * U, (pts[0][1] - cy) * U)
-                stitch_pts.append((pts[0][0], pts[0][1], 'jump')); thread_idx.append(len(stats['palette']) - 1)
-            pat.add_stitch_absolute(pe.STITCH, (pts[0][0] - cx) * U, (pts[0][1] - cy) * U)
-            stitch_pts.append((pts[0][0], pts[0][1], 'start')); thread_idx.append(len(stats['palette']) - 1)
-            for q in svg2pes.lock(pts, True):
-                pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
-            for (x, y, k), a in zip(run[1:], pts[:-1]):
-                pat.add_stitch_absolute(pe.STITCH, (x - cx) * U, (y - cy) * U)
-                stitch_pts.append((x, y, k)); thread_idx.append(len(stats['palette']) - 1)
-                d = math.hypot(x - a[0], y - a[1])
-                stats['total_mm'] += d
-                if k == 'travel':
-                    stats['travel_mm'] += d
-                    py = min(cl.shape[0] - 1, max(0, int((y + a[1]) / 2 * ppmm)))
-                    px = min(cl.shape[1] - 1, max(0, int((x + a[0]) / 2 * ppmm)))
-                    under = cl[py, px]
-                    if under in later_set:
-                        stats['travel_hidden_mm'] += d
-                    elif under < 0:
-                        stats['travel_bare_mm'] += d
-            prev = pts
-        stats['runs'] += len(runs)
-        for q in svg2pes.lock(prev, False):
-            pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
-        pat.add_command(pe.TRIM)
-        pos = tuple(prev[-1])
-        first_block = False
+        base_runs = []
+        if base != 'none':
+            bm = m
+            if b_inset > 0:
+                bm = ndi.distance_transform_edt(np.pad(m, 1))[1:-1, 1:-1] > b_inset * ppmm
+            # tiny pieces need no base (and would only add trims)
+            lb, nb = ndi.label(bm)
+            if nb:
+                sizes = ndi.sum(bm, lb, np.arange(1, nb + 1)) / ppmm ** 2
+                bm = np.isin(lb, 1 + np.flatnonzero(sizes >= 4.0))
+            if bm.any():
+                # travel between base pieces may run anywhere in this colour: the hand stitches cover it
+                btc = np.full(cl.shape, np.inf) if tcost is None else tcost.copy()
+                btc[m] = 1.5
+                base_runs = hatch_color(bm, fr_base, b_spacing, bst['stitch'], 0.12, args.max_connect, rng,
+                                        btc)
+                base_runs = [[(x, y, 'base' if k == 'run' else k) for x, y, k in r] for r in base_runs if len(r) >= 2]
+        runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng, tcost)
+        runs = [r for r in runs if len(r) >= 2]
+        if not runs and not base_runs:
+            continue
+        if base_runs and b_tone:
+            # base in its own lighter / darker thread, then the hand stitches
+            lab = _lab(np.array([col], float))
+            lab[0][0] = float(np.clip(lab[0][0] + b_tone, 5, 97))
+            bcol = tuple(int(v) for v in np.clip(_rgb(lab)[0], 0, 255))
+            base_runs = order_runs(base_runs, state['pos'])
+            emit_block(base_runs, bcol, f'Thread {ti + 1} base', area, later_set | {c}, 'base')
+            base_runs = []
+        if base_runs:
+            base_runs = order_runs(base_runs, state['pos'])
+            runs = order_runs(runs, base_runs[-1][-1][:2]) if runs else []
+            if runs:
+                # join the base to the hand stitches in the same thread: travel inside this colour
+                # (the hand stitches cover it) or under later colours, else a trim
+                link = _link(base_runs[-1][-1][:2], runs[0][0][:2], m, tcost, ppmm)
+                if link is not None:
+                    joined = base_runs[-1] + [(x, y, 'travel') for x, y in link[1:-1]] + \
+                        [(runs[0][0][0], runs[0][0][1], 'travel')] + runs[0][1:]
+                    runs = base_runs[:-1] + [joined] + runs[1:]
+                else:
+                    runs = base_runs + runs
+            else:
+                runs = base_runs
+        else:
+            runs = order_runs(runs, state['pos'])
+        emit_block(runs, col, f'Thread {ti + 1}', area, later_set)
+    first_block = state['first_block']
     if first_block:
         raise SystemExit('nothing to embroider in the fills layer')
     pat.add_command(pe.END)
