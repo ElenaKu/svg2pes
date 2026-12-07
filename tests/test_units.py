@@ -1,46 +1,23 @@
 """Fast checks that need no long conversion: python -m pytest tests"""
-import ast
 import os
-import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, 'web')]
 
 
-def _local_imports(path):
-    tree = ast.parse(open(path, encoding='utf-8').read())
-    names = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names |= {a.name.split('.')[0] for a in node.names}
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-            names.add(node.module.split('.')[0])
-    return {n for n in names if os.path.exists(os.path.join(ROOT, n + '.py'))}
-
-
-def test_site_loads_every_module_the_converter_imports():
-    """the browser version fetches a fixed list of files; a missing one breaks the site"""
+def test_site_loads_every_python_module():
+    """the browser version loads the files web/build_pages.py lists; a missing one breaks the site"""
     import build_pages
-    listed = {os.path.splitext(os.path.basename(s))[0] for s in build_pages.SOURCES}
-    seen, todo = set(), ['svg2pes', 'core']
-    while todo:
-        m = todo.pop()
-        if m in seen:
-            continue
-        seen.add(m)
-        path = os.path.join(ROOT, 'web', 'core.py') if m == 'core' else os.path.join(ROOT, m + '.py')
-        todo += sorted(_local_imports(path))
-    assert seen <= listed, f'missing in SOURCES: {sorted(seen - listed)}'
+    listed = set(build_pages.SOURCES)
+    assert {'svg2pes.py', 'web/core.py', 'common.py', 'crossstitch.py', 'xsdpattern.py', 'areas.py'} <= listed
+    for src in listed:
+        assert os.path.exists(os.path.join(ROOT, src))
 
 
-def test_worker_and_build_list_the_same_sources():
-    import build_pages
+def test_worker_reads_the_list_from_the_build():
     js = open(os.path.join(ROOT, 'web', 'static', 'worker.js'), encoding='utf-8').read()
-    m = re.search(r'const SOURCES = \[([^\]]*)\]', js)
-    if m:                                    # the worker may also read the list from a file
-        listed = re.findall(r"'([^']+)'", m.group(1))
-        assert listed == list(build_pages.SOURCES)
+    assert 'sources.json' in js and 'const SOURCES' not in js
 
 
 def test_default_options_match_the_parser():

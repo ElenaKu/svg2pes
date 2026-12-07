@@ -17,7 +17,6 @@ const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`
 const PACKAGES = ['numpy', 'scipy', 'scikit-image', 'networkx', 'shapely', 'pillow',
                   'opencv-python', 'micropip'];
 const PYPI = ['pyembroidery==1.5.1', 'svgelements==1.9.6'];
-const SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'crossstitch.py', 'crewel.py', 'lace.py', 'layers.py', 'xsdpattern.py', 'hooping.py', 'tiles.py', 'threads.py', 'chartstyles.py', 'areas.py', 'web/core.py'];
 
 let py = null, loading = null;
 
@@ -41,7 +40,11 @@ async function load(pyBase) {
   await micropip.install(PYPI);
   progress('Loading the converter…', 94);
   p.FS.mkdirTree('/app/web');
-  await Promise.all(SOURCES.map(async f => {
+  // the converter's Python files, listed by web/build_pages.py
+  const lst = await fetch(new URL('sources.json', pyBase), { cache: 'no-cache' });
+  if (!lst.ok) throw new Error(`sources.json: ${lst.status}`);
+  const sources = await lst.json();
+  await Promise.all(sources.map(async f => {
     const r = await fetch(new URL(f, pyBase), { cache: 'no-cache' });
     if (!r.ok) throw new Error(`${f}: ${r.status}`);
     p.FS.writeFile('/app/' + f, await r.text());
