@@ -79,6 +79,7 @@ def outline_polygons(svg_path, layer, tol=0.5):
             inside = True
         if inside and _local(el.tag) == 'path' and el.get('d'):
             p = Path(el.get('d')) * m
+            p.reify()                         # apply the transform (as_subpaths ignores it)
             for sp in p.as_subpaths():
                 sp = Path(sp)
                 L = sp.length(error=1e-3)
@@ -1181,6 +1182,8 @@ def build_parser():
     hooping.add_arguments(ap)
     import chartstyles
     chartstyles.add_arguments(ap)
+    import areas
+    areas.add_arguments(ap)
     return ap
 
 
@@ -1199,6 +1202,9 @@ def convert(svg_path, **options):
     opts = default_options()
     # bbox: (x0, y0, x1, y1) in SVG units, the frame of one hooping of a large design (hooping.py)
     opts['bbox'] = None
+    # extra_silhouette: [(N,2) polygons in SVG units] that belong to the design's silhouette
+    # although this conversion does not sew them (areas sewn in a style of their own, areas.py)
+    opts['extra_silhouette'] = None
     unknown = set(options) - set(opts)
     if unknown:
         raise ValueError(f'unknown option(s): {", ".join(sorted(unknown))}')
@@ -1213,6 +1219,10 @@ def convert(svg_path, **options):
         else:
             res = crossstitch.convert(svg_path, **opts)
         res['stats']['layer_notes'] = []
+        return res
+    import areas
+    res = areas.convert(svg_path, opts, lambda p, o: convert(p, **o))
+    if res is not None:
         return res
     src, notes, tmp = layers.prepare(svg_path, layers.needed_layers(opts['mode'], opts['layer'],
                                                                     opts['fills_layer']),
@@ -1320,6 +1330,13 @@ def _main(args):
     if not args.preview and not args.no_preview:
         args.preview = os.path.splitext(args.output)[0] + '_preview.png'
     name = os.path.basename(args.input)
+    import areas
+    try:
+        styled = areas.has_styles(args.input, areas.parse(args.area_style))
+    except ValueError as e:
+        raise SystemExit(str(e))
+    if styled:
+        return run_areas(args)
     tmp = prepare_layers(args)
     try:
         if args.mode == 'crewel':
@@ -1338,6 +1355,29 @@ def _main(args):
     finally:
         if tmp:
             os.remove(tmp)
+
+
+def run_areas(args):
+    """CLI: a design with areas in a stitch style of their own (areas.py)"""
+    import handfill
+    opts = {k: getattr(args, k) for k in default_options()}
+    res = convert(args.input, **opts)
+    with open(args.output, 'wb') as f:
+        f.write(res['pes'])
+    st = res['stats']
+    print(f'PES: {args.output}')
+    for b in st.get('area_blocks', []):
+        print(f"area: {b['color']} {b['style']}")
+    print(f"stitches: {st['stitches']}, colours: {st['colors']}, trims: {st['trims']}, "
+          f"machine stops: {st.get('stops', 0)}, size {st['bbox_mm'][0]:.1f} x {st['bbox_mm'][1]:.1f} mm")
+    print_threads(st)
+    if args.preview:
+        shape = (res['rgb'] if 'rgb' in res else res['mask']).shape[:2]
+        handfill.preview(res['stitch_pts'], res['thread_idx'], res['palette'], shape,
+                         res.get('ppmm') or args.ppmm, args.preview,
+                         title=f"{os.path.basename(args.output)}: {st['stitches']} st, {st['colors']} colours, "
+                               f"{st['trims']} trims")
+        print(f'preview: {args.preview}')
 
 
 def run_outlines(args, name):

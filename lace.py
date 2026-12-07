@@ -418,8 +418,11 @@ def build(args):
             opolys, _ = svg2pes.outline_polygons(args.input, args.layer)
         except SystemExit:
             opolys = []
-    allp = np.vstack([p for _, ps in groups for p in ps] + list(opolys))
-    x0, y0 = allp.min(0); x1, y1 = allp.max(0)
+    if getattr(args, 'bbox', None) is not None:
+        x0, y0, x1, y1 = args.bbox          # the frame of the whole drawing (areas.py)
+    else:
+        allp = np.vstack([p for _, ps in groups for p in ps] + list(opolys))
+        x0, y0 = allp.min(0); x1, y1 = allp.max(0)
     ext = max(x1 - x0, y1 - y0)
     line_c = LINE_INSET if opolys else 0.0          # outline centre inside the outer edge
     edge_out = max(0.0, bw / 2 - line_c) if opolys else 0.0   # border reaches this far outside
@@ -453,6 +456,10 @@ def build(args):
         omask = cv2.resize(mask_o.astype(np.uint8), (W, H), interpolation=cv2.INTER_AREA) > 0
     # silhouette of the whole design: colours + outlines, small gaps closed, holes filled
     sil = (cl >= 0) | omask
+    if getattr(args, 'extra_silhouette', None):
+        s_ = scale * ppmm
+        sil |= svg2pes.fill_nonzero(args.extra_silhouette, bbox[0] - 1.0 / scale, bbox[1] - 1.0 / scale,
+                                    s_, sil.shape[1], sil.shape[0])
     r = max(1, int(round(0.6 * ppmm)))
     ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
     sil = cv2.morphologyEx(np.pad(sil.astype(np.uint8), r), cv2.MORPH_CLOSE, ker)[r:-r, r:-r] > 0
@@ -589,7 +596,8 @@ def build(args):
     for c in range(len(palette)):
         rgb[cl == c] = palette[c]
     rgb[omask] = oc
-    stats.update(lace_spacing=args.lace_spacing, lace_angle=args.lace_angle, border=border, pearl_rows=rows)
+    stats.update(lace_spacing=args.lace_spacing, lace_angle=args.lace_angle, border=border, pearl_rows=rows,
+                 frame=((x0 + x1) / 2, (y0 + y1) / 2, scale))
     return pat, sp, ti, stats, sil, rgb
 
 

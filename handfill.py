@@ -126,6 +126,7 @@ def fill_groups(svg_path, layer='fills', tol=0.5):
             inside = True
         if inside and svg2pes._local(el.tag) == 'path' and el.get('d') and col not in (None, 'none'):
             p = Path(el.get('d')) * m
+            p.reify()                         # apply the transform (as_subpaths ignores it)
             polys = []
             for sp in p.as_subpaths():
                 sp = Path(sp)

@@ -38,7 +38,7 @@ class UserError(Exception):
 
 
 # options that are internal to the CLI and never shown in the form
-HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
+HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
           'hoop'}   # the hoop comes from the page's hoop picker
 # shown at the top of the form, in this order; everything else goes to "advanced"
 PRIMARY = ['mode', 'chart_style', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'colors', 'hand_style', 'angle',

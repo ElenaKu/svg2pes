@@ -227,7 +227,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
       <div id="fileCap"><strong id="capName"></strong> <span id="capSub"></span>
         <div id="capHint">Tap the picture to choose another file</div></div>
       <div id="editRow">
-        <button class="small" type="button" id="editBtn" title="Remove what should not be embroidered">✂ Remove parts…</button>
+        <button class="small" type="button" id="editBtn" title="Remove what should not be embroidered, or give chosen areas a stitch style of their own (appliqué, satin, tatami)">✂ Remove parts or set style…</button>
         <span class="hint" id="editNote"></span>
         <button class="small" type="button" id="editUndo" style="display:none" title="Go back to the file as it was uploaded">Use original</button>
       </div>
@@ -797,15 +797,20 @@ async function inspect(fresh) {
 // converted (origFile is kept, and the editor always starts from it with the removed set).
 // Chart: the editor gives the converter's chart_erase text; the chart picture, its stitched box
 // and colour count are worked out again from what is left.
-let origFile = null, svgText = null, svgGone = null, chartData = null, chartState = null, chartErase = '';
+let origFile = null, svgText = null, svgGone = null, svgStyle = null, chartData = null, chartState = null, chartErase = '';
 function editReset(f) {
-  origFile = f; svgText = null; svgGone = null; chartData = null; chartState = null; chartErase = '';
+  origFile = f; svgText = null; svgGone = null; svgStyle = null; chartData = null; chartState = null; chartErase = '';
   editShown(false);
 }
 function editShown(on) {
   $('editRow').classList.toggle('on', on);
-  const n = svgGone ? svgGone.size : 0, edited = n > 0 || !!chartState;
-  $('editNote').textContent = n ? `${n} shape${n === 1 ? '' : 's'} removed` : chartState ? 'Parts of the chart erased' : '';
+  const forChart = !!(origFile && isChart(origFile));
+  $('editBtn').textContent = forChart ? '✂ Remove parts…' : '✂ Remove parts or set style…';
+  const n = svgGone ? svgGone.size : 0, ns = svgStyle ? svgStyle.size : 0, edited = n > 0 || ns > 0 || !!chartState;
+  const notes = [];
+  if (n) notes.push(`${n} shape${n === 1 ? '' : 's'} removed`);
+  if (ns) notes.push(`${ns} shape${ns === 1 ? '' : 's'} in ${[...new Set(svgStyle.values())].map(k => ({ applique: 'appliqué' })[k] || k).join(', ')}`);
+  $('editNote').textContent = notes.length ? notes.join(', ') : chartState ? 'Parts of the chart erased' : '';
   $('editUndo').style.display = edited ? '' : 'none';
 }
 function chartView(j) {          // inspect's chart answer, with the erased parts left out
@@ -821,8 +826,8 @@ function chartEdited(st) {
   result = null;
 }
 async function svgEdited(st) {
-  svgGone = st.gone;
-  const f = svgGone.size ? new File([st.text], origFile.name, { type: 'image/svg+xml' }) : origFile;
+  svgGone = st.gone; svgStyle = st.style || new Map();
+  const f = svgGone.size || svgStyle.size ? new File([st.text], origFile.name, { type: 'image/svg+xml' }) : origFile;
   f._chart = false;
   file = f; result = null;
   await showThumb(f);
@@ -836,13 +841,13 @@ $('editBtn').onclick = async () => {
       Editor.chart({ data: chartData, state: chartState, done: chartEdited });
     } else {
       if (svgText === null) svgText = await origFile.text();
-      Editor.svg({ text: svgText, name: origFile.name, gone: svgGone, done: svgEdited });
+      Editor.svg({ text: svgText, name: origFile.name, gone: svgGone, style: svgStyle, done: svgEdited });
     }
   } catch (e) { setMsgs([['err', 'Could not open the editor: ' + esc(e.message)]]); }
 };
 $('editUndo').onclick = () => {
   if (chart && chartData) chartEdited({ state: null, text: '' });
-  else if (svgGone) svgEdited({ gone: new Set(), text: svgText });
+  else if (svgGone) svgEdited({ gone: new Set(), style: new Map(), text: svgText });
 };
 
 // ------------------------------------------------------------------ chart bigger than the hoop
