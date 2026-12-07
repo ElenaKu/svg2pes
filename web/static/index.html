@@ -1233,6 +1233,12 @@ function download(blob, name) {
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  countEvent('download-' + (name.split('.').pop() || 'file').toLowerCase());
+}
+// visitor stats (GoatCounter, added only to the GitHub Pages build): count downloads
+// as events, by file type only; never the file name
+function countEvent(path) {
+  if (window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path, event: true });
 }
 const baseName = () => (file ? file.name.replace(/\.(svg|xsd|pes)$/i, '') : 'design');
 // output format (pes is made by the converter; the others are rewritten from it on download)
