@@ -59,16 +59,18 @@ lattice and brick fillings, stitch limit and needle-hole check (2026-12-04). Lef
 Rules: plain math, no AI models. A minimum of settings: the program picks the stitch type by the size and kind
 of the area. Analysis and a small test on 2-3 Kagu SVGs first, judged by eye, then the full code.
 
-## 3. Bugs found during the refactoring (2026-12-07, not fixed: the refactoring keeps behaviour)
+## 3. Bugs found during the refactoring (2026-12-07, fixed the same day)
 
-- [ ] The same file can give a slightly different route from run to run: the outline graph has nodes
+- [x] The same file can give a slightly different route from run to run: the outline graph has nodes
       `('s', x, y)` (split points) whose hash changes with every Python start, and some steps visit sets of
       nodes in hash order. Seen on the test drawing with `--format dst` (1 run in 6). Fix: sort those sets
-      or use numeric node keys. `tests/golden.py` runs with `PYTHONHASHSEED=0` until then.
-- [ ] `--fill auto` (and charts in `--chart-style satin` / `stem`) stop with "'MultiPolygon' object has no attribute
+      or use numeric node keys. Fixed: split nodes are `(-1.0, x, y)`; a unit test runs two hash seeds.
+- [x] `--fill auto` (and charts in `--chart-style satin` / `stem`) stop with "'MultiPolygon' object has no attribute
       'exterior'" on some drawings: `fills.region_fill` -> `classify` -> `principal_angle` gets a MultiPolygon.
-- [ ] `handfill.py` (hatch rows, `prev` undefined) and `outlines.py` build (`prev_pts` undefined): names that do
-      not exist, on rarely used paths; they raise NameError if reached.
+      Fixed: an area that falls apart is filled piece by piece, each with its own angle and stitch type.
+- [x] `handfill.py` (hatch rows, `prev` undefined) and `outlines.py` build (`prev_pts` undefined): names that do
+      not exist, on rarely used paths; they raise NameError if reached. Fixed: an empty outlines layer
+      says "nothing to embroider"; hand-fill drops too-short runs before it starts a thread block.
 
 ## 4. Open from the task queue
 

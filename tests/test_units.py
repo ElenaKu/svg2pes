@@ -67,3 +67,31 @@ def test_formats_export_a_pes():
     pesio.write_pes(pat, buf)
     for fmt in pesio.FORMATS:
         assert pesio.export(buf.getvalue(), fmt)
+
+
+def test_fill_of_an_area_that_falls_apart():
+    """a pinched outline becomes a MultiPolygon after buffer(0); every fill style must cope"""
+    import fills
+    from shapely.geometry import MultiPolygon, Polygon, box
+    bowtie = Polygon([(0, 0), (10, 6), (10, 0), (0, 6)])
+    two = MultiPolygon([box(0, 0, 10, 3), box(12, 0, 15, 10)])
+    for g in (bowtie, two):
+        for mode in ('auto', 'satin', 'tatami', 'contour', 'spiral', 'circles', 'light', 'applique'):
+            out, kind = fills.region_fill(g, (0, 0), mode=mode, applique_min=5.0)
+            assert out and kind, (mode, g.geom_type)
+            assert abs(out[-1][0]) < 1e-6 and abs(out[-1][1]) < 1e-6      # ends at the entry
+
+
+def test_route_does_not_depend_on_the_hash_seed(tmp_path):
+    """bridges split edges at new nodes; their keys must hash the same in every Python start"""
+    import hashlib
+    import subprocess
+    src = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
+    digests = set()
+    for seed in ('0', '5'):          # seed 5 gave another route before the fix
+        out = tmp_path / f'o{seed}.dst'
+        env = dict(os.environ, PYTHONHASHSEED=seed)
+        subprocess.run([sys.executable, os.path.join(ROOT, 'svg2pes.py'), src, str(out), '--no-preview',
+                        '--format', 'dst'], check=True, env=env, capture_output=True)
+        digests.add(hashlib.sha256(out.read_bytes()).hexdigest())
+    assert len(digests) == 1

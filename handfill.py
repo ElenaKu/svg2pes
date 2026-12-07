@@ -337,6 +337,18 @@ def row_stitches(ua, ub, L, jitter, rng, phase=True):
     return pts
 
 
+def _drop_close(run):
+    """drop needle points closer than 0.3 mm to the previous one (thread breaks); the run
+    still ends at its last point"""
+    clean = [run[0]]
+    for q in run[1:]:
+        if math.hypot(q[0] - clean[-1][0], q[1] - clean[-1][1]) >= 0.3:
+            clean.append(q)
+        elif q is run[-1] and len(clean) > 1:
+            clean[-1] = (q[0], q[1], clean[-1][2])
+    return clean
+
+
 def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None):
     """route one colour. mask: bool image (y,x). Returns list of runs; each run is a
     list of (x_mm, y_mm, kind) with kind in run/conn/travel; runs are separated by
@@ -629,6 +641,9 @@ def build(args):
         if not runs:
             continue
         runs = order_runs(runs, pos)
+        runs = [r for r in (_drop_close(r) for r in runs) if len(r) >= 2]
+        if not runs:
+            continue
         col = tuple(int(v) for v in palette[c])
         if not first_block:
             pat.add_command(pe.COLOR_CHANGE)
@@ -637,20 +652,11 @@ def build(args):
         area = float(m.sum()) / ppmm ** 2
         stats['palette'].append(dict(hex=common.hex_color(col), area_mm2=round(area, 1), runs=len(runs)))
         stats['colors'] += 1
+        prev = None
         for ri, run in enumerate(runs):
-            # drop needle points closer than 0.3 mm to the previous one (thread breaks)
-            clean = [run[0]]
-            for q in run[1:]:
-                if math.hypot(q[0] - clean[-1][0], q[1] - clean[-1][1]) >= 0.3:
-                    clean.append(q)
-                elif q is run[-1] and len(clean) > 1:
-                    clean[-1] = (q[0], q[1], clean[-1][2])
-            run = clean
-            if len(run) < 2:
-                continue
             pts = np.array([(x, y) for x, y, _ in run])
             if ri > 0 or not first_block:
-                if ri > 0:
+                if prev is not None:
                     for q in pesio.lock(prev, False):
                         pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
                     pat.add_command(pe.TRIM)
