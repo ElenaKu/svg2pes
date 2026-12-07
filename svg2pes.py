@@ -125,6 +125,8 @@ def build_parser():
     chartstyles.add_arguments(ap)
     import areas
     areas.add_arguments(ap)
+    import randsatin
+    randsatin.add_arguments(ap)
     return ap
 
 
@@ -189,6 +191,8 @@ def convert(svg_path, **options):
     if unknown:
         raise ValueError(f'unknown option(s): {", ".join(sorted(unknown))}')
     opts.update(options)
+    import randsatin
+    randsatin.configure_from(opts)
     import crossstitch
     import chart
     if chart.is_chart(svg_path):
@@ -269,6 +273,8 @@ def main():
 
 
 def _main(args):
+    import randsatin
+    randsatin.configure_from(args)
     if args.hoopings and args.mode == 'lace':
         raise SystemExit('lace mode is sewn in one hooping: leave out --hoopings')
     if args.tiles and args.mode == 'lace':

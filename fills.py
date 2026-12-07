@@ -19,6 +19,7 @@ from shapely import affinity
 from shapely.ops import nearest_points
 
 import common
+import randsatin
 
 FILL_KINDS = ('satin', 'tatami', 'underlay', 'travel', 'fill', 'applique', 'stop')
 FILL_MODES = ('none', 'auto', 'satin', 'tatami', 'contour', 'spiral', 'waves', 'grid', 'circles', 'light', 'applique')
@@ -163,11 +164,15 @@ def _rot(pts, angle):
     return np.column_stack([pts[:, 0] * c - pts[:, 1] * s, pts[:, 0] * s + pts[:, 1] * c])
 
 
-def block_stitches(block, kind, angle, stitch_len, pull, reverse_rows, flip_start, min_row):
-    """stitch points (in original coords) for one block"""
+def block_stitches(block, kind, angle, stitch_len, pull, reverse_rows, flip_start, min_row, rand=False):
+    """stitch points (in original coords) for one block.
+    rand: random satin (randsatin.py) - ragged ends, uneven rows, split long stitches"""
     rows = block[::-1] if reverse_rows else block
     out = []
     left_first = not flip_start
+    rand = rand and kind == 'satin' and randsatin.active()
+    if rand and len(rows) > 1:
+        gap = abs(rows[1][0] - rows[0][0])
     for i, (y, x0, x1) in enumerate(rows):
         x0e, x1e = x0 - pull, x1 + pull
         if x1e - x0e < min_row:
@@ -176,6 +181,11 @@ def block_stitches(block, kind, angle, stitch_len, pull, reverse_rows, flip_star
         if kind == 'satin':
             # true satin: one needle point per row, sides alternate, so every
             # stitch crosses the whole area
+            if rand:
+                hw = (x1e - x0e) / 2
+                if 0 < i < len(rows) - 1 and len(rows) > 1:
+                    y = y + float(randsatin.spacing_shift(gap, 1)[0])
+                x0e, x1e = x0e - randsatin.width_shift(hw), x1e + randsatin.width_shift(hw)
             pts = [(x0e, y)] if ltr else [(x1e, y)]
         else:
             # tatami: grid points staggered by 1/3 stitch per row
@@ -189,10 +199,13 @@ def block_stitches(block, kind, angle, stitch_len, pull, reverse_rows, flip_star
                 xs = xs[::-1]
             pts = [(x, y) for x in xs]
         out.extend(pts)
-    return _rot(out, angle) if out else np.zeros((0, 2))
+    if not out:
+        return np.zeros((0, 2))
+    out = _rot(out, angle)
+    return randsatin.split(out) if rand else out
 
 
-def fill_area(poly, angle, kind, spacing, stitch_len, pull, start, min_row=0.3, container=None):
+def fill_area(poly, angle, kind, spacing, stitch_len, pull, start, min_row=0.3, container=None, rand=False):
     """fill poly with rows at `angle`; returns (points, end) travelling between
     blocks inside the polygon. Points are (x, y, kind)."""
     out = []
@@ -217,7 +230,7 @@ def fill_area(poly, angle, kind, spacing, stitch_len, pull, start, min_row=0.3, 
                 break
             _, bi, rev, flip = best
             todo.remove(bi)
-            st = block_stitches(blocks[bi], kind, angle, stitch_len, pull, rev, flip, min_row)
+            st = block_stitches(blocks[bi], kind, angle, stitch_len, pull, rev, flip, min_row, rand)
             if len(st) == 0:
                 continue
             for q in travel((container if container is not None else poly).buffer(pull + 0.05), cur, st[0]):
@@ -283,7 +296,7 @@ def region_fill(poly, entry, mode='auto', satin_max=7.0, density=0.4, tatami_sti
     if mode in ('contour', 'spiral', 'waves', 'grid', 'circles', 'light', 'applique'):
         out = special_fill(poly, entry, mode, density, pattern_spacing)
         return _finish(out, entry, poly, mode)
-    kind, ang = classify(poly, mode, satin_max)
+    kind, ang = classify(poly, mode, randsatin.satin_max(satin_max))
     out = []
     cur = entry
     if underlay:
@@ -314,7 +327,7 @@ def region_fill(poly, entry, mode='auto', satin_max=7.0, density=0.4, tatami_sti
         out += [(x, y, 'underlay' if k != 'travel' else 'travel') for x, y, k in ul]
     # 3. top fill
     if kind == 'satin':
-        top, cur = fill_area(poly, ang, 'satin', density / 2.0, 0, pull_comp, cur, 0.3)
+        top, cur = fill_area(poly, ang, 'satin', density / 2.0, 0, pull_comp, cur, 0.3, rand=True)
     else:
         top, cur = fill_area(poly, ang, 'tatami', density, tatami_stitch, pull_comp / 2.0, cur, 0.5)
     out += top
@@ -513,7 +526,7 @@ def _applique(poly, cur):
             pts = _ring_from(r, cur, step)
             res += [(q[0], q[1], 'travel') for q in travel(poly, cur, pts[0])]
             if kind == 'satin':
-                res += [(q[0], q[1], 'satin') for q in satin_column(np.array(pts), 2.2, closed=True)]
+                res += [(q[0], q[1], 'satin') for q in satin_column(np.array(pts), 2.2, closed=True, random=False)]
             else:
                 res += [(q[0], q[1], kind) for q in pts[1:]]
             cur = np.array(res[-1][:2])

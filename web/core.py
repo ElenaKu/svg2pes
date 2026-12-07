@@ -45,12 +45,12 @@ class UserError(Exception):
 HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
           'hoop'}   # the hoop comes from the page's hoop picker
 # shown at the top of the form, in this order; everything else goes to "advanced"
-PRIMARY = ['mode', 'chart_style', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'colors', 'hand_style', 'base', 'angle',
+PRIMARY = ['mode', 'chart_style', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'random_satin', 'colors', 'hand_style', 'base', 'angle',
            'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'pearl_rows', 'lace_border',
            'lace_spacing', 'bridge', 'stitch', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
-SHARED = {'mode', 'size', 'ppmm', 'threads'}
+SHARED = {'mode', 'size', 'ppmm', 'threads', 'random_satin', 'random_satin_seed'}
 # display names for choice values
 CHOICE_LABELS = {
     'threads': {'design': 'design colours (no brand)',
@@ -93,6 +93,9 @@ CHOICE_LABELS = {
                    'satin': 'hand satin, denser'},
     'outline_source': {'auto': 'auto', 'strokes': 'stroked lines', 'ink': 'near-black fills',
                        'edges': 'borders between colours'},
+    'random_satin': {'off': 'off, smooth machine satin', 'light': 'light: slightly uneven edges',
+                     'medium': 'medium: ragged edges, split long stitches',
+                     'strong': 'strong: fluffy, like fur or feathers'},
     'fill': {'none': 'none, outlines only', 'auto': 'auto: satin or tatami',
              'satin': 'satin', 'tatami': 'tatami',
              'contour': 'contour (follows the shape)', 'spiral': 'spiral', 'waves': 'waves',
@@ -242,6 +245,11 @@ LABELS = {
     'pearl_size': ('Pearl size, mm', 'Diameter of one pearl'),
     'pearl_gap': ('Gap between pearls, mm', ''),
     'pearl_color': ('Outer pearl colour', 'As #rrggbb'),
+    'random_satin': ('Random satin', 'Makes every satin look organic, like hand embroidery or fur: ragged '
+                     'edges, uneven spacing, long stitches split at random places. Affects satin lines, satin '
+                     'fills, satin areas, charts in satin style and the lace satin border; underlay and the '
+                     'appliqu\u00e9 cover stay even. Off: smooth machine satin'),
+    'random_satin_seed': ('Random satin variant', 'Another number gives another pattern of irregularities'),
     'seed': ('Random pattern variant', 'A different number gives a different pattern of irregularities'),
 }
 
