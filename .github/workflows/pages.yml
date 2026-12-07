@@ -28,6 +28,9 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python web/build_pages.py _site
+        env:
+          # optional repository variable; when unset, build_pages.py uses its own default
+          GOATCOUNTER_CODE: ${{ vars.GOATCOUNTER_CODE }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

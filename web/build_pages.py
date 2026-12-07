@@ -21,6 +21,12 @@ REPO_URL = 'https://github.com/ElenaKu/svg2pes/'
 SITE_URL = 'https://elenaku.github.io/svg2pes/'
 # Google Search Console: paste the content="..." value of its HTML-tag verification here
 GOOGLE_SITE_VERIFICATION = ''
+# Visitor stats with GoatCounter (free, no cookies, no consent banner): the code is the
+# first part of your GoatCounter address, e.g. 'svg2pes' for https://svg2pes.goatcounter.com.
+# A GOATCOUNTER_CODE repository variable (Settings -> Secrets and variables -> Actions ->
+# Variables) overrides it without a code change; set the variable to 'off' (or this to '')
+# to turn the stats off.
+GOATCOUNTER_CODE = 'svg2pes'
 SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'crossstitch.py', 'crewel.py', 'lace.py', 'layers.py', 'xsdpattern.py', 'hooping.py', 'tiles.py', 'threads.py', 'web/core.py']
 
 
@@ -57,6 +63,11 @@ def main(out):
     if GOOGLE_SITE_VERIFICATION:
         tag = '<meta name="google-site-verification" content="%s">\n' % GOOGLE_SITE_VERIFICATION
         html = html.replace('<title>', tag + '<title>', 1)
+    code = os.environ.get('GOATCOUNTER_CODE', '').strip() or GOATCOUNTER_CODE
+    if code and code.lower() != 'off':
+        tag = ('<script data-goatcounter="https://%s.goatcounter.com/count" async '
+               'src="https://gc.zgo.at/count.js"></script>\n' % code)
+        html = html.replace('</head>', tag + '</head>', 1)
     sha = build_commit()
     if sha:
         # faint short commit hash in the header corner, to check which version is live
