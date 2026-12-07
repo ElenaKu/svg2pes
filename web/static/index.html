@@ -1566,8 +1566,8 @@ cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('dblclick', () => { resetView(); draw(); });
 
 // ------------------------------------------------------------------ stitch styles by tapping the preview
-// "✎ Stitch styles": tap an area of the embroidery to select the drawing's shape under it (tap again
-// to unselect), "Same thread" adds every shape sewn with its thread, then a style. The style goes into
+// "✎ Stitch styles": tap an area of the embroidery to select the drawing's shape under it with every
+// touching shape of the same thread (tap again to unselect), "Same thread" adds every shape sewn with its thread, then a style. The style goes into
 // the SVG like the editor's (data-stitch + data-thread, areas.py) and the design is converted again.
 // A tap is found in SVG units through the frame the conversion reports (svg = (mm - c) / scale + xc).
 let tapOn = false, tapSel = new Set(), tapShapes = null;
@@ -1610,8 +1610,88 @@ function tapAt(e) {
     const p = new DOMPoint(ux - vb[0], uy - vb[1]).matrixTransform(m.inverse());
     let hit = false;
     try { hit = s.isPointInFill(p); } catch (err) { hit = false; }
-    if (hit) { tapSel.has(i) ? tapSel.delete(i) : tapSel.add(i); tapBar(); draw(); return; }
+    if (hit) {
+      // a block of one thread is often several touching shapes in the drawing: take them all
+      const block = tapBlock(i);
+      if (tapSel.has(i)) for (const j of block) tapSel.delete(j); else for (const j of block) tapSel.add(j);
+      tapBar(); draw(); return;
+    }
   }
+}
+// Shape outline as a Path2D in its own units (path, rect, circle, ellipse, polygon, polyline, line).
+function shapePath(s) {
+  const n = s.localName, a = k => parseFloat(s.getAttribute(k)) || 0;
+  if (n === 'path') return s.getAttribute('d') ? new Path2D(s.getAttribute('d')) : null;
+  const P = new Path2D();
+  if (n === 'rect') { P.rect(a('x'), a('y'), a('width'), a('height')); return P; }
+  if (n === 'circle') { P.arc(a('cx'), a('cy'), a('r'), 0, 2 * Math.PI); return P; }
+  if (n === 'ellipse') { P.ellipse(a('cx'), a('cy'), a('rx'), a('ry'), 0, 0, 2 * Math.PI); return P; }
+  if (n === 'polygon' || n === 'polyline') {
+    const v = (s.getAttribute('points') || '').trim().split(/[\s,]+/).map(Number);
+    if (v.length < 4) return null;
+    P.moveTo(v[0], v[1]); for (let k = 2; k + 1 < v.length; k += 2) P.lineTo(v[k], v[k + 1]);
+    P.closePath(); return P;
+  }
+  return null;
+}
+// The tapped shape plus every shape of the same thread that touches it, directly or through others
+// (within about half a millimetre). Shapes are drawn into a small label image, 4 px per mm.
+function tapBlock(i0) {
+  const { byId } = tapShapes, f = result.frame, th = threadOfShape(byId.get(i0));
+  const ids = [...byId.keys()].filter(i => { const s = byId.get(i); return tapEligible(i, s) && threadOfShape(s) === th; }).sort((a, b) => a - b);
+  if (ids.length < 2) return [i0];
+  const items = [];
+  for (const i of ids) {
+    const s = byId.get(i), m = s.getCTM(), P = shapePath(s);
+    if (m && P) items.push({ i, s, m, P });
+  }
+  const u = f.scale * 4;                            // px per SVG unit: 4 px per mm
+  let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+  for (const it of items) {
+    let b; try { b = it.s.getBBox(); } catch (e) { continue; }
+    for (const [x, y] of [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]]) {
+      const p = new DOMPoint(x, y).matrixTransform(it.m);
+      minx = Math.min(minx, p.x); miny = Math.min(miny, p.y); maxx = Math.max(maxx, p.x); maxy = Math.max(maxy, p.y);
+    }
+  }
+  if (!isFinite(minx)) return [i0];
+  const k = Math.min(u, 1600 / Math.max(1e-9, maxx - minx), 1600 / Math.max(1e-9, maxy - miny));
+  const cw = Math.ceil((maxx - minx) * k) + 8, ch = Math.ceil((maxy - miny) * k) + 8;
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingEnabled = false;
+  // label n+1 as an exact colour; blended edge pixels are ignored
+  const col = n => { const v = (n + 1) * 37; return [v & 255, (v >> 8) & 255, (v >> 16) & 255]; };
+  const lab = new Map();
+  items.forEach((it, n) => {
+    const [r, gg, b] = col(n); lab.set((r << 16) | (gg << 8) | b, n);
+    g.save(); g.translate(4, 4); g.scale(k, k); g.translate(-minx, -miny);
+    g.transform(it.m.a, it.m.b, it.m.c, it.m.d, it.m.e, it.m.f);
+    g.fillStyle = `rgb(${r},${gg},${b})`;
+    g.fill(it.P, getComputedStyle(it.s).fillRule === 'evenodd' ? 'evenodd' : 'nonzero');
+    g.restore();
+  });
+  const D = g.getImageData(0, 0, cw, ch).data, L = new Int32Array(cw * ch).fill(-1);
+  for (let p = 0, q = 0; q < L.length; p += 4, q++) {
+    if (D[p + 3] !== 255) continue;
+    const n = lab.get((D[p] << 16) | (D[p + 1] << 8) | D[p + 2]);
+    if (n !== undefined) L[q] = n;
+  }
+  // links between labels within R px (about 0.5 mm)
+  const R = Math.max(1, Math.round(0.5 * k / f.scale)), adj = items.map(() => new Set());
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+    const a = L[y * cw + x]; if (a < 0) continue;
+    for (let dy = 0; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      if (dy === 0 && dx <= 0) continue;
+      const xx = x + dx, yy = y + dy; if (xx < 0 || xx >= cw || yy >= ch) continue;
+      const b = L[yy * cw + xx]; if (b >= 0 && b !== a) { adj[a].add(b); adj[b].add(a); }
+    }
+  }
+  const start = items.findIndex(it => it.i === i0);
+  if (start < 0) return [i0];
+  const seen = new Set([start]), todo = [start];
+  while (todo.length) for (const b of adj[todo.pop()]) if (!seen.has(b)) { seen.add(b); todo.push(b); }
+  return [...seen].map(n => items[n].i);
 }
 function toMmT(e) {
   const dpr = window.devicePixelRatio || 1, r = cv.getBoundingClientRect(), { k, ox, oy } = transform();
@@ -1620,7 +1700,7 @@ function toMmT(e) {
 function tapBar() {
   const B = $('tapBar'), n = tapSel.size, styled = svgStyle ? svgStyle.size : 0;
   B.innerHTML = `<span class="hint">${n ? `${n} part${n === 1 ? '' : 's'} selected (blue). Tap more, or add every part of the same thread, then choose the stitch.`
-    : 'Tap an area of the embroidery to select it (tap again to unselect). Drag to move, two fingers or the mouse wheel to zoom.'}</span>`;
+    : 'Tap an area of the embroidery to select it (a whole block of one thread is taken; tap again to unselect). Drag to move, two fingers or the mouse wheel to zoom.'}</span>`;
   const mk = (label, title, fn, dis) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = label; b.title = title; b.disabled = !!dis; b.onclick = fn; B.appendChild(b); return b; };
   mk('Same thread', 'Add every part sewn with the thread of the selected parts', () => {
     const { byId } = tapShapes, th = new Set([...tapSel].map(i => threadOfShape(byId.get(i))));
@@ -1661,9 +1741,10 @@ function drawTapped() {
   ctx.fillStyle = 'rgba(10,132,255,.5)'; ctx.strokeStyle = '#0a84ff';
   for (const i of tapSel) {
     const s = byId.get(i), m = s && s.getCTM();
-    if (!m || s.localName !== 'path' || !s.getAttribute('d')) continue;
+    const P = s && shapePath(s);
+    if (!m || !P) continue;
     ctx.save(); ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
-    ctx.fill(new Path2D(s.getAttribute('d')), getComputedStyle(s).fillRule === 'evenodd' ? 'evenodd' : 'nonzero');
+    ctx.fill(P, getComputedStyle(s).fillRule === 'evenodd' ? 'evenodd' : 'nonzero');
     ctx.restore();
   }
   ctx.restore();
