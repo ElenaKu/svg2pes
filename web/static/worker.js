@@ -41,12 +41,10 @@ async function load(pyBase) {
   progress('Loading the converter…', 94);
   p.FS.mkdirTree('/app/web');
   // the converter's Python files, listed by web/build_pages.py
-  const lst = await fetch(new URL('sources.json', pyBase), { cache: 'no-cache' });
-  if (!lst.ok) throw new Error(`sources.json: ${lst.status}`);
+  const lst = await fetchRetry(new URL('sources.json', pyBase), 'sources.json');
   const sources = await lst.json();
   await Promise.all(sources.map(async f => {
-    const r = await fetch(new URL(f, pyBase), { cache: 'no-cache' });
-    if (!r.ok) throw new Error(`${f}: ${r.status}`);
+    const r = await fetchRetry(new URL(f, pyBase), f);
     p.FS.writeFile('/app/' + f, await r.text());
   }));
   p.runPython(`
@@ -71,6 +69,22 @@ def _clean_and_convert(path, raw):
 `);
   progress('Ready', 100);
   py = p;
+}
+
+// GitHub Pages answers 503 for a moment now and then (for example while the site
+// is being updated): try again a few times before giving up
+async function fetchRetry(url, name) {
+  let status = 0;
+  for (let i = 0; i < 4; i++) {
+    if (i) await new Promise(res => setTimeout(res, 1500 * i));
+    const r = await fetch(url, { cache: 'no-cache' });
+    if (r.ok) return r;
+    status = r.status;
+    if (status < 500) break;
+  }
+  if (status >= 500)
+    throw new Error(`The site did not answer (${name}: ${status}). It may be updating right now: wait a minute and reload the page.`);
+  throw new Error(`${name}: ${status}`);
 }
 
 function call(fn, ...args) {
