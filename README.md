@@ -1,6 +1,6 @@
 # SVG to PES embroidery converter (free, online)
 
-Convert SVG line art into a PES embroidery file for Brother and Baby Lock machines: running-stitch outlines with no jumps, plus line styles, fills, hand-style colour fill, machine cross-stitch, crewel and lace with pearl borders. Hand cross-stitch charts from Pattern Maker (`.xsd`) are turned into machine cross-stitch too. The website also opens ready PES files to look at them: embroidery and route preview, size, stitches, threads with their names, colour changes, trims and jumps.
+Convert SVG line art into a PES embroidery file for Brother and Baby Lock machines: running-stitch outlines with no jumps, plus line styles, fills, hand-style colour fill, machine cross-stitch, crewel and lace with pearl borders. Hand cross-stitch charts from Pattern Maker (`.xsd`) are turned into machine cross-stitch too, or into satin and tatami, or stem stitch with a light fill. The website also opens ready PES files to look at them: embroidery and route preview, size, stitches, threads with their names, colour changes, trims and jumps.
 
 **Use it online, no install:** https://elenaku.github.io/svg2pes/ (free, runs entirely in your browser, works on a phone too; your files are never uploaded).
 
@@ -202,7 +202,7 @@ py svg2pes.py flower.svg --mode cross-lines --cross 1.5     # smaller crosses: m
 
 ### Hand cross-stitch charts (Pattern Maker `.xsd`)
 
-A chart saved by Pattern Maker for Cross Stitch (`.xsd`) can be given instead of an SVG, on the command line and on the website. It is always sewn as machine cross-stitch: one cross per chart cell, in the chart's own thread colours (the threads are listed with their numbers and names).
+A chart saved by Pattern Maker for Cross Stitch (`.xsd`) can be given instead of an SVG, on the command line and on the website. By default it is sewn as machine cross-stitch: one cross per chart cell, in the chart's own thread colours (the threads are listed with their numbers and names).
 
 ```
 py svg2pes.py chart.xsd                        # -> chart_cross.pes and chart_cross_preview.png
@@ -210,8 +210,11 @@ py svg2pes.py chart.xsd --chart-colors 6       # merge similar threads into 6 co
 py svg2pes.py chart.xsd --size 175             # 5x7" hoop: crosses up to --cross (2 mm)
 py svg2pes.py chart.xsd --chart-region 10,0,47,47   # only a 47 x 47 part in 2 mm crosses (fills a 4x4" hoop)
 py svg2pes.py chart.xsd --chart-erase "0,0,20,10;c3;c5/l"   # leave out a 20 x 10 corner, colour 3, back stitches of colour 5
+py svg2pes.py chart.xsd --chart-style satin    # not crosses: satin and tatami (chartstyles.py)
+py svg2pes.py chart.xsd --chart-style stem     # not crosses: stem-stitch lines and a light fill
 ```
 
+- other styles (`--chart-style`, on the website "Stitch style for the chart"): touching cells of one colour are merged into areas and the stairs of the grid are smoothed. Lines one cell wide are sewn along their middle, wider areas are outlined and filled, single cells become round dots, back stitches and french knots are sewn in their colour. `satin`: narrow satin lines, satin or tatami in wider areas; `stem`: stem-stitch lines and a light sparse fill. Each colour is sewn on its own, light to dark; every separate motif of a colour needs a trim. Cells can be as small as 0.6 mm (the whole chart is fitted to `--size`, a `--chart-region` part uses `--cross` mm per cell). Several hoopings and separate squares are cross-stitch only;
 - parts of a chart can be left out with `--chart-erase`: items separated by `;`, each `X,Y,W,H` (a rectangle of cells) or `cN` (thread colour N, counted from 0 as `python xsdpattern.py chart.xsd` lists them), optionally followed by `/x` (crosses), `/l` (back stitches) or `/k` (french knots) to erase only those. Back stitches are cut where they cross erased cells; one lying along the border of an erased area stays. On the website the "✂ Remove parts…" button under the chart opens an editor that writes this option: an eraser (1 to 9 cells wide), a box, "Whole colour" (tap a cross or a back stitch), a list of the thread colours to untick, and "Restore" to paint erased cells back, with undo;
 
 - crosses are `--cross` mm (2), made smaller when the chart would not fit `--size` (95 mm, the 4x4" hoop): a 74-cell-tall chart gets 1.3 mm crosses in a 4x4" hoop and 2 mm crosses in a 5x7" hoop. Below 1 mm the program asks for a bigger size;

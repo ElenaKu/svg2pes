@@ -41,7 +41,7 @@ class UserError(Exception):
 HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
           'hoop'}   # the hoop comes from the page's hoop picker
 # shown at the top of the form, in this order; everything else goes to "advanced"
-PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'colors', 'hand_style', 'angle',
+PRIMARY = ['mode', 'chart_style', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'colors', 'hand_style', 'angle',
            'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'pearl_rows', 'lace_border',
            'lace_spacing', 'bridge', 'stitch', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
@@ -53,6 +53,9 @@ CHOICE_LABELS = {
                 'madeira-polyneon': 'Madeira Polyneon 40 (polyester)',
                 'madeira-rayon': 'Madeira Classic Rayon 40',
                 'floriani': 'Floriani Polyester'},
+    'chart_style': {'cross': 'machine cross-stitch, one cross per cell',
+                    'satin': 'satin and tatami: dense machine fill, thin lines as narrow satin',
+                    'stem': 'stem stitch and a light sparse fill, like hand embroidery'},
     'chart_blends': {'split': 'split: sew both threads (like a hand blend)', 'mixed': 'mixed: one thread of the mixed colour'},
     'mode': {'outlines': 'outlines: running stitch along the outlines layer',
              'handfill': 'colour hand-style fill from the fills layer',
@@ -180,6 +183,11 @@ LABELS = {
     'chart_colors': ('Merge chart colours down to', 'Cross-stitch charts (.xsd) only: similar threads are '
                      'merged into this many colours, each group takes its most used thread. Starts at the number '
                      'of colours in the chart (all of them are kept); lower it for fewer thread changes and trims'),
+    'chart_style': ('Stitch style for the chart',
+                    'Cross-stitch charts (.xsd) only. Besides cross-stitch, touching cells of one colour are '
+                    'merged into smooth areas and sewn in another style; lines one cell wide are sewn along '
+                    'their middle and single cells become round dots. Several hoopings and separate squares '
+                    'are for cross-stitch only'),
     'chart_blends': ('Blends in charts', 'Cross-stitch charts (.xsd) only. A blend is two threads in one needle. '
                      'Split: each blended cross is sewn with both threads, one after the other, so both colours show; '
                      'one more thread change per blend. Mixed: one thread of the mixed colour'),
@@ -239,6 +247,8 @@ def _modes(dest):
     extra = (['crewel'] if dest in crewel.SHARED_DESTS else []) + (['lace'] if dest in lace.SHARED_DESTS else [])
     if dest == 'outline_color':
         return ['both', 'cross-outline', 'cross-lines'] + extra
+    if dest == 'chart_style':
+        return ['cross']                                # the page shows it only for charts
     if dest in crossstitch.OPTION_DESTS:
         if dest in ('cross_cover', 'cross_min_piece'):
             return ['cross', 'cross-outline']           # colour areas only
@@ -417,7 +427,8 @@ def _chart_info(path):
             + (f', {nbl} of them blends (two threads in one needle)' if nbl else '')
             + (f', {len(ch["lines"])} back stitches' if ch['lines'] else '')
             + (f', {len(ch["knots"])} french knots' if ch['knots'] else '')
-            + '. It is sewn as machine cross-stitch, one cross per chart cell.')
+            + '. It is sewn as machine cross-stitch, one cross per chart cell, or in another '
+              '"Stitch style for the chart".')
     return {'layers': [], 'layer': 'outlines', 'fills_layer': 'fills', 'aspect': w / h, 'chart': True,
             'chart_box': [x0, y0, int(w), int(h)], 'chart_size': [int(ch['width']), int(ch['height'])],
             'chart_colors': used, 'notes': [note], 'thumb': 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode(),
@@ -474,6 +485,9 @@ def inspect(path, layer='', fills_layer='', mode='outlines'):
 
 def convert_hoopings(path, opts):
     """a design bigger than the hoop: one PES per hooping, the plan, all of it in a ZIP"""
+    if crossstitch.is_chart(path) and opts.get('chart_style', 'cross') != 'cross':
+        raise UserError(422, 'A chart in several hoopings or separate squares is sewn as cross-stitch only. '
+                             'Choose cross-stitch as the stitch style, or sew a part of the chart')
     base = opts.pop('name', None) or 'design'
     mod = tiles if opts.get('tiles') else hooping
     if opts.get('tiles'):

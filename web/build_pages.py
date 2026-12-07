@@ -27,7 +27,7 @@ GOOGLE_SITE_VERIFICATION = ''
 # Variables) overrides it without a code change; set the variable to 'off' (or this to '')
 # to turn the stats off.
 GOATCOUNTER_CODE = 'svg2pes'
-SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'crossstitch.py', 'crewel.py', 'lace.py', 'layers.py', 'xsdpattern.py', 'hooping.py', 'tiles.py', 'threads.py', 'web/core.py']
+SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'crossstitch.py', 'crewel.py', 'lace.py', 'layers.py', 'xsdpattern.py', 'hooping.py', 'tiles.py', 'threads.py', 'chartstyles.py', 'web/core.py']
 
 
 def write_seo_files(out):
