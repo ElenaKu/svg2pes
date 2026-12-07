@@ -27,7 +27,36 @@ GOOGLE_SITE_VERIFICATION = ''
 # Variables) overrides it without a code change; set the variable to 'off' (or this to '')
 # to turn the stats off.
 GOATCOUNTER_CODE = 'svg2pes'
-SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'crossstitch.py', 'crewel.py', 'lace.py', 'layers.py', 'xsdpattern.py', 'hooping.py', 'tiles.py', 'threads.py', 'chartstyles.py', 'areas.py', 'web/core.py']
+
+
+def python_sources():
+    """the converter's Python files the browser loads: every module of this repository that
+    svg2pes.py or web/core.py imports, directly or through another module (found by reading
+    their import statements, so a new module never has to be added to a list by hand)"""
+    import ast
+    seen, todo = [], ['svg2pes.py', 'web/core.py']
+    while todo:
+        rel = todo.pop(0)
+        if rel in seen:
+            continue
+        seen.append(rel)
+        with open(os.path.join(ROOT, rel), encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                names = [node.module]
+            else:
+                continue
+            for name in names:
+                cand = name.split('.')[0] + '.py'
+                if os.path.exists(os.path.join(ROOT, cand)):
+                    todo.append(cand)
+    return sorted(seen, key=lambda r: (r.startswith('web/'), r))
+
+
+SOURCES = python_sources()
 
 
 def write_seo_files(out):
@@ -74,6 +103,8 @@ def main(out):
         stamp = '<a class="build" href="%scommit/%s" title="Built from commit %s">%s</a>' % (
             REPO_URL, sha, sha, sha[:7])
         html = html.replace('<!--BUILD-->', stamp, 1)
+        # a new build must not run with an old page script from the browser cache
+        html = html.replace('src="static/app.js"', 'src="static/app.js?v=%s"' % sha[:12], 1)
     with open(os.path.join(out, 'index.html'), 'w', encoding='utf-8') as f:
         f.write(html)
     shutil.copy(os.path.join(ROOT, 'web/static/og.png'), static)
@@ -82,12 +113,15 @@ def main(out):
     write_seo_files(out)
     shutil.copy(os.path.join(ROOT, 'web/static/worker.js'), static)
     shutil.copy(os.path.join(ROOT, 'web/static/editor.js'), static)
+    shutil.copy(os.path.join(ROOT, 'web/static/app.js'), static)
     with open(os.path.join(static, 'config.js'), 'w') as f:
         f.write("window.SVG2PES = { backend: 'browser', py: 'py/', static: 'static/' };\n")
     for src in SOURCES:
         dst = os.path.join(out, 'py', src)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy(os.path.join(ROOT, src), dst)
+    with open(os.path.join(out, 'py', 'sources.json'), 'w') as f:
+        json.dump(SOURCES, f)               # the list worker.js loads
     sys.path.insert(0, os.path.join(ROOT, 'web'))
     import core
     with open(os.path.join(static, 'options.json'), 'w', encoding='utf-8') as f:

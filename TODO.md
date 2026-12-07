@@ -59,14 +59,25 @@ lattice and brick fillings, stitch limit and needle-hole check (2026-12-04). Lef
 Rules: plain math, no AI models. A minimum of settings: the program picks the stitch type by the size and kind
 of the area. Analysis and a small test on 2-3 Kagu SVGs first, judged by eye, then the full code.
 
-## 3. Open from the task queue
+## 3. Bugs found during the refactoring (2026-12-07, not fixed: the refactoring keeps behaviour)
+
+- [ ] The same file can give a slightly different route from run to run: the outline graph has nodes
+      `('s', x, y)` (split points) whose hash changes with every Python start, and some steps visit sets of
+      nodes in hash order. Seen on the test drawing with `--format dst` (1 run in 6). Fix: sort those sets
+      or use numeric node keys. `tests/golden.py` runs with `PYTHONHASHSEED=0` until then.
+- [ ] `--fill auto` (and charts in `--chart-style satin` / `stem`) stop with "'MultiPolygon' object has no attribute
+      'exterior'" on some drawings: `fills.region_fill` -> `classify` -> `principal_angle` gets a MultiPolygon.
+- [ ] `handfill.py` (hatch rows, `prev` undefined) and `outlines.py` build (`prev_pts` undefined): names that do
+      not exist, on rarely used paths; they raise NameError if reached.
+
+## 4. Open from the task queue
 
 - [x] Cross-stitch mode (done: PR #12 and #13, `--mode cross`, `--mode cross-outline`): first version in pull request #8 (branch `cross-stitch`, `crossstitch.py`); check whether
       it is fully in main, run it with the real libraries, sew it.
 - [x] Take apart the reference file (done: PR #7) with the filigree Christmas tree (stitch density, direction, how the pearls
       are built) and compare with svg2pes output. Needs the file from Elena.
 
-## 4. Large picture on the small hoop: multi-hooping (Elena 2026-12-03)
+## 5. Large picture on the small hoop: multi-hooping (Elena 2026-12-03)
 
 Copied from the task queue doc on 2026-12-05; it was missing here. A cross-stitch picture bigger than the
 4x4 inch hoop is split into blocks (for example 2 x 2), one PES file per block, and the program tells Elena in
