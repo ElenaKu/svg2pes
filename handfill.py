@@ -26,7 +26,6 @@ area, and a jump + trim is only used between separate pieces.
 Pure Python (numpy / scipy / scikit-image / opencv-headless / pyembroidery).
 """
 import argparse
-import io
 import math
 import os
 import re
@@ -38,6 +37,9 @@ from scipy import ndimage as ndi
 import pyembroidery as pe
 
 import svg2pes
+import raster
+import pesio
+import outlines
 import common
 
 STYLES = {
@@ -198,14 +200,14 @@ def label_map(groups, size_mm, ppmm, k, min_area, grow, seed, bbox=None, under_p
     else:
         x0, y0, x1, y1 = bbox
     scale = size_mm / max(x1 - x0, y1 - y0)
-    svg2pes.FRAME.last = ((x0 + x1) / 2, (y0 + y1) / 2, scale)   # the design's frame (svg2pes.FRAME)
+    raster.FRAME.last = ((x0 + x1) / 2, (y0 + y1) / 2, scale)   # the design's frame (raster.FRAME)
     pad = 1.0 / scale
     s = scale * ppmm
     w = int(round((x1 - x0 + 2 * pad) * s)); h = int(round((y1 - y0 + 2 * pad) * s))
     lab = np.full((h, w), -1, np.int32)
     rgbs = []
     for gi, (col, polys) in enumerate(groups):
-        m = svg2pes.fill_nonzero(polys, x0 - pad, y0 - pad, s, w, h)
+        m = raster.fill_nonzero(polys, x0 - pad, y0 - pad, s, w, h)
         lab[m] = gi                       # later paths paint over earlier ones
         rgbs.append(col)
     gid, area = np.unique(lab[lab >= 0], return_counts=True)
@@ -222,7 +224,7 @@ def label_map(groups, size_mm, ppmm, k, min_area, grow, seed, bbox=None, under_p
     if under_polys is not None:
         # the outlines go on top: let the colours meet underneath them (underlap),
         # so no bare fabric shows along the lines
-        under = svg2pes.fill_nonzero(under_polys, x0 - pad, y0 - pad, s, w, h)
+        under = raster.fill_nonzero(under_polys, x0 - pad, y0 - pad, s, w, h)
         reach = ndi.binary_dilation(under, iterations=max(1, int(round(0.25 * ppmm))))
         empty = cl < 0
         dist, (iy, ix) = ndi.distance_transform_edt(empty, return_indices=True)
@@ -458,7 +460,7 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None):
         if visible[pi[:, 0], pi[:, 1]].sum() * h > MAX_VISIBLE_TRAVEL:
             return None, None             # would show as a long stray line: jump instead
         uv = np.c_[fr.u0 + path[:, 1] * h, fr.v0 + path[:, 0] * h]
-        uv = svg2pes.rdp(svg2pes.smooth(uv, 1.0) if len(uv) > 3 else uv, 0.12)
+        uv = outlines.rdp(outlines.smooth(uv, 1.0) if len(uv) > 3 else uv, 0.12)
         return tgt[best], uv
 
     # start: top-most row, left end
@@ -649,7 +651,7 @@ def build(args):
             pts = np.array([(x, y) for x, y, _ in run])
             if ri > 0 or not first_block:
                 if ri > 0:
-                    for q in svg2pes.lock(prev, False):
+                    for q in pesio.lock(prev, False):
                         pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
                     pat.add_command(pe.TRIM)
                     stats['jumps'] += 1; stats['trims'] += 1
@@ -657,7 +659,7 @@ def build(args):
                 stitch_pts.append((pts[0][0], pts[0][1], 'jump')); thread_idx.append(len(stats['palette']) - 1)
             pat.add_stitch_absolute(pe.STITCH, (pts[0][0] - cx) * U, (pts[0][1] - cy) * U)
             stitch_pts.append((pts[0][0], pts[0][1], 'start')); thread_idx.append(len(stats['palette']) - 1)
-            for q in svg2pes.lock(pts, True):
+            for q in pesio.lock(pts, True):
                 pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
             for (x, y, k), a in zip(run[1:], pts[:-1]):
                 pat.add_stitch_absolute(pe.STITCH, (x - cx) * U, (y - cy) * U)
@@ -675,7 +677,7 @@ def build(args):
                         stats['travel_bare_mm'] += d
             prev = pts
         stats['runs'] += len(runs)
-        for q in svg2pes.lock(prev, False):
+        for q in pesio.lock(prev, False):
             pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
         pat.add_command(pe.TRIM)
         pos = tuple(prev[-1])
@@ -734,7 +736,7 @@ def build_both(args):
     last thread colour; both layers share one frame so they register exactly"""
     import cv2
     groups = fill_groups(args.input, args.fills_layer)
-    opolys, _ = svg2pes.outline_polygons(args.input, args.layer)
+    opolys, _ = raster.outline_polygons(args.input, args.layer)
     bbox = getattr(args, 'bbox', None)      # set for one hooping of a large design (hooping.py)
     if bbox is None:
         allp = np.vstack([p for _, ps in groups for p in ps] + list(opolys))
@@ -742,7 +744,7 @@ def build_both(args):
     a1 = argparse.Namespace(**vars(args)); a1.bbox = bbox; a1.under_polys = opolys; a1.groups = groups
     pat, sp, ti, stats, mask_f, rgb = build(a1)
     a2 = argparse.Namespace(**vars(args)); a2.bbox = bbox
-    pat_o, sp_o, st_o, mask_o = svg2pes.build(a2)
+    pat_o, sp_o, st_o, mask_o = outlines.build(a2)
     col = common.parse_hex(args.outline_color)
     ival = (col[0] << 16) | (col[1] << 8) | col[2]
     # append the outline pattern as the last colour block (same centre: same bbox)
@@ -782,27 +784,18 @@ def _build_any(args):
 def convert(svg_path, **options):
     """library entry point (same shape as svg2pes.convert): returns dict(pes, stats,
     stitch_pts, thread_idx, palette, mask, rgb)"""
-    opts = svg2pes.default_options()
-    opts.update(options)
-    args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
+    opts, args = svg2pes.mode_args(svg_path, options)
     pat, sp, ti, stats, mask, rgb = _build_any(args)
-    buf = io.BytesIO()
-    stats['threads'] = svg2pes.write_pes(pat, buf, opts['threads'])
-    data = buf.getvalue()
-    stats.update(svg2pes.stitch_stats(pe.read_pes(io.BytesIO(data))))
+    data = pesio.pes_bytes(pat, stats, opts['threads'])
     return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti,
                 palette=[p['hex'] for p in stats['palette']], mask=mask, rgb=rgb,
                 ppmm=min(float(opts['ppmm']), 12.0))
 
 
 def run_cli(args):
-    if not args.output:
-        args.output = os.path.splitext(args.input)[0] + ('_both.pes' if args.mode == 'both' else '_hand.pes')
-    if not args.preview and not args.no_preview:
-        args.preview = os.path.splitext(args.output)[0] + '_preview.png'
+    svg2pes.cli_paths(args, ('_both.pes' if args.mode == 'both' else '_hand.pes'))
     pat, sp, ti, stats, mask, rgb = _build_any(args)
-    stats['threads'] = svg2pes.write_pes(pat, args.output, args.threads)
-    stats.update(svg2pes.stitch_stats(pe.read_pes(args.output)))
+    pesio.save_pes(pat, stats, args.output, args.threads)
     pal = [p['hex'] for p in stats['palette']]
     print(f"wrote {args.output}")
     print(f"  size {stats['bbox_mm'][0]:.1f} x {stats['bbox_mm'][1]:.1f} mm, {stats['stitches']} stitches, "
@@ -816,7 +809,7 @@ def run_cli(args):
           f"({stats['travel_hidden_mm'] / 10:.1f} cm hidden under later colours)")
     for p in stats['palette']:
         print(f"    {p['hex']}  {p['area_mm2'] / 100:.1f} cm2, pieces {p['runs']}")
-    svg2pes.print_threads(stats)
+    pesio.print_threads(stats)
     if args.preview:
         ppmm = min(float(args.ppmm), 12.0)
         preview(sp, ti, pal, mask.shape, ppmm, args.preview,

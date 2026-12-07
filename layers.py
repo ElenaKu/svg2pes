@@ -260,7 +260,7 @@ def outlines_from_edges(items, bbox, min_w, tol):
     of the fills: each border becomes a thin filled band"""
     import cv2
     from scipy import ndimage as ndi
-    import svg2pes
+    import raster
     x0, y0, x1, y1 = bbox
     s = EDGE_PX / max(x1 - x0, y1 - y0)                   # px per svg unit
     pad = 4
@@ -272,7 +272,7 @@ def outlines_from_edges(items, bbox, min_w, tol):
         polys = [p for p, _ in it.polys(tol)]
         if not polys:
             continue
-        m = svg2pes.fill_nonzero(polys, x0 - pad / s, y0 - pad / s, s, w, h)
+        m = raster.fill_nonzero(polys, x0 - pad / s, y0 - pad / s, s, w, h)
         lab[m] = cols.setdefault(it.fill, len(cols))       # one label per colour
     # specks of colour (antialiasing slivers, tiny shading spots) melt into the neighbours
     min_px = (EDGE_PX * 0.012) ** 2                        # ~1.1 mm square at 95 mm

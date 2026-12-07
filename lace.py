@@ -28,7 +28,6 @@ pearls. The design is shrunk so that the outer pearls still fit --size.
     python svg2pes.py flower.svg --mode lace --lace-angle 45 --pearl-rows outer
 """
 import argparse
-import io
 import math
 import os
 
@@ -38,6 +37,9 @@ from scipy import ndimage as ndi
 import pyembroidery as pe
 
 import svg2pes
+import raster
+import pesio
+import outlines
 import handfill
 import styles
 import common
@@ -310,7 +312,7 @@ def hidden_hop(cost, hidden, ppmm, a, b, margin=6.0):
     if vis.sum() / ppmm > MAX_VISIBLE_TRAVEL:
         return None
     xy = np.c_[(path[:, 1] + c0 + 0.5) / ppmm, (path[:, 0] + r0 + 0.5) / ppmm]
-    xy = svg2pes.rdp(svg2pes.smooth(xy, 1.0) if len(xy) > 3 else xy, 0.12)
+    xy = outlines.rdp(outlines.smooth(xy, 1.0) if len(xy) > 3 else xy, 0.12)
     out = []
     prev = np.asarray(a, float)
     for q in list(xy[1:-1]) + [np.asarray(b, float)]:
@@ -405,7 +407,7 @@ def build(args):
     opolys = []
     if border != 'none':
         try:
-            opolys, _ = svg2pes.outline_polygons(args.input, args.layer)
+            opolys, _ = raster.outline_polygons(args.input, args.layer)
         except SystemExit:
             opolys = []
     if getattr(args, 'bbox', None) is not None:
@@ -440,7 +442,7 @@ def build(args):
         a2.line = line
         a2.line_width = bw
         a2.fill = 'none'
-        return svg2pes.build(a2)
+        return outlines.build(a2)
     if opolys:
         out_pat, sp_o, st_o, mask_o = outline(border if border in ('satin', 'triple') else 'run')
         omask = cv2.resize(mask_o.astype(np.uint8), (W, H), interpolation=cv2.INTER_AREA) > 0
@@ -448,7 +450,7 @@ def build(args):
     sil = (cl >= 0) | omask
     if getattr(args, 'extra_silhouette', None):
         s_ = scale * ppmm
-        sil |= svg2pes.fill_nonzero(args.extra_silhouette, bbox[0] - 1.0 / scale, bbox[1] - 1.0 / scale,
+        sil |= raster.fill_nonzero(args.extra_silhouette, bbox[0] - 1.0 / scale, bbox[1] - 1.0 / scale,
                                     s_, sil.shape[1], sil.shape[0])
     r = max(1, int(round(0.6 * ppmm)))
     ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
@@ -620,7 +622,7 @@ def write(blocks, w_mm, h_mm, stats):
             pat.add_stitch_absolute(pe.STITCH, (xy[0][0] - cx) * U, (xy[0][1] - cy) * U)
             sp.append((xy[0][0], xy[0][1], 'start')); ti.append(bi)
             if not run['locked']:
-                for q in svg2pes.lock(xy, True):
+                for q in pesio.lock(xy, True):
                     pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
             for (x, y, k), a in zip(pts[1:], xy[:-1]):
                 pat.add_stitch_absolute(pe.STITCH, (x - cx) * U, (y - cy) * U)
@@ -633,7 +635,7 @@ def write(blocks, w_mm, h_mm, stats):
                 elif k == 'under':
                     stats['under_mm'] += dd
             if not run['locked']:
-                for q in svg2pes.lock(xy, False):
+                for q in pesio.lock(xy, False):
                     pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
             pat.add_command(pe.TRIM)
     pat.add_command(pe.END)
@@ -642,27 +644,18 @@ def write(blocks, w_mm, h_mm, stats):
 
 def convert(svg_path, **options):
     """library entry point (same shape as handfill.convert)"""
-    opts = svg2pes.default_options()
-    opts.update(options)
-    args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
+    opts, args = svg2pes.mode_args(svg_path, options)
     pat, sp, ti, stats, mask, rgb = build(args)
-    buf = io.BytesIO()
-    stats['threads'] = svg2pes.write_pes(pat, buf, opts.get('threads', 'design'))
-    data = buf.getvalue()
-    stats.update(svg2pes.stitch_stats(pe.read_pes(io.BytesIO(data))))
+    data = pesio.pes_bytes(pat, stats, opts['threads'])
     return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti,
                 palette=[p['hex'] for p in stats['palette']], mask=mask, rgb=rgb,
                 ppmm=min(float(opts['ppmm']), 12.0))
 
 
 def run_cli(args):
-    if not args.output:
-        args.output = os.path.splitext(args.input)[0] + '_lace.pes'
-    if not args.preview and not args.no_preview:
-        args.preview = os.path.splitext(args.output)[0] + '_preview.png'
+    svg2pes.cli_paths(args, '_lace.pes')
     pat, sp, ti, stats, mask, rgb = build(args)
-    stats['threads'] = svg2pes.write_pes(pat, args.output, getattr(args, 'threads', 'design'))
-    stats.update(svg2pes.stitch_stats(pe.read_pes(args.output)))
+    pesio.save_pes(pat, stats, args.output, args.threads)
     pal = [p['hex'] for p in stats['palette']]
     print(f"wrote {args.output}")
     print(f"  size {stats['bbox_mm'][0]:.1f} x {stats['bbox_mm'][1]:.1f} mm, {stats['stitches']} stitches, "
@@ -672,7 +665,7 @@ def run_cli(args):
     print(f"  stitch median {stats['median_len']:.2f} mm, max {stats['max_len']:.2f} mm")
     for p in stats['palette']:
         print(f"    {p['hex']}  {p['name']}: {p['runs']} run(s)")
-    svg2pes.print_threads(stats)
+    pesio.print_threads(stats)
     if args.preview:
         ppmm = min(float(args.ppmm), 12.0)
         handfill.preview(sp, ti, pal, mask.shape, ppmm, args.preview,

@@ -46,7 +46,6 @@ direction field). Pure Python (numpy / scipy / scikit-image / opencv-headless /
 pyembroidery). Plain geometry, no AI models.
 """
 import argparse
-import io
 import math
 import os
 import time
@@ -59,6 +58,9 @@ import pyembroidery as pe
 import handfill
 import layers
 import svg2pes
+import raster
+import pesio
+import outlines
 import common
 
 ROW_SPACING = 0.42      # mm between rows of long-and-short
@@ -683,7 +685,7 @@ def build(args):
     groups = handfill.fill_groups(svg, args.fills_layer)
     opolys = None
     if args.crewel_outline and layers.has_layer(svg, args.layer):
-        opolys, _ = svg2pes.outline_polygons(svg, args.layer)
+        opolys, _ = raster.outline_polygons(svg, args.layer)
     bbox = getattr(args, 'bbox', None)      # set for one hooping of a large design (hooping.py)
     if bbox is None:
         allp = np.vstack([p for _, ps in groups for p in ps] + (list(opolys) if opolys else []))
@@ -791,8 +793,8 @@ def build(args):
             sp.append((clean[0][0], clean[0][1], 'jump')); ti_.append(idx)
             xy = np.array([q[:2] for q in clean], float)
             # tie-in and tie-off: without them the trim pulls the tail of the last stitch out
-            clean = ([(q[0], q[1], 'lock') for q in svg2pes.lock(xy, True)[:-1]] + clean
-                     + [(q[0], q[1], 'lock') for q in svg2pes.lock(xy, False)])
+            clean = ([(q[0], q[1], 'lock') for q in pesio.lock(xy, True)[:-1]] + clean
+                     + [(q[0], q[1], 'lock') for q in pesio.lock(xy, False)])
             for x, y, k in clean:
                 pat.add_stitch_absolute(pe.STITCH, (x - cx) * U, (y - cy) * U)
                 sp.append((x, y, k)); ti_.append(idx)
@@ -818,7 +820,7 @@ def build(args):
         o = svg2pes.default_options()
         o.update(line='stem', deco_step=2.5, bbox=bbox, pearl=0, size=args.size, layer=args.layer)
         a2 = argparse.Namespace(input=svg, output=None, preview=None, no_preview=True, **o)
-        pat_o, sp_o, st_o, _ = svg2pes.build(a2)
+        pat_o, sp_o, st_o, _ = outlines.build(a2)
         col = common.parse_hex(args.outline_color)
         pat.add_command(pe.COLOR_CHANGE)
         pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'hex': common.hex_color(col),
@@ -851,14 +853,9 @@ def _rgb(cl, palette):
 
 def convert(svg_path, **options):
     """library entry point (same shape as handfill.convert)"""
-    opts = svg2pes.default_options()
-    opts.update(options)
-    args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
+    opts, args = svg2pes.mode_args(svg_path, options)
     pat, sp, ti_, pal_hex, stats, cl, palette, T = build(args)
-    buf = io.BytesIO()
-    stats['threads'] = svg2pes.write_pes(pat, buf, opts['threads'])
-    data = buf.getvalue()
-    stats.update(svg2pes.stitch_stats(pe.read_pes(io.BytesIO(data))))
+    data = pesio.pes_bytes(pat, stats, opts['threads'])
     return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti_, palette=pal_hex,
                 mask=cl >= 0, rgb=_rgb(cl, palette), ppmm=8)
 
@@ -867,8 +864,7 @@ def run_cli(args):
     """svg2pes.py --mode crewel and crewel.py: write the PES and the two previews"""
     out = args.output or os.path.splitext(args.input)[0] + '_crewel.pes'
     pat, sp, ti_, pal_hex, stats, cl, palette, T = build(args)
-    stats['threads'] = svg2pes.write_pes(pat, out, args.threads)
-    stats.update(svg2pes.stitch_stats(pe.read_pes(out)))
+    pesio.save_pes(pat, stats, out, args.threads)
     print(f'wrote {out}')
     print(f"  size {stats['bbox_mm'][0]:.1f} x {stats['bbox_mm'][1]:.1f} mm, {stats['stitches']} stitches, "
           f"{stats['blocks']} colour blocks {' '.join(pal_hex)}")
@@ -877,7 +873,7 @@ def run_cli(args):
     print(f"  open fillings mm2: " + ', '.join(f"{k} {stats[k + '_mm2']}" for k in PATTERN_CHOICES[1:-1]))
     print(f"  needle: at most {stats['needle_hits_max']} hits in one 0.3 mm spot, "
           f"{stats['spots_hit_6plus']} spots hit 6+ times (knot centres)")
-    svg2pes.print_threads(stats)
+    pesio.print_threads(stats)
     if not args.no_preview:
         base = os.path.splitext(args.preview or out)[0]
         if base.endswith('_preview'):

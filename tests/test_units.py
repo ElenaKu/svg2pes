@@ -48,22 +48,22 @@ def test_clean_options_limits():
 
 
 def test_chart_region_and_erase_parsing():
-    import crossstitch
-    assert crossstitch.parse_region('') is None
-    assert crossstitch.parse_region('1,2,10,20') is not None
-    assert crossstitch.parse_erase('') == ([], {})
+    import chart
+    assert chart.parse_region('') is None
+    assert chart.parse_region('1,2,10,20') is not None
+    assert chart.parse_erase('') == ([], {})
 
 
 def test_formats_export_a_pes():
     import io
     import pyembroidery as pe
-    import svg2pes
+    import pesio
     pat = pe.EmbPattern()
     pat.add_thread({'color': 0x112233})
     for x, y in ((0, 0), (20, 0), (20, 20), (0, 20)):
         pat.add_stitch_absolute(pe.STITCH, x, y)
     pat.end()
     buf = io.BytesIO()
-    svg2pes.write_pes(pat, buf)
-    for fmt in svg2pes.FORMATS:
-        assert svg2pes.export(buf.getvalue(), fmt)
+    pesio.write_pes(pat, buf)
+    for fmt in pesio.FORMATS:
+        assert pesio.export(buf.getvalue(), fmt)

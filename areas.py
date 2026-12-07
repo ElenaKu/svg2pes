@@ -200,8 +200,6 @@ def thread_map(svg_path, opts):
 def frame_bbox(svg_path, mode, opts, extra):
     """SVG-unit frame (x0, y0, x1, y1) of the whole drawing as the mode frames it: the
     outlines layer for the outline modes, else the fills and outlines; plus the areas"""
-    import svg2pes
-    import handfill
     import layers
     src, _, tmp = layers.prepare(svg_path, layers.needed_layers(mode, opts['layer'], opts['fills_layer']),
                                  opts['outline_source'])
@@ -213,11 +211,11 @@ def frame_bbox(svg_path, mode, opts, extra):
 
 
 def _frame_bbox(svg_path, mode, opts, extra):
-    import svg2pes
     import handfill
+    import raster
     pts = []
     try:
-        polys, _ = svg2pes.outline_polygons(svg_path, opts['layer'])
+        polys, _ = raster.outline_polygons(svg_path, opts['layer'])
         pts += list(polys)
     except SystemExit:
         pass
@@ -393,7 +391,7 @@ def combine(res, blocks, opts, polys_mm=None):
     each colour block followed by a colour change, then the design. Updates res in place."""
     import io
     import pyembroidery as pe
-    import svg2pes
+    import pesio
     U = 10.0
     c = _centre(res)
     main = pe.read_pes(io.BytesIO(res['pes']))
@@ -415,11 +413,11 @@ def combine(res, blocks, opts, polys_mm=None):
         def flush():
             if not run:
                 return
-            for q in svg2pes.lock(np.array(run), True):
+            for q in pesio.lock(np.array(run), True):
                 pat.add_stitch_absolute(pe.STITCH, q[0] * U, q[1] * U)
             for q in run:
                 pat.add_stitch_absolute(pe.STITCH, q[0] * U, q[1] * U)
-            for q in svg2pes.lock(np.array(run), False):
+            for q in pesio.lock(np.array(run), False):
                 pat.add_stitch_absolute(pe.STITCH, q[0] * U, q[1] * U)
         first = True
         for x, y, k in seq:
@@ -455,11 +453,11 @@ def combine(res, blocks, opts, polys_mm=None):
         pat.stitches.append([x, y, cmd])
     pat.add_command(pe.END)
     buf = io.BytesIO()
-    th = svg2pes.write_pes(pat, buf, opts.get('threads', 'design'))
+    th = pesio.write_pes(pat, buf, opts.get('threads', 'design'))
     res['pes'] = buf.getvalue()
     st = res['stats']
     st['threads'] = th
-    st.update(svg2pes.stitch_stats(pe.read_pes(io.BytesIO(res['pes']))))
+    st.update(pesio.stitch_stats(pe.read_pes(io.BytesIO(res['pes']))))
     st['trims'] = st.get('trims', 0) + trims
     st['jumps'] = st.get('jumps', 0) + jumps
     st['stops'] = st.get('stops', 0) + stops

@@ -42,6 +42,9 @@ import numpy as np
 import pyembroidery as pe
 
 import svg2pes
+import raster
+import pesio
+import outlines
 import common
 
 OPTION_DESTS = ('hoopings', 'hoop', 'hoop_margin', 'hoop_overlap', 'tiles', 'tile_seam')
@@ -168,10 +171,10 @@ def append_pattern(dst, src, dx, dy):
 def pattern_info(pat, brand='design'):
     """stitches, trims, colours, size (mm), threads (--threads brand) of a finished pattern"""
     buf = io.BytesIO()
-    threads = svg2pes.write_pes(pat, buf, brand)
+    threads = pesio.write_pes(pat, buf, brand)
     data = buf.getvalue()
     back = pe.read_pes(io.BytesIO(data))
-    st = svg2pes.stitch_stats(back)
+    st = pesio.stitch_stats(back)
     trims = sum(1 for s in back.stitches if (s[2] & pe.COMMAND_MASK) == pe.TRIM)
     colours = 1 + sum(1 for s in back.stitches if (s[2] & pe.COMMAND_MASK) == pe.COLOR_CHANGE)
     return data, dict(stitches=st['stitches'], trims=trims, colors=colours, bbox_mm=st['bbox_mm'],
@@ -470,7 +473,6 @@ def split_cross(args, cells, palette, cell, lines=(), knots=(), outline=None):
 
 
 def _lab(palette):
-    import handfill
     return common.rgb_to_lab(np.array([tuple(int(v) for v in p) for p in palette], float))
 
 
@@ -515,14 +517,14 @@ def _svg_cross(args, src):
     ppmm = min(float(args.ppmm), 12.0)
     if args.mode == 'cross-lines':
         # only the outlines layer, as lines of crosses in --outline-color
-        mask, w_mm, h_mm = svg2pes.rasterize(src, args.layer, args.size, ppmm)
+        mask, w_mm, h_mm = raster.rasterize(src, args.layer, args.size, ppmm)
         on, _, _ = crossstitch.line_cells(mask, ppmm, cell, w_mm, h_mm, args)
         if not on.any():
             raise SystemExit('nothing to embroider in the outlines layer (try a smaller --cross)')
         return np.where(on, 0, -1).astype(np.int32), [tuple(common.parse_hex(args.outline_color))], cell, None
     groups = handfill.fill_groups(src, args.fills_layer)
     try:
-        opolys, _ = svg2pes.outline_polygons(src, args.layer)
+        opolys, _ = raster.outline_polygons(src, args.layer)
         opolys = list(opolys) or None
     except SystemExit:
         opolys = None
@@ -578,7 +580,7 @@ def _outline_part(o, opolys, r_svg, scale, centre):
         o.size = max(r_svg[2] - r_svg[0], r_svg[3] - r_svg[1]) * scale
         o.fill = 'none'
         o.pearl = 0.0
-        pat, _, _, _ = svg2pes.build(o)
+        pat, _, _, _ = outlines.build(o)
     except SystemExit:
         return None
     finally:
@@ -666,7 +668,7 @@ def _global_palette(groups, bbox, size, k, seed):
     w = int(round((x1 - x0) * s)) + 2; h = int(round((y1 - y0) * s)) + 2
     lab = np.full((h, w), -1, np.int32)
     for gi, (_, polys) in enumerate(groups):
-        lab[svg2pes.fill_nonzero(polys, x0, y0, s, w, h)] = gi
+        lab[raster.fill_nonzero(polys, x0, y0, s, w, h)] = gi
     gid, area = np.unique(lab[lab >= 0], return_counts=True)
     if not len(gid):
         return groups
@@ -698,7 +700,7 @@ def split_svg(args, src):
     opolys = []
     if wants_outline:
         try:
-            opolys = list(svg2pes.outline_polygons(src, args.layer)[0])
+            opolys = list(raster.outline_polygons(src, args.layer)[0])
         except SystemExit:
             if args.mode == 'outlines':
                 raise
@@ -808,12 +810,12 @@ def split_svg(args, src):
 def split(args):
     """Cut the design in args.input into hoopings.
     Returns dict(parts=[dict(name, pes, centre, rect, info, ...)], info, plan_lines)."""
-    import crossstitch
+    import chart
     import layers
     tmp = None
-    if crossstitch.is_chart(args.input):
+    if chart.is_chart(args.input):
         args.mode = 'cross'
-        d = crossstitch.chart_data(args)
+        d = chart.chart_data(args)
         parts, info = split_cross(args, d['cells'], d['palette'], float(args.cross), d['lines'], d['knots'])
         info['chart'] = [int(d['chart']['width']), int(d['chart']['height'])]
     else:
@@ -835,7 +837,7 @@ def split(args):
         p['number'] = n
         p['pes'], p['info'] = pattern_info(p['pattern'], getattr(args, 'threads', 'design'))
         p['ext'] = getattr(args, 'format', None) or 'pes'
-        p['data'] = svg2pes.export(p['pes'], p['ext'])    # the file in the chosen format
+        p['data'] = pesio.export(p['pes'], p['ext'])    # the file in the chosen format
     info['mode'] = args.mode
     W, H = info['field']
     for p in parts:
@@ -1068,9 +1070,7 @@ def convert(path, base='design', **options):
     """library entry point for the website: everything in memory.
     Returns dict(parts=[dict(name, pes, centre, info)], plan_png, plan_text, zip, path
     (all parts' stitches in design mm for the preview), canvas_mm, info)"""
-    opts = svg2pes.default_options()
-    opts.update(options)
-    args = argparse.Namespace(input=path, output=None, preview=None, no_preview=True, **opts)
+    opts, args = svg2pes.mode_args(path, options)
     res = split(args)
     lines = plan_lines(res, base)
     png = plan_png(res, base, lines)

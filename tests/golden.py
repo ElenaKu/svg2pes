@@ -5,7 +5,7 @@
 
 Every case runs a mode on an input and keeps a SHA-256 of what the user gets: the PES (and
 the other formats), the JSON the website shows (web/core.py), and for some cases the files and
-the report the command line writes. Timings are left out.
+the report the command line writes. Timings are left out. Runs with PYTHONHASHSEED=0.
 
 Inputs: the synthetic drawings in tests/fixtures (they are in the repository), and with --extra
 any .svg / .xsd files in DIR (your own drawings, never committed: the record of them stays on
@@ -219,6 +219,11 @@ def _as_svg(path):
 
 
 def main():
+    if os.environ.get('PYTHONHASHSEED') != '0':
+        # some routes visit sets of nodes whose keys hold strings, and string hashes change
+        # with every Python start; a fixed seed makes the output repeatable (see TODO.md)
+        os.environ['PYTHONHASHSEED'] = '0'
+        os.execv(sys.executable, [sys.executable] + sys.argv)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('action', choices=['record', 'check'])
     ap.add_argument('--extra', help='a folder of your own .svg / .xsd files (not committed)')

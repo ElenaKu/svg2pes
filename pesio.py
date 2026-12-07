@@ -1,0 +1,140 @@
+"""
+pesio.py - writing embroidery files: tie-in / tie-off stitches, the PES file with its threads,
+the other machine formats, and the statistics of a finished design.
+"""
+import io
+import math
+import os
+
+import numpy as np
+import pyembroidery as pe
+
+import threads
+
+def lock(points, at_start, n=2, l=0.7):
+    """small back-and-forth tie stitches along the first/last segment"""
+    if len(points) < 2:
+        return []
+    if at_start:
+        a, b = points[0], points[1]
+    else:
+        a, b = points[-1], points[-2]
+    d = b - a; L = np.hypot(*d)
+    if L < 1e-6:
+        return []
+    u = d / L * min(l, L * 0.9)
+    seq = []
+    for _ in range(n):
+        seq += [a + u, a]
+    return seq
+
+
+MACHINE_MAX_STITCH_MM = 12.1
+
+
+def pes_settings():
+    """settings for pe.write_pes (a fresh dict: the writer adds keys to it)"""
+    return {'pes version': 6, 'max_stitch': int(MACHINE_MAX_STITCH_MM * 10)}
+
+
+def write_pes(pat, out, brand='design'):
+    """write the PES (file path or stream) with the threads of --threads brand
+    (threads.py); returns the thread list in sewing order"""
+    th = threads.apply(pat, brand)
+    pe.write_pes(pat, out, pes_settings())
+    return th
+
+
+# Output formats besides PES. Every mode builds a PES; export() rewrites it in the
+# format of another machine brand with pyembroidery (same settings as Ink/Stitch:
+# explicit trims, a jump after every trim). Checked by reading each file back:
+# stitches, colour changes and trims (other than the ones at a colour change, which
+# the machine cuts anyway) are kept in every format.
+FORMATS = {
+    'pes': 'PES: Brother, Baby Lock (PES v6, thread colours and names)',
+    'dst': 'DST: Tajima and almost every other machine (no thread colours: set them on the machine)',
+    'jef': 'JEF: Janome, Elna (colours rounded to the Janome thread chart)',
+    'exp': 'EXP: Melco, Bernina (no thread colours)',
+    'vp3': 'VP3: Husqvarna Viking, Pfaff (thread colours kept)',
+    'xxx': 'XXX: Singer (thread colours kept)',
+    'pec': 'PEC: older Brother machines (the stitch part of a PES)',
+}
+EXPORT_SETTINGS = {'trims': True, 'full_jump': True}
+
+
+def export(pes, fmt='pes'):
+    """the PES bytes rewritten in format fmt (a FORMATS key); bytes"""
+    fmt = (fmt or 'pes').lower()
+    if fmt not in FORMATS:
+        raise ValueError(f'unknown format {fmt}: use one of {", ".join(FORMATS)}')
+    if fmt == 'pes':
+        return pes
+    pat = pe.read_pes(io.BytesIO(pes))
+    buf = io.BytesIO()
+    getattr(pe, 'write_' + fmt)(pat, buf, dict(EXPORT_SETTINGS))
+    return buf.getvalue()
+
+
+def export_file(pes_path, fmt, out_path=None):
+    """rewrite a PES file on disk in format fmt; returns the new path (the PES is removed
+    when the new file has another name)"""
+    out_path = out_path or os.path.splitext(pes_path)[0] + '.' + fmt
+    with open(pes_path, 'rb') as f:
+        data = export(f.read(), fmt)
+    with open(out_path, 'wb') as f:
+        f.write(data)
+    if os.path.abspath(out_path) != os.path.abspath(pes_path):
+        os.remove(pes_path)
+    return out_path
+
+
+def print_threads(stats):
+    for line in threads.describe(stats.get('threads')):
+        print(line)
+
+
+def needle_hits(pat, cell_mm=0.3):
+    """(most needle penetrations in one 0.3 mm spot, number of spots hit 6+ times).
+    Brother warns that 3+ stitches on top of each other can break thread or needle;
+    knots and pearls hit their centre on purpose (5-6 and up to 32 times)"""
+    from collections import Counter
+    c = Counter((int(round(x / (cell_mm * 10))), int(round(y / (cell_mm * 10))))
+                for x, y, cmd in pat.stitches if (cmd & pe.COMMAND_MASK) == pe.STITCH)
+    if not c:
+        return 0, 0
+    return max(c.values()), sum(1 for v in c.values() if v >= 6)
+
+
+def stitch_stats(pat):
+    st = [(x, y) for x, y, c in pat.stitches if (c & pe.COMMAND_MASK) == pe.STITCH]
+    d = []; prev = None
+    for x, y, c in pat.stitches:
+        cmd = c & pe.COMMAND_MASK
+        if cmd == pe.STITCH:
+            if prev is not None:
+                d.append(math.hypot(x - prev[0], y - prev[1]) / 10.0)
+            prev = (x, y)
+        elif cmd in (pe.JUMP, pe.TRIM):
+            prev = None
+    d = np.array(d); d = d[d > 0.05]
+    x0, y0, x1, y1 = pat.bounds()
+    hmax, h6 = needle_hits(pat)
+    return dict(stitches=len(st), min_len=float(d.min()), max_len=float(d.max()),
+                median_len=float(np.median(d)), short_lt_1mm=int((d < 1.0).sum()),
+                bbox_mm=((x1 - x0) / 10, (y1 - y0) / 10), needle_hits_max=hmax, spots_hit_6plus=h6)
+
+
+def pes_bytes(pat, stats, brand='design'):
+    """the finished design as PES bytes, read back to check it: stats get the threads
+    (with brand names) and the statistics of the file as written"""
+    buf = io.BytesIO()
+    stats['threads'] = write_pes(pat, buf, brand)
+    data = buf.getvalue()
+    stats.update(stitch_stats(pe.read_pes(io.BytesIO(data))))
+    return data
+
+
+def save_pes(pat, stats, path, brand='design'):
+    """write the PES file, read it back and add its statistics to stats (command line)"""
+    stats['threads'] = write_pes(pat, path, brand)
+    stats.update(stitch_stats(pe.read_pes(path)))

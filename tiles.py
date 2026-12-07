@@ -34,6 +34,8 @@ import pyembroidery as pe
 
 import hooping
 import svg2pes
+import raster
+import pesio
 import common
 
 EDGE = 1.0          # mm left free between the cut line and the edge of the hoop field
@@ -171,7 +173,7 @@ def with_guide(pat, run, centre, grey=(110, 110, 110)):
         out.add_command(pe.TRIM)
     P = np.array(run, float)
     out.add_stitch_absolute(pe.JUMP, (P[0][0] - cx) * U, (P[0][1] - cy) * U)
-    seq = [P[0]] + svg2pes.lock(P, True) + list(P[1:]) + svg2pes.lock(P, False)
+    seq = [P[0]] + pesio.lock(P, True) + list(P[1:]) + pesio.lock(P, False)
     for x, y in seq:
         out.add_stitch_absolute(pe.STITCH, (x - cx) * U, (y - cy) * U)
     out.add_command(pe.TRIM)
@@ -321,7 +323,7 @@ def split_svg(args, src):
     opolys = []
     if wants_outline:
         try:
-            opolys = list(svg2pes.outline_polygons(src, args.layer)[0])
+            opolys = list(raster.outline_polygons(src, args.layer)[0])
         except SystemExit:
             if args.mode == 'outlines':
                 raise
@@ -336,9 +338,9 @@ def split_svg(args, src):
     # where the design sits in the tile grid: seams where they show least (1 mm raster)
     lab = np.full((int(math.ceil(H_mm)) + 1, int(math.ceil(W_mm)) + 1), -1, np.int32)
     for gi, (_, polys) in enumerate(groups):
-        lab[svg2pes.fill_nonzero(polys, bbox[0], bbox[1], scale, lab.shape[1], lab.shape[0])] = gi
+        lab[raster.fill_nonzero(polys, bbox[0], bbox[1], scale, lab.shape[1], lab.shape[0])] = gi
     if opolys:
-        lab[svg2pes.fill_nonzero(opolys, bbox[0], bbox[1], scale, lab.shape[1], lab.shape[0])] = len(groups)
+        lab[raster.fill_nonzero(opolys, bbox[0], bbox[1], scale, lab.shape[1], lab.shape[0])] = len(groups)
     ox = _best_offset(lab, int(nbx * side - W_mm), side, nbx)
     oy = _best_offset(lab.T, int(nby * side - H_mm), side, nby)
     parts = []
@@ -383,13 +385,13 @@ def split_svg(args, src):
 
 def split(args):
     """Cut the design in args.input into tiles. Returns dict(parts, info) like hooping.split."""
-    import crossstitch
+    import chart
     import layers
     tmp = None
-    if crossstitch.is_chart(args.input):
+    if chart.is_chart(args.input):
         args.mode = 'cross'
-        d = crossstitch.chart_data(args)
-        blends = crossstitch.blend_threads(d['chart']['palette']) if getattr(args, 'chart_blends', 'split') == 'split' else {}
+        d = chart.chart_data(args)
+        blends = chart.blend_threads(d['chart']['palette']) if getattr(args, 'chart_blends', 'split') == 'split' else {}
         parts, info = split_cross(args, d['cells'], d['palette'], float(args.cross), d['lines'], d['knots'],
                                   blends=blends)
         info['chart'] = [int(d['chart']['width']), int(d['chart']['height'])]
@@ -414,7 +416,7 @@ def split(args):
         p['number'] = n
         p['pes'], p['info'] = hooping.pattern_info(p['pattern'], getattr(args, 'threads', 'design'))
         p['ext'] = getattr(args, 'format', None) or 'pes'
-        p['data'] = svg2pes.export(p['pes'], p['ext'])    # the file in the chosen format
+        p['data'] = pesio.export(p['pes'], p['ext'])    # the file in the chosen format
     info['mode'] = args.mode
     info['tiles'] = True
     W, H = info['field']
@@ -561,9 +563,7 @@ def run_cli(args):
 
 def convert(path, base='design', **options):
     """library entry point for the website, like hooping.convert"""
-    opts = svg2pes.default_options()
-    opts.update(options)
-    args = argparse.Namespace(input=path, output=None, preview=None, no_preview=True, **opts)
+    opts, args = svg2pes.mode_args(path, options)
     res = split(args)
     lines = plan_lines(res, base)
     png = plan_png(res, base, lines)
