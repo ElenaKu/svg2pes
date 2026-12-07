@@ -34,6 +34,7 @@ import argparse
 import io
 import math
 import os
+import sys
 import tempfile
 import zipfile
 
@@ -41,11 +42,11 @@ import numpy as np
 
 import pyembroidery as pe
 
-import svg2pes
-import raster
-import pesio
-import outlines
 import common
+import outlines
+import pesio
+import raster
+import svg2pes
 
 OPTION_DESTS = ('hoopings', 'hoop', 'hoop_margin', 'hoop_overlap', 'tiles', 'tile_seam')
 HOOPS = {'4x4': (100.0, 100.0), '5x7': (130.0, 180.0), '6x10': (160.0, 260.0),
@@ -1032,46 +1033,65 @@ def plan_png(result, base, lines=None, px_per_mm=None):
     return buf.getvalue()
 
 
-def zip_bytes(result, base, lines, png):
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
-        for p, nm in zip(result['parts'], part_names(base, result['parts'])):
-            z.writestr(nm, p.get('data', p['pes']))
-        z.writestr(f'{base}_hoopings.png', png)
-        z.writestr(f'{base}_hoopings.txt', '\r\n'.join(lines) + '\r\n')
-    return buf.getvalue()
-
-
 # ----------------------------------------------------------------------------
 # CLI and library entry points
 # ----------------------------------------------------------------------------
-def run_cli(args):
+
+
+KIND = 'hoopings'      # file names: <base>_hoopings.png / .txt
+
+
+def zip_bytes(result, base, lines, png, mod=None):
+    """all parts, the plan picture and the plan text in one ZIP (mod: hooping or tiles)"""
+    mod = mod or sys.modules[__name__]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+        for p, nm in zip(result['parts'], mod.part_names(base, result['parts'])):
+            z.writestr(nm, p.get('data', p['pes']))
+        z.writestr(f'{base}_{mod.KIND}.png', png)
+        z.writestr(f'{base}_{mod.KIND}.txt', '\r\n'.join(lines) + '\r\n')
+    return buf.getvalue()
+
+
+def run_parts_cli(mod, args):
+    """command line for hooping and tiles: the part files next to the output, the plan
+    picture and text, and the plan printed"""
     out = args.output or os.path.splitext(args.input)[0] + '.pes'
     base_path = os.path.splitext(out)[0]
     base = os.path.basename(base_path)
-    res = split(args)
-    lines = plan_lines(res, base)
-    for p, nm in zip(res['parts'], part_names(base, res['parts'])):
-        with open(os.path.join(os.path.dirname(base_path), nm), 'wb') as f:
+    folder = os.path.dirname(base_path)
+    res = mod.split(args)
+    lines = mod.plan_lines(res, base)
+    for p, nm in zip(res['parts'], mod.part_names(base, res['parts'])):
+        with open(os.path.join(folder, nm), 'wb') as f:
             f.write(p.get('data', p['pes']))
-        print(f'wrote {os.path.join(os.path.dirname(base_path), nm)}')
-    png = plan_png(res, base, lines)
-    with open(base_path + '_hoopings.png', 'wb') as f:
+        print(f'wrote {os.path.join(folder, nm)}')
+    png = mod.plan_png(res, base, lines)
+    with open(f'{base_path}_{mod.KIND}.png', 'wb') as f:
         f.write(png)
-    with open(base_path + '_hoopings.txt', 'w', encoding='utf-8') as f:
+    with open(f'{base_path}_{mod.KIND}.txt', 'w', encoding='utf-8') as f:
         f.write('\n'.join(lines) + '\n')
-    print(f'plan {base_path}_hoopings.png, {base_path}_hoopings.txt')
+    print(f'plan {base_path}_{mod.KIND}.png, {base_path}_{mod.KIND}.txt')
     print()
     for ln in lines:
         print(ln)
 
 
+def convert_parts(mod, path, base, options):
+    """library entry point for hooping and tiles, everything in memory:
+    dict(result=split() result, lines=plan text, png=plan picture, zip)"""
+    opts, args = svg2pes.mode_args(path, options)
+    res = mod.split(args)
+    lines = mod.plan_lines(res, base)
+    png = mod.plan_png(res, base, lines)
+    return dict(result=res, lines=lines, png=png, zip=zip_bytes(res, base, lines, png, mod))
+
+
+def run_cli(args):
+    return run_parts_cli(sys.modules[__name__], args)
+
+
 def convert(path, base='design', **options):
     """library entry point for the website: everything in memory.
-    Returns dict(parts=[dict(name, pes, centre, info)], plan_png, plan_text, zip, path
-    (all parts' stitches in design mm for the preview), canvas_mm, info)"""
-    opts, args = svg2pes.mode_args(path, options)
-    res = split(args)
-    lines = plan_lines(res, base)
-    png = plan_png(res, base, lines)
-    return dict(result=res, lines=lines, png=png, zip=zip_bytes(res, base, lines, png))
+    Returns dict(result=dict(parts=[dict(name, pes, centre, info, ...)], info), lines, png, zip)"""
+    return convert_parts(sys.modules[__name__], path, base, options)

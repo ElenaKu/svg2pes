@@ -29,10 +29,10 @@ from scipy import ndimage as ndi
 
 import pyembroidery as pe
 
-import svg2pes
-import pesio
-import outlines
 import common
+import outlines
+import pesio
+import svg2pes
 
 CELL = 10.0          # SVG units per chart cell
 SUB = 8              # raster px per cell while smoothing

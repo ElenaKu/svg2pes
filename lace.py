@@ -36,13 +36,13 @@ from scipy import ndimage as ndi
 
 import pyembroidery as pe
 
-import svg2pes
-import raster
-import pesio
-import outlines
-import handfill
-import styles
 import common
+import handfill
+import outlines
+import pesio
+import raster
+import styles
+import svg2pes
 
 OPTION_DESTS = ('lace_spacing', 'lace_angle', 'lace_ties', 'lace_border', 'lace_border_width',
                 'pearl_rows', 'pearl_pattern', 'pearl_size', 'pearl_gap', 'pearl_color')

@@ -18,18 +18,18 @@ import xml.etree.ElementTree as ET
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import svg2pes  # noqa: E402
-import raster  # noqa: E402
-import pesio  # noqa: E402
-import handfill  # noqa: E402
-import crossstitch  # noqa: E402
 import chart  # noqa: E402
 import crewel  # noqa: E402
+import crossstitch  # noqa: E402
+import handfill  # noqa: E402
 import lace  # noqa: E402
+import pesio  # noqa: E402
+import raster  # noqa: E402
+import svg2pes  # noqa: E402
 import layers as layerfix  # noqa: E402
+import common  # noqa: E402
 import hooping  # noqa: E402
 import tiles  # noqa: E402
-import common  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'size_mm_hoopings': 600.0, 'ppmm': 30.0}
 

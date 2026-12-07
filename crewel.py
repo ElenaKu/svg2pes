@@ -55,13 +55,13 @@ from scipy import ndimage as ndi
 
 import pyembroidery as pe
 
+import common
 import handfill
 import layers
-import svg2pes
-import raster
-import pesio
 import outlines
-import common
+import pesio
+import raster
+import svg2pes
 
 ROW_SPACING = 0.42      # mm between rows of long-and-short
 STITCH_MIN, STITCH_MAX = 2.0, 5.5   # mm; Brother machines take far longer, but long floats snag

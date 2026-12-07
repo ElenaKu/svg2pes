@@ -41,12 +41,12 @@ from scipy import ndimage as ndi
 import pyembroidery as pe
 
 import chart
-import handfill
-import svg2pes
-import raster
-import pesio
-import outlines
 import common
+import handfill
+import outlines
+import pesio
+import raster
+import svg2pes
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('cross', 'cross_passes', 'cross_cover', 'cross_travel', 'cross_min_piece', 'cross_max_trims',

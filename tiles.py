@@ -26,17 +26,17 @@ import argparse
 import io
 import math
 import os
-import zipfile
+import sys
 
 import numpy as np
 
 import pyembroidery as pe
 
-import hooping
-import svg2pes
-import raster
-import pesio
 import common
+import hooping
+import pesio
+import raster
+import svg2pes
 
 EDGE = 1.0          # mm left free between the cut line and the edge of the hoop field
 GUIDE_STITCH = 3.0  # mm, running stitch of the cut and seam lines
@@ -529,42 +529,13 @@ def plan_png(result, base, lines=None):
     return buf.getvalue()
 
 
-def zip_bytes(result, base, lines, png):
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
-        for p, nm in zip(result['parts'], part_names(base, result['parts'])):
-            z.writestr(nm, p.get('data', p['pes']))
-        z.writestr(f'{base}_tiles.png', png)
-        z.writestr(f'{base}_tiles.txt', '\r\n'.join(lines) + '\r\n')
-    return buf.getvalue()
+KIND = 'tiles'         # file names: <base>_tiles.png / .txt
 
 
 def run_cli(args):
-    out = args.output or os.path.splitext(args.input)[0] + '.pes'
-    base_path = os.path.splitext(out)[0]
-    base = os.path.basename(base_path)
-    folder = os.path.dirname(base_path)
-    res = split(args)
-    lines = plan_lines(res, base)
-    for p, nm in zip(res['parts'], part_names(base, res['parts'])):
-        with open(os.path.join(folder, nm), 'wb') as f:
-            f.write(p.get('data', p['pes']))
-        print(f'wrote {os.path.join(folder, nm)}')
-    png = plan_png(res, base, lines)
-    with open(base_path + '_tiles.png', 'wb') as f:
-        f.write(png)
-    with open(base_path + '_tiles.txt', 'w', encoding='utf-8') as f:
-        f.write('\n'.join(lines) + '\n')
-    print(f'plan {base_path}_tiles.png, {base_path}_tiles.txt')
-    print()
-    for ln in lines:
-        print(ln)
+    return hooping.run_parts_cli(sys.modules[__name__], args)
 
 
 def convert(path, base='design', **options):
     """library entry point for the website, like hooping.convert"""
-    opts, args = svg2pes.mode_args(path, options)
-    res = split(args)
-    lines = plan_lines(res, base)
-    png = plan_png(res, base, lines)
-    return dict(result=res, lines=lines, png=png, zip=zip_bytes(res, base, lines, png))
+    return hooping.convert_parts(sys.modules[__name__], path, base, options)

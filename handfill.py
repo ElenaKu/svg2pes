@@ -36,11 +36,11 @@ from scipy import ndimage as ndi
 
 import pyembroidery as pe
 
-import svg2pes
-import raster
-import pesio
-import outlines
 import common
+import outlines
+import pesio
+import raster
+import svg2pes
 
 STYLES = {
     #            row spacing, stitch length, length jitter (fraction)
