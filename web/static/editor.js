@@ -220,14 +220,18 @@ function svgDoc(text) {
   return { doc, count: i };
 }
 
-function svgWrite(text, gone, style) {
+function svgWrite(text, gone, style, threadOf) {
   const { doc } = svgDoc(text);
   for (const s of [...doc.querySelectorAll('[data-ed-i]')]) {
     const i = Number(s.getAttribute('data-ed-i'));
     if (gone.has(i)) { s.remove(); continue; }
     s.removeAttribute('data-ed-i');
-    if (style && style.has(i)) s.setAttribute('data-stitch', style.get(i));
-    else s.removeAttribute('data-stitch');
+    if (style && style.has(i)) {
+      s.setAttribute('data-stitch', style.get(i));
+      // sewn in the thread the design merged this colour into (areas.py reads data-thread)
+      const th = threadOf && threadOf(i);
+      if (th) s.setAttribute('data-thread', th); else s.removeAttribute('data-thread');
+    } else { s.removeAttribute('data-stitch'); s.removeAttribute('data-thread'); }
   }
   return new XMLSerializer().serializeToString(doc);
 }
@@ -242,7 +246,9 @@ function sanitize(svg) {
   }
 }
 
-function openSvg({ text, name, gone: gone0, style: style0, done }) {
+// threads: {SVG fill colour #rrggbb: thread colour #rrggbb} from the last conversion (areas.thread_map):
+// the drawing is shown in the thread colours, so "same colour" and the colour list work per thread
+function openSvg({ text, name, gone: gone0, style: style0, threads, done }) {
   const { doc, count } = svgDoc(text);
   const ui = shell('Edit the drawing');
   const INK = 'http://www.inkscape.org/namespaces/inkscape';
@@ -286,6 +292,19 @@ function openSvg({ text, name, gone: gone0, style: style0, done }) {
   sh.appendChild(svg);
   const shapes = [...svg.querySelectorAll('[data-ed-i]')];
   const byId = new Map(shapes.map(s => [Number(s.getAttribute('data-ed-i')), s]));
+  // thread colours: every shape's own fill, and the thread it becomes
+  const hex = c => { const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c || ''); return m ? '#' + [m[1], m[2], m[3]].map(v => (+v).toString(16).padStart(2, '0')).join('') : null; };
+  const threadOfShape = new Map();
+  if (threads && Object.keys(threads).length) for (const [i, s] of byId) {
+    const own = hex(getComputedStyle(s).fill), th = own && threads[own];
+    if (th) threadOfShape.set(i, th);
+  }
+  let threadView = threadOfShape.size > 0;
+  const showThreads = on => {
+    threadView = on;
+    for (const [i, s] of byId) { const th = threadOfShape.get(i); s.style.fill = on && th ? th : ''; }
+  };
+  showThreads(threadView);
   // view box: the file's, else its width/height, else the drawn extent
   let vb0 = null;
   const v = svg.viewBox && svg.viewBox.baseVal;
@@ -462,17 +481,15 @@ function openSvg({ text, name, gone: gone0, style: style0, done }) {
     const { gone } = hist.get();
     const style = new Map([...hist.get().style].filter(([i]) => !gone.has(i)));
     close();
-    done({ gone: new Set(gone), style, text: gone.size || style.size ? svgWrite(text, gone, style) : text });
+    done({ gone: new Set(gone), style, text: gone.size || style.size ? svgWrite(text, gone, style, i => threadOfShape.get(i)) : text });
   };
   keys(ui, { undo: () => hist.undo(), redo: () => hist.redo(), escape: () => { if (sel.size) { sel = new Set(); paint(); } else close(); },
              del: () => remove(sel), space: on => g.setSpace(on) });
 
   // side: colours and layers
-  const cols = new Map();
-  for (const [i, s] of byId) { const c = colourOf(s); if (c !== 'none') cols.set(c, (cols.get(c) || 0) + 1); }
   let sideHtml = '';
   if (layers.length > 1) sideHtml += '<h4>Show layer</h4><div class="grp lay" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px"></div>';
-  sideHtml += '<h4>Colours</h4><div class="hint" style="margin:0 0 6px">Tap a colour to select all its shapes</div><div class="cols"></div>';
+  sideHtml += '<h4>Colours</h4><div class="hint thr" style="margin:0 0 6px"></div><div class="cols"></div>';
   sideHtml += '<div class="stl" style="margin-top:14px"></div>';
   ui.side.innerHTML = sideHtml;
   if (layers.length > 1) {
@@ -483,6 +500,24 @@ function openSvg({ text, name, gone: gone0, style: style0, done }) {
     showLayer(null);
   }
   const cbox = ui.side.querySelector('.cols');
+  const thrHint = ui.side.querySelector('.thr');
+  function colourList() {
+    const cols = new Map();
+    for (const [i, s] of byId) { const c = colourOf(s); if (c !== 'none') cols.set(c, (cols.get(c) || 0) + 1); }
+    cbox.innerHTML = '';
+    for (const [c, n] of [...cols].sort((a, b) => b[1] - a[1]).slice(0, 60)) {
+      const b = el('label', { class: 'col' }, `<i style="background:${esc(c)}"></i><span>${esc(hex(c) || c)}<small>${plural(n, 'shape', 'shapes')}</small></span>`);
+      b.onclick = () => { for (const i of byId.keys()) if (visible(i) && colourOf(byId.get(i)) === c) sel.add(i); paint(); };
+      cbox.appendChild(b);
+    }
+    if (!threadOfShape.size) { thrHint.textContent = 'Tap a colour to select all its shapes. Convert first to see the colours merged into threads.'; return; }
+    const nt = new Set(threadOfShape.values()).size;
+    thrHint.innerHTML = (threadView
+      ? `The drawing in its ${nt} thread colours, as the embroidery sews it. Tap a colour to select all its shapes. `
+      : 'The drawing in its own colours. ')
+      + `<a href="#" class="tog">${threadView ? 'Show the SVG colours' : 'Show the thread colours'}</a>`;
+    thrHint.querySelector('.tog').onclick = e => { e.preventDefault(); showThreads(!threadView); sel = new Set(); colourList(); paint(); };
+  }
   // which stitch styles are given, with their marking; tap one to select its shapes
   function legend() {
     const box = ui.side.querySelector('.stl');
@@ -501,11 +536,7 @@ function openSvg({ text, name, gone: gone0, style: style0, done }) {
       box.appendChild(b);
     }
   }
-  for (const [c, n] of [...cols].sort((a, b) => b[1] - a[1]).slice(0, 60)) {
-    const b = el('label', { class: 'col' }, `<i style="background:${esc(c)}"></i><span>${esc(c)}<small>${plural(n, 'shape', 'shapes')}</small></span>`);
-    b.onclick = () => { for (const i of byId.keys()) if (visible(i) && colourOf(byId.get(i)) === c) sel.add(i); paint(); };
-    cbox.appendChild(b);
-  }
+  colourList();
   paint();
 }
 

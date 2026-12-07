@@ -191,8 +191,6 @@ LABELS = {
     'chart_blends': ('Blends in charts', 'Cross-stitch charts (.xsd) only. A blend is two threads in one needle. '
                      'Split: each blended cross is sewn with both threads, one after the other, so both colours show; '
                      'one more thread change per blend. Mixed: one thread of the mixed colour'),
-    'area_region': ('Areas in a stitch style of their own', 'SVG drawings: set by drawing round an area on the '
-                    'embroidery preview (“Stitch style for an area”)'),
     'chart_erase': ('Parts of the chart not to sew', 'Cross-stitch charts (.xsd) only: set by the chart editor '
                     '(the Edit button under the chart): erased cells and thread colours'),
     'chart_region': ('Part of the chart to sew', 'Cross-stitch charts (.xsd) only: column, row, width, height in '
@@ -289,7 +287,7 @@ def option_schema():
 
 
 # text options that may be long: the chart editor writes one rectangle per erased run of cells
-TEXT_LIMITS = {'chart_erase': 400_000, 'area_region': 200_000}
+TEXT_LIMITS = {'chart_erase': 400_000}
 
 
 def clean_options(raw):
@@ -566,19 +564,20 @@ def convert(path, opts):
         # with a thread brand the preview shows the brand's colours
         swap = {t['design'].lower(): t['hex'] for t in res['stats'].get('threads') or [] if t['brand']}
         path_json['palette'] = [swap.get(h.lower(), h) for h in res['palette']]
-    frame = None
-    fr = res['stats'].get('frame')
-    if fr is not None and res['stitch_pts']:
-        # preview mm -> SVG units, for areas drawn on the preview (areas.py):
-        # svg = (mm - c) / scale + (xc, yc)
-        import areas
-        c = areas._centre(res)
-        frame = {'xc': float(fr[0]), 'yc': float(fr[1]), 'scale': float(fr[2]), 'cx': float(c[0]), 'cy': float(c[1])}
+    thread_map = None
+    if not crossstitch.is_chart(path):
+        # the SVG's fill colours merged into threads: the editor shows the drawing in them
+        try:
+            import areas
+            o = svg2pes.default_options(); o.update(opts)
+            thread_map = areas.thread_map(path, o)
+        except (SystemExit, Exception):  # noqa: BLE001 - the editor then shows the SVG's own colours
+            thread_map = None
     return {
         'pes': base64.b64encode(res['pes']).decode(),
         'stats': _jsonable(res['stats']),
         'options': opts,
-        'frame': frame,
+        'thread_map': thread_map,
         'path': path_json,
         'canvas_mm': [w / ppmm, h / ppmm],
         'mask': _rgb_png(res['rgb'], ppmm) if 'rgb' in res else _mask_png(res['mask'], ppmm),
