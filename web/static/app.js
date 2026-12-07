@@ -53,7 +53,8 @@ function showLoad(err) {
 const api = BROWSER ? {
   async options() {
     try {                                  // pre-built at deploy time, so the form shows at once
-      const r = await fetch(CFG.static + 'options.json');
+      // no-cache: after a deploy the form must list the new options at once (Pages caches 10 min)
+      const r = await fetch(CFG.static + 'options.json', { cache: 'no-cache' });
       if (r.ok) return await r.json();
     } catch (e) { /* fall back to Python */ }
     return wcall('options');
