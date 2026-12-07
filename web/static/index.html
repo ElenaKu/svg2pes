@@ -101,6 +101,16 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
   background: #c2185b; border: 3px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); cursor: nwse-resize; touch-action: none; }
 #chartPick .choice { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 4px; font-size: 14px; }
 #chartPick .row2 { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+#areaBar, #areaList { display: none; gap: 6px; align-items: center; flex-wrap: wrap; margin: -2px 0 10px; font-size: 13.5px; }
+#areaBar.on, #areaList.on { display: flex; }
+#areaBar .hint { margin: 0; flex-basis: 100%; }
+#areaBar .sw { cursor: pointer; width: 22px; height: 22px; border-radius: 5px; border: 2px solid transparent; outline: 1px solid rgba(0,0,0,.25); }
+#areaBar .sw[aria-pressed=true] { border-color: #fff; outline: 2.5px solid #c2185b; }
+#areaList .chip { display: inline-flex; gap: 5px; align-items: center; border: 1px solid var(--line, #ddd); border-radius: 999px; padding: 2px 4px 2px 9px; }
+#areaList .chip i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+#areaList .chip button { border: 0; background: none; padding: 0 5px; cursor: pointer; font-size: 15px; line-height: 1; }
+#areaBtn[aria-pressed=true] { background: #c2185b; color: #fff; border-color: #c2185b; }
+#cv.lasso { cursor: crosshair; }
 #editRow { display: none; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 #editRow.on { display: flex; }
 #editRow .hint { margin: 0; }
@@ -271,9 +281,13 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         </div>
         <label><input type="checkbox" id="showHoop" checked> hoop</label>
         <label><input type="checkbox" id="showSrc"> source</label>
+        <button class="small" id="areaBtn" type="button" style="display:none" aria-pressed="false"
+          title="Draw round an area of the embroidery and give it its own stitch style: appliqué, satin or tatami">✎ Stitch style for an area</button>
         <span class="spacer"></span>
         <button class="small" id="fit" title="Mouse wheel: zoom, drag: pan">Fit</button>
       </div>
+      <div id="areaBar" role="group" aria-label="Stitch style for the area"></div>
+      <div id="areaList" aria-label="Areas with their own stitch style"></div>
       <div id="stage">
         <canvas id="cv"></canvas>
         <div id="empty">Load an SVG and press “Convert”, or open a PES file.<br>The embroidery preview will appear here.</div>
@@ -541,6 +555,7 @@ function applyMode() {
   // charts: "Thread colours" stands for "Merge chart colours down to", which stays hidden
   if (chartColors && $('opt_chart_colors')) $('opt_chart_colors').closest('.field').style.display = 'none';
   if ($('opt_chart_erase')) $('opt_chart_erase').closest('.field').style.display = 'none';   // set by the chart editor
+  if ($('opt_area_region')) $('opt_area_region').closest('.field').style.display = 'none';   // drawn on the preview
   chartStyleFields();
 }
 // "Stitch style for the chart" is shown only for charts; in a style other than cross-stitch the
@@ -799,7 +814,7 @@ async function inspect(fresh) {
 // and colour count are worked out again from what is left.
 let origFile = null, svgText = null, svgGone = null, svgStyle = null, chartData = null, chartState = null, chartErase = '';
 function editReset(f) {
-  origFile = f; svgText = null; svgGone = null; svgStyle = null; chartData = null; chartState = null; chartErase = '';
+  origFile = f; svgText = null; svgGone = null; svgStyle = null; areaRegions = []; areaCancel(); chartData = null; chartState = null; chartErase = '';
   editShown(false);
 }
 function editShown(on) {
@@ -1032,7 +1047,8 @@ $('go').onclick = async () => {
   if (chart) chartLayout();               // writes the chosen part into the options
   const opts = collect();
   opts.chart_erase = chart ? chartErase : '';
-  store('opts', Object.assign({}, opts, { chart_region: '', chart_erase: '' }, chart && svgColors !== null ? { colors: Number(svgColors) || null, chart_colors: 0 } : {}));
+  opts.area_region = chart ? '' : areaText();
+  store('opts', Object.assign({}, opts, { chart_region: '', chart_erase: '', area_region: '' }, chart && svgColors !== null ? { colors: Number(svgColors) || null, chart_colors: 0 } : {}));
   if (chart && partMode()) opts.cross = partCross();   // the part fills the hoop with the frame's cross size
   $('go').disabled = true; $('busy').classList.add('on');
   const t0 = Date.now();
@@ -1056,6 +1072,7 @@ $('go').onclick = async () => {
 
 function showResult(j) {
   result = j;
+  areaCancel();
   $('empty').style.display = 'none';
   const n = j.path.x.length;
   $('prog').max = n; $('prog').value = n; $('prog').disabled = false; $('play').disabled = false;
@@ -1465,6 +1482,7 @@ function draw() {
     const m = 4.5 * dpr / k;
     for (let i = 0; i < n; i++) if (P.k[i] === KSTOP) ctx.fillRect(P.x[i] - m, P.y[i] - m, 2 * m, 2 * m);
   }
+  drawAreas(k, dpr);
   // current needle position while playing
   if (n > 0 && n < P.x.length) {
     ctx.fillStyle = '#c2185b';
@@ -1527,8 +1545,18 @@ cv.addEventListener('wheel', e => {
   panX = mx - (mx - panX) * g; panY = my - (my - panY) * g; zoom = nz; draw();
 }, { passive: false });
 const ptrs = new Map(); let pinch = null;
-cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); cv.classList.add('drag'); });
+cv.addEventListener('pointerdown', e => {
+  if (lasso && !lasso.done && !ptrs.size && e.button === 0) {      // start drawing round an area
+    cv.setPointerCapture(e.pointerId); lasso.ptr = e.pointerId; lasso.pts = [toMm(e)]; draw(); return;
+  }
+  if (lasso && lasso.ptr !== undefined && !lasso.done) { lasso.ptr = undefined; lasso.pts = []; }   // a second finger: pinch instead
+  cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); cv.classList.add('drag'); });
 cv.addEventListener('pointermove', e => {
+  if (lasso && lasso.ptr === e.pointerId) {
+    const p = toMm(e), q = lasso.pts[lasso.pts.length - 1], { k } = transform(), dpr = window.devicePixelRatio || 1;
+    if (Math.hypot(p[0] - q[0], p[1] - q[1]) * k > 3 * dpr) { lasso.pts.push(p); draw(); }
+    return;
+  }
   if (!ptrs.has(e.pointerId)) return;
   const dpr = window.devicePixelRatio || 1;
   const [px, py] = ptrs.get(e.pointerId);
@@ -1540,9 +1568,130 @@ cv.addEventListener('pointermove', e => {
   } else { panX += (e.clientX - px) * dpr; panY += (e.clientY - py) * dpr; }
   draw();
 });
-const up = e => { ptrs.delete(e.pointerId); pinch = null; if (!ptrs.size) cv.classList.remove('drag'); };
+const up = e => {
+  if (lasso && lasso.ptr === e.pointerId) {
+    lasso.ptr = undefined;
+    if (e.type === 'pointerup' && lasso.pts.length >= 3) { lasso.done = true; areaPanel(); } else lasso.pts = [];
+    draw(); return;
+  }
+  ptrs.delete(e.pointerId); pinch = null; if (!ptrs.size) cv.classList.remove('drag'); };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('dblclick', () => { resetView(); draw(); });
+
+// ------------------------------------------------------------------ stitch style for an area
+// "Stitch style for an area": draw round a part of the embroidery preview (finger or mouse), pick
+// thread colours of the result (none = all) and a style. The outline goes to the converter in SVG
+// units (option area_region, see areas.py), through the frame the conversion reports:
+// svg = (preview mm - c) / scale + (xc, yc). Every area is kept, in SVG units, until another file.
+const AREA_STYLES = { applique: ['Appliqué', '#7b1fa2'], satin: ['Satin', '#e65100'], tatami: ['Tatami', '#00796b'], none: ['As the rest', '#616161'] };
+let areaRegions = [], lasso = null;
+function toMm(e) {
+  const dpr = window.devicePixelRatio || 1, r = cv.getBoundingClientRect(), { k, ox, oy } = transform();
+  return [((e.clientX - r.left) * dpr - ox) / k, ((e.clientY - r.top) * dpr - oy) / k];
+}
+const mm2svg = (f, [x, y]) => [(x - f.cx) / f.scale + f.xc, (y - f.cy) / f.scale + f.yc];
+const svg2mm = (f, [x, y]) => [(x - f.xc) * f.scale + f.cx, (y - f.yc) * f.scale + f.cy];
+function areaText() {
+  return areaRegions.map(r => `${r.style}|${r.colours.join(',')}|${r.palette.join(',')}|`
+    + r.pts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(',')).join(';');
+}
+function areaUsable() { return !!(result && result.frame && !result.viewed && !result.hoopings && !chart); }
+function areaShow() {
+  $('areaBtn').style.display = areaUsable() ? '' : 'none';
+  $('areaBtn').setAttribute('aria-pressed', String(!!lasso));
+  cv.classList.toggle('lasso', !!lasso && !lasso.done);
+  const L = $('areaList');
+  L.classList.toggle('on', areaRegions.length > 0 && !chart);
+  L.innerHTML = areaRegions.length ? '<span class="hint" style="margin:0">Own stitch style:</span>' : '';
+  areaRegions.forEach((r, i) => {
+    const [label, col] = AREA_STYLES[r.style];
+    const c = document.createElement('span'); c.className = 'chip';
+    c.innerHTML = `<i style="background:${col}"></i>${esc(label)}${r.colours.length ? r.colours.map(h => ` <i style="background:${h};outline:1px solid rgba(0,0,0,.2)"></i>`).join('') : ' · all colours'}`;
+    const x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.title = 'Remove this area and convert again';
+    x.onclick = () => { areaRegions.splice(i, 1); areaShow(); draw(); $('go').click(); };
+    c.appendChild(x); L.appendChild(c);
+  });
+}
+function areaCancel() {
+  lasso = null;
+  if ($('areaBar')) { $('areaBar').classList.remove('on'); $('areaBar').innerHTML = ''; }
+  if ($('areaBtn')) areaShow();
+}
+function areaStart() {
+  lasso = { pts: [], done: false, cols: new Set() };
+  const B = $('areaBar');
+  B.innerHTML = '<span class="hint">Draw round the area on the embroidery with your finger or the mouse '
+    + '(two fingers or the mouse wheel still zoom).</span>';
+  const c = document.createElement('button'); c.className = 'small'; c.type = 'button'; c.textContent = 'Cancel';
+  c.onclick = () => { areaCancel(); draw(); };
+  B.appendChild(c); B.classList.add('on');
+  areaShow(); draw();
+}
+function areaPanel() {
+  const B = $('areaBar'), pal = [...new Set((result.path.palette || []).map(h => h.toLowerCase()))];
+  B.innerHTML = '<span class="hint">Only these thread colours (tap to choose; none chosen = every colour inside the outline), '
+    + 'then the stitch style:</span>';
+  for (const h of pal) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'sw'; b.style.background = h;
+    b.title = h; b.setAttribute('aria-pressed', 'false');
+    b.onclick = () => { lasso.cols.has(h) ? lasso.cols.delete(h) : lasso.cols.add(h); b.setAttribute('aria-pressed', String(lasso.cols.has(h))); };
+    B.appendChild(b);
+  }
+  const sep = document.createElement('span'); sep.style.width = '10px'; B.appendChild(sep);
+  for (const [k, [label]] of Object.entries(AREA_STYLES)) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = label;
+    b.title = k === 'none' ? 'Sew this area like the rest of the design (undoes an earlier area here)' : `Sew the area in ${label.toLowerCase()}`;
+    b.onclick = () => {
+      const f = result.frame;
+      areaRegions.push({ style: k, colours: [...lasso.cols], palette: pal, pts: simplify(lasso.pts, 0.4).map(p => mm2svg(f, p)) });
+      areaCancel(); draw(); $('go').click();
+    };
+    B.appendChild(b);
+  }
+  const again = document.createElement('button'); again.type = 'button'; again.className = 'small'; again.textContent = 'Draw again';
+  again.onclick = () => areaStart();
+  const c = document.createElement('button'); c.type = 'button'; c.className = 'small'; c.textContent = 'Cancel';
+  c.onclick = () => { areaCancel(); draw(); };
+  B.append(again, c);
+  areaShow();
+}
+function simplify(pts, tol) {             // Douglas-Peucker on the drawn outline, mm
+  if (pts.length < 4) return pts;
+  // a closed outline starts and ends at about the same point: split it at the farthest point first
+  const [sx, sy] = pts[0];
+  let far = 0;
+  pts.forEach((p, i) => { if (Math.hypot(p[0] - sx, p[1] - sy) > Math.hypot(pts[far][0] - sx, pts[far][1] - sy)) far = i; });
+  if (far > 1 && far < pts.length - 2) return [...dp(pts.slice(0, far + 1), tol).slice(0, -1), ...dp(pts.slice(far), tol)];
+  return dp(pts, tol);
+}
+function dp(pts, tol) {
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+  const st = [[0, pts.length - 1]];
+  while (st.length) {
+    const [a, b] = st.pop(); let m = -1, dm = tol;
+    const [ax, ay] = pts[a], [bx, by] = pts[b], L = Math.hypot(bx - ax, by - ay) || 1;
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs((bx - ax) * (ay - pts[i][1]) - (ax - pts[i][0]) * (by - ay)) / L;
+      if (d > dm) { dm = d; m = i; }
+    }
+    if (m > 0) { keep[m] = 1; st.push([a, m], [m, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+function drawAreas(k, dpr) {
+  const f = result && result.frame;
+  const poly = pts => { ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); };
+  if (f && !chart) for (const r of areaRegions) {
+    poly(r.pts.map(p => svg2mm(f, p))); ctx.closePath();
+    ctx.setLineDash([5 * dpr / k, 3 * dpr / k]); ctx.lineWidth = 1.6 * dpr / k; ctx.strokeStyle = AREA_STYLES[r.style][1]; ctx.stroke();
+  }
+  if (lasso && lasso.pts.length > 1) {
+    poly(lasso.pts); if (lasso.done) ctx.closePath();
+    ctx.setLineDash([]); ctx.lineWidth = 2.2 * dpr / k; ctx.strokeStyle = '#e53935'; ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+$('areaBtn').onclick = () => { if (lasso) { areaCancel(); draw(); } else areaStart(); };
 
 initOptions().catch(e => setMsgs([['err', (BROWSER ? 'Could not load the program: ' : 'Server unavailable: ') + e.message]]));
 </script>

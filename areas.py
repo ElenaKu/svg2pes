@@ -13,8 +13,12 @@ rest of the design, whatever --mode is:
   tatami    rows of short stitches with a staggered offset (a dense machine fill)
 
 A shape gets a style from its own SVG attribute data-stitch="applique" (written
-by the site editor) or by its fill colour: --area-style "#f12570=applique;
-#ffbb01=satin". Shapes in the outlines and background layers are not changed.
+by the site editor), by its fill colour: --area-style "#f12570=applique;
+#ffbb01=satin", or by an area drawn on the embroidery preview (--area-region,
+written by the site's "Stitch style for an area" tool): the fill shapes at least
+half inside the drawn outline, optionally only those whose colour becomes one
+of the chosen threads (nearest colour of the design's thread palette). Shapes
+in the outlines and background layers are not changed.
 
 How it works: the chosen shapes are taken out of the SVG and the rest is
 converted as usual by the chosen mode, in the frame (scale and centre) of the
@@ -42,12 +46,94 @@ CLOSE_APPLIQUE = (0.8, 12.0, 4.0)
 CLOSE_FILL = (0.35, 2.0, 1.0)          # pieces of one colour closer than this are joined by a stitch, not a trim
 
 
+def parse_regions(text):
+    """'style|#c1,#c2|#p1,#p2,...|x,y,x,y,...;...' -> [dict(style, colours, palette, poly)]
+    (points in SVG units; colours: the chosen threads, empty = every colour; palette:
+    all the threads of the design, to tell which thread a shape's colour became)"""
+    from shapely.geometry import Polygon
+    out = []
+    for item in (text or '').split(';'):
+        item = item.strip()
+        if not item:
+            continue
+        parts = item.split('|')
+        if len(parts) != 4:
+            raise ValueError('area region: write it as style|colours|palette|x,y,x,y,...')
+        style, cols, pal, pts = (p.strip() for p in parts)
+        if style.lower() not in AREA_STYLES + ('none',):
+            raise ValueError(f'area region: the style must be one of {", ".join(AREA_STYLES)} or none')
+        hexes = lambda t: [c.strip().lower() for c in t.split(',') if re.fullmatch(r'#[0-9a-fA-F]{6}', c.strip())]
+        v = [float(x) for x in pts.split(',') if x.strip()]
+        if len(v) < 6 or len(v) % 2:
+            raise ValueError('area region: at least 3 points (x,y pairs) are needed')
+        poly = Polygon(list(zip(v[0::2], v[1::2]))).buffer(0)
+        if poly.is_empty:
+            continue
+        out.append(dict(style=style.lower(), colours=set(hexes(cols)), palette=hexes(pal), poly=poly))
+    return out
+
+
+def _shape_geom(it, tol=0.5):
+    from shapely.geometry import Polygon
+    rings = [Polygon(p).buffer(0) for p, _ in it.polys(tol) if len(p) >= 3]
+    rings = [r for r in rings if not r.is_empty]
+    if not rings:
+        return None
+    g = rings[0]
+    for r in rings[1:]:
+        g = g.symmetric_difference(r)
+    return g
+
+
+def _region_styles(svg_path, regions, outline_layer):
+    """{shape number (data-area-n): (style, thread hex or None)} for the drawn regions;
+    later regions win"""
+    import layers
+    items, _, _ = layers.read(svg_path)
+    labs = {}
+
+    def thread_of(rgb, palette):
+        if not palette:
+            return None
+        key = tuple(rgb)
+        if key not in labs:
+            labs[key] = layers._lab1(rgb)
+        lab = labs[key]
+        d = [float(np.sum((layers._lab1(tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))) - lab) ** 2)) for h in palette]
+        return palette[int(np.argmin(d))]
+    out = {}
+    for it in items:
+        if it.el is None or it.fill is None or it.el.get('data-area-n') is None:
+            continue
+        if outline_layer in it.layers or 'background' in it.layers:
+            continue
+        g = None
+        for r in regions:
+            if g is None:
+                g = _shape_geom(it)
+                if g is None or g.area <= 0:
+                    break
+            if not g.intersects(r['poly']) or g.intersection(r['poly']).area < 0.5 * g.area:
+                continue
+            th = thread_of(it.fill, r['palette'])
+            if r['colours'] and th not in r['colours']:
+                continue
+            # sewn in the thread the design gave this colour (fewer colours than the SVG)
+            out[int(it.el.get('data-area-n'))] = (r['style'], th)
+    return out
+
+
 def add_arguments(ap):
     ap.add_argument('--area-style', default='', metavar='COLOUR=STYLE;...',
                     help='sew the fill shapes of a colour in a style of their own, whatever --mode is: '
                          'e.g. "#f12570=applique;#ffbb01=satin". Styles: ' + ', '.join(AREA_STYLES)
                          + '. A shape can also carry its own style as the SVG attribute data-stitch="applique" '
                          '(the site editor writes it). The areas are sewn first, the rest of the design on top')
+    ap.add_argument('--area-region', default='', metavar='STYLE|COLOURS|PALETTE|X,Y,...;...',
+                    help='areas drawn on the embroidery preview (the site writes this): fill shapes at least '
+                         'half inside the outline (points in SVG units) get the style; COLOURS limits it to shapes '
+                         'whose colour becomes one of those threads (nearest colour in PALETTE, the design\'s threads); '
+                         'empty COLOURS = every colour. Style none puts shapes back to the chosen mode')
 
 
 def _local(tag):
@@ -76,9 +162,9 @@ def parse(text):
     return out
 
 
-def has_styles(svg_path, by_colour):
+def has_styles(svg_path, by_colour, regions=None):
     """True when the SVG has shapes with data-stitch or colour styles were given"""
-    if by_colour:
+    if by_colour or regions:
         return True
     try:
         root = ET.parse(svg_path).getroot()
@@ -87,7 +173,7 @@ def has_styles(svg_path, by_colour):
     return any(el.get(ATTR) for el in root.iter())
 
 
-def split(svg_path, by_colour, outline_layer='outlines'):
+def split(svg_path, by_colour, outline_layer='outlines', regions=None):
     """(rest_svg, areas_svg, styles) temp files: the SVG without the styled shapes, and
     one with only them (each carrying data-stitch). Returns (None, None, 0) when nothing
     is styled. Shapes in the outline/background layers keep their place."""
@@ -96,6 +182,19 @@ def split(svg_path, by_colour, outline_layer='outlines'):
     root = tree.getroot()
     # resolve every shape's style; inherited fill colour for the colour rule
     marked = []
+    by_region = {}
+    if regions:
+        n = 0
+        for el in root.iter():
+            if _local(el.tag) in SHAPES:
+                el.set('data-area-n', str(n)); n += 1
+        fd, tmp = tempfile.mkstemp(suffix='.svg', prefix='svg2pes_area_')
+        os.close(fd)
+        try:
+            tree.write(tmp, encoding='utf-8', xml_declaration=True)
+            by_region = _region_styles(tmp, regions, outline_layer)
+        finally:
+            os.remove(tmp)
 
     def walk(el, fill, skip):
         tag = _local(el.tag)
@@ -110,6 +209,13 @@ def split(svg_path, by_colour, outline_layer='outlines'):
                 rgb = layers._color(fill or 'black')
                 if rgb is not None:
                     style = by_colour.get(layers._hex(rgb), '')
+            n = el.get('data-area-n')
+            if n is not None:
+                if int(n) in by_region:
+                    style, th = by_region[int(n)]
+                    if th:
+                        el.set('data-thread', th)
+                del el.attrib['data-area-n']
             if style in AREA_STYLES and not skip and fill != 'none':
                 marked.append((el, style))
             elif el.get(ATTR) is not None:
@@ -151,12 +257,14 @@ def read_areas(areas_svg, tol=0.5):
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
     root = ET.parse(areas_svg).getroot()
-    styles = [el.get(ATTR) for el in root.iter() if _local(el.tag) in SHAPES]
     items, _, _ = layers.read(areas_svg)
     groups = {}
-    for it, style in zip(items, styles):
-        if it.fill is None:
+    for it in items:
+        if it.fill is None or it.el is None:
             continue
+        style = it.el.get(ATTR)
+        th = it.el.get('data-thread')
+        rgb = tuple(int(th[i:i + 2], 16) for i in (1, 3, 5)) if th else tuple(it.fill)
         rings = [Polygon(p).buffer(0) for p, _ in it.polys(tol) if len(p) >= 3]
         rings = [r for r in rings if not r.is_empty]
         if not rings:
@@ -164,7 +272,7 @@ def read_areas(areas_svg, tol=0.5):
         g = rings[0]
         for r in rings[1:]:
             g = g.symmetric_difference(r)       # holes cut out (even-odd)
-        groups.setdefault((style, tuple(it.fill)), []).append(g)
+        groups.setdefault((style, rgb), []).append(g)
     out = []
     for (style, rgb), gs in groups.items():
         out.append((style, rgb, unary_union(gs).buffer(0)))
@@ -481,11 +589,12 @@ def convert(svg_path, opts, run_mode):
     """svg2pes.convert with area styles. run_mode(path, opts) converts the rest of
     the design. Returns the result, or None when no shape is styled."""
     by_colour = parse(opts.get('area_style', ''))
-    if not has_styles(svg_path, by_colour):
+    regions = parse_regions(opts.get('area_region', ''))
+    if not has_styles(svg_path, by_colour, regions):
         return None
     if opts.get('hoopings') or opts.get('tiles') or opts.get('bbox') is not None:
         raise SystemExit('stitch styles for chosen areas work in one hooping: leave out hoopings / separate squares')
-    rest, only, n = split(svg_path, by_colour, opts['layer'])
+    rest, only, n = split(svg_path, by_colour, opts['layer'], regions)
     if not n:
         return None
     try:
@@ -495,7 +604,7 @@ def convert(svg_path, opts, run_mode):
         bbox = frame_bbox(rest, opts['mode'], opts, [g for _, _, g in groups])
         o = dict(opts)
         o['bbox'] = bbox
-        o['area_style'] = ''
+        o['area_style'] = o['area_region'] = ''
         o['extra_silhouette'] = [np.asarray(r.coords) for _, _, g in groups for p in _parts(g)
                                  for r in [p.exterior]]
         res = run_mode(rest, o)
