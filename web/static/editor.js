@@ -248,7 +248,7 @@ function sanitize(svg) {
 
 // threads: {SVG fill colour #rrggbb: thread colour #rrggbb} from the last conversion (areas.thread_map):
 // the drawing is shown in the thread colours, so "same colour" and the colour list work per thread
-function openSvg({ text, name, gone: gone0, style: style0, threads, done }) {
+function openSvg({ text, name, gone: gone0, style: style0, threads, styles = true, done }) {
   const { doc, count } = svgDoc(text);
   const ui = shell('Edit the drawing');
   const INK = 'http://www.inkscape.org/namespaces/inkscape';
@@ -270,7 +270,9 @@ function openSvg({ text, name, gone: gone0, style: style0, threads, done }) {
   for (const [k, [label, hint]] of Object.entries(STYLES)) bStyle[k] = btn(label, hint + ' (for the selected shapes)');
   const bPlain = btn('As the rest', 'The selected shapes are sewn like the rest of the design (in the chosen mode)');
   g3.append(sLab, ...Object.values(bStyle), bPlain);
-  ui.tools.append(g1, el('span', { class: 'sep' }), g2, el('span', { class: 'sep' }), g3);
+  ui.tools.append(g1, el('span', { class: 'sep' }), g2);
+  if (styles) ui.tools.append(el('span', { class: 'sep' }), g3);
+  else ui.hint.textContent = ui.hint.textContent.replace(', or pick a stitch style for them (the rest is sewn in the chosen mode)', '');
   setTool('select');
 
   // drawing in a shadow root

@@ -568,15 +568,16 @@ def convert(path, opts):
         # with a thread brand the preview shows the brand's colours
         swap = {t['design'].lower(): t['hex'] for t in res['stats'].get('threads') or [] if t['brand']}
         path_json['palette'] = [swap.get(h.lower(), h) for h in res['palette']]
-    thread_map = None
+    thread_svg = None
     if not chart.is_chart(path):
-        # the SVG's fill colours merged into threads: the editor shows the drawing in them
+        # the drawing with its colours merged into the threads: the page shows it to choose
+        # stitch styles by block (areas.thread_svg)
         try:
             import areas
             o = svg2pes.default_options(); o.update(opts)
-            thread_map = areas.thread_map(path, o)
-        except (SystemExit, Exception):  # noqa: BLE001 - the editor then shows the SVG's own colours
-            thread_map = None
+            thread_svg = areas.thread_svg(path, o)
+        except (SystemExit, Exception):  # noqa: BLE001 - then no stitch styles for this design
+            thread_svg = None
     frame = None
     fr = res['stats'].get('frame')
     if fr is not None and res['stitch_pts']:
@@ -589,7 +590,7 @@ def convert(path, opts):
         'pes': base64.b64encode(res['pes']).decode(),
         'stats': _jsonable(res['stats']),
         'options': opts,
-        'thread_map': thread_map,
+        'thread_svg': thread_svg,
         'frame': frame,
         'path': path_json,
         'canvas_mm': [w / ppmm, h / ppmm],

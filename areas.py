@@ -176,22 +176,102 @@ def read_areas(areas_svg, tol=0.5):
     return out
 
 
-def thread_map(svg_path, opts):
-    """{SVG fill colour hex: thread colour hex}: the colours of the fills layer merged into
-    the design's threads the way the colour modes merge them (handfill.label_map: k-means in
-    CIELAB, weighted by area; crewel uses its own thread count). The site's editor shows the
-    drawing in these colours, so a stitch style is chosen per thread, not per SVG shade."""
+THREADS_MARK = 'data-svg2pes'          # root attribute of a thread-colour SVG (thread_svg)
+
+
+def is_thread_svg(svg_path):
+    try:
+        return ET.parse(svg_path).getroot().get(THREADS_MARK) == 'threads'
+    except (ET.ParseError, OSError):
+        return False
+
+
+def thread_svg(svg_path, opts, ppmm=8.0):
+    """The drawing after its colours are merged into the design's threads, as SVG text:
+    the fills layer is replaced by one flat shape per block of one thread (the same
+    label map the colour modes sew from: k-means colours, gaps under the lines closed,
+    specks merged), the outlines and background layers stay. The site shows it to
+    choose stitch styles by block (data-stitch on a block) and converts it instead of
+    the original, so what is chosen is what is sewn. A thread SVG comes back as it is."""
+    import cv2
     import handfill
     import layers
-    src, _, tmp = layers.prepare(svg_path, layers.needed_layers('handfill', opts['layer'], opts['fills_layer']),
+    if is_thread_svg(svg_path):
+        with open(svg_path, encoding='utf-8') as f:
+            return f.read()
+    src, _, tmp = layers.prepare(svg_path, layers.needed_layers('both', opts['layer'], opts['fills_layer']),
                                  opts['outline_source'])
     try:
-        groups = handfill.fill_groups(src, opts['fills_layer'])
+        fl = opts['fills_layer']
+        groups = handfill.fill_groups(src, fl)
         k = opts['crewel_colors'] if opts.get('mode') == 'crewel' else opts['colors']
-        out = {}
-        handfill.label_map(groups, float(opts['size']), 6.0, max(1, int(k)), opts['min_area'], opts['grow'],
-                           opts['seed'], colour_map=out)
-        return out
+        cl, palette, _, _, _ = handfill.label_map(groups, float(opts['size']), ppmm, max(1, int(k)),
+                                                  opts['min_area'], opts['grow'], opts['seed'])
+        allp = np.vstack([p for _, ps in groups for p in ps])
+        x0, y0 = allp.min(0); x1, y1 = allp.max(0)
+        scale = float(opts['size']) / max(x1 - x0, y1 - y0)
+        pad, s = 1.0 / scale, scale * ppmm
+        ox, oy = x0 - pad, y0 - pad
+
+        def ring(c):
+            c = cv2.approxPolyDP(c, 0.45, True).reshape(-1, 2).astype(float)
+            if len(c) < 3:
+                return ''
+            q = np.column_stack([ox + (c[:, 0] + 0.5) / s, oy + (c[:, 1] + 0.5) / s])
+            return 'M' + ' L'.join(f'{x:.2f},{y:.2f}' for x, y in q) + ' Z'
+
+        ET.register_namespace('', 'http://www.w3.org/2000/svg')
+        ET.register_namespace('inkscape', 'http://www.inkscape.org/namespaces/inkscape')
+        tree = ET.parse(src)
+        root = tree.getroot()
+        ns = root.tag[:-3] if root.tag.endswith('svg') and root.tag.startswith('{') else ''
+        g = next((e for e in root.iter() if common.local_tag(e.tag) == 'g' and e.get('id') == fl), None)
+        parents = {c: p for p in root.iter() for c in p}
+        if g is None:
+            g = ET.Element(ns + 'g', {'id': fl})
+            root.insert(0, g)
+        else:
+            # the blocks are in the root's units: the layer goes to the top level, untransformed
+            top = g
+            while parents.get(top) is not None and parents[top] is not root:
+                top = parents[top]
+            at = list(root).index(top)
+            parents[g].remove(g)
+            for c in list(g):
+                g.remove(c)
+            for a in [a for a in g.attrib if a not in ('id',) and not a.endswith('label') and not a.endswith('groupmode')]:
+                del g.attrib[a]
+            root.insert(at, g)
+        n = 0
+        for c in range(len(palette)):
+            m = (cl == c).astype(np.uint8)
+            if not m.any():
+                continue
+            hexc = common.hex_color(palette[c])
+            cs, hier = cv2.findContours(m, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+            if hier is None:
+                continue
+            hier = hier[0]
+            for i, h in enumerate(hier):
+                if h[3] != -1:
+                    continue                    # a hole: written with its outer ring
+                d = [ring(cs[i])]
+                j = h[2]
+                while j != -1:
+                    d.append(ring(cs[j]))
+                    j = hier[j][0]
+                d = ' '.join(x for x in d if x)
+                if not d:
+                    continue
+                n += 1
+                ET.SubElement(g, ns + 'path', {'id': f'thread-block-{n}', 'd': d, 'fill': hexc,
+                                               'fill-rule': 'evenodd', 'stroke': hexc, 'stroke-width': f'{0.9 / s:.3f}',
+                                               'stroke-linejoin': 'round', THREAD_ATTR: hexc})
+        for e in root.iter():
+            if e.get(ATTR) is not None:
+                del e.attrib[ATTR]
+        root.set(THREADS_MARK, 'threads')
+        return ET.tostring(root, encoding='unicode')
     finally:
         if tmp:
             os.remove(tmp)
