@@ -302,7 +302,9 @@ def stitches_for(p, Lmax, Lmin, tol, corner_deg):
 def split_edge_at(G, u, v, k, idx):
     d = G.edges[u, v, k]
     p = d['pts']
-    node = ('s', float(p[idx][0]), float(p[idx][1]))
+    # split node: a 3-tuple of numbers (the -1 tells it from pixel nodes (row, col)). No string
+    # in the key: str hashes change with every Python start and would change set order -> route
+    node = (-1.0, float(p[idx][0]), float(p[idx][1]))
     blob = d.get('blob')
     if u == v:      # loop: becomes two edges u -> node -> u
         if not np.allclose(p[0], node_xy(u)):
@@ -688,7 +690,7 @@ def build(args):
     U = 10.0  # mm -> 0.1 mm units
     stats = dict(total_mm=0.0, double_mm=0.0, bridge_mm=0.0, jumps=0, trims=0)
     stitch_pts = []   # for preview: (x, y, kind)
-    prev_end = None
+    prev_end = None; prev_pts = None
     fill_on = args.fill != 'none'
     pearl_max = 0.0 if fill_on else getattr(args, 'pearl', 0.0)
     regions = fills.mask_regions(labels, n_labels, ppmm) if (fill_on or pearl_max > 0) else {}
@@ -794,6 +796,8 @@ def build(args):
             pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
             stitch_pts.append((q[0], q[1], kd))
         prev_end = pts[-1]; prev_pts = pts
+    if prev_pts is None:
+        raise SystemExit('nothing to embroider in the outlines layer')
     for q in pesio.lock(prev_pts, False):
         pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
     pat.add_command(pe.TRIM)

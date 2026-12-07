@@ -99,7 +99,7 @@ def travel_edge(poly, a, b, step=2.0):
 
 def principal_angle(poly):
     """angle (rad) of the long axis of the polygon"""
-    p = np.asarray(poly.exterior.coords)
+    p = np.vstack([np.asarray(g.exterior.coords) for g in _parts(poly)])   # MultiPolygon too
     p = p - p.mean(0)
     w, v = np.linalg.eigh(np.cov(p.T))
     major = v[:, np.argmax(w)]
@@ -253,6 +253,31 @@ def region_fill(poly, entry, mode='auto', satin_max=7.0, density=0.4, tatami_sti
     if poly.is_empty or poly.area < min_area:
         return [], None
     entry = np.asarray(entry, float)
+    parts = [p for p in _parts(poly) if p.area >= min_area]
+    if not parts:
+        return [], None
+    if len(parts) > 1 or not isinstance(poly, Polygon):
+        # an area that falls apart (pinched outline, buffer(0) of a self-touching path): every
+        # piece gets its own angle and stitch type, nearest piece first
+        kw = dict(mode=mode, satin_max=satin_max, density=density, tatami_stitch=tatami_stitch,
+                  pull_comp=pull_comp, underlay=underlay, min_area=min_area,
+                  pattern_spacing=pattern_spacing, applique_min=applique_min)
+        if len(parts) == 1:
+            return region_fill(parts[0], entry, **kw)
+        out, kinds, cur = [], {}, entry
+        while parts:
+            part = min(parts, key=lambda g: g.distance(Point(cur)))
+            parts.remove(part)
+            e = np.array(nearest_points(part.exterior, Point(cur))[0].coords[0])
+            out += [(q[0], q[1], 'travel') for q in travel(poly, cur, e)]
+            sub, k = region_fill(part, e, **kw)
+            out += sub
+            if k:
+                kinds[k] = kinds.get(k, 0.0) + part.area
+            cur = np.array(out[-1][:2]) if out else e
+        kind = max(kinds, key=kinds.get) if kinds else None
+        return _finish(out, entry, poly, kind)
+    poly = parts[0]
     if mode == 'applique' and poly.area < applique_min:
         mode = 'auto'          # too small to cut fabric for: satin instead
     if mode in ('contour', 'spiral', 'waves', 'grid', 'circles', 'light', 'applique'):

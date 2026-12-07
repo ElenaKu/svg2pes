@@ -91,10 +91,10 @@
   "flower_layers_hoop1.pes": "21a129b0fccf5bb8",
   "flower_layers_hoop2.pes": "b6bbeea4e432b3fa",
   "flower_layers_hoop3.pes": "4667a90007040e7c",
-  "flower_layers_hoop4.pes": "e9211279ae76e964",
-  "flower_layers_hoopings.png": "215e5b15b47d32cb",
-  "flower_layers_hoopings.txt": "1f2d31721a396471",
-  "stdout": "40d195c121c2a771"
+  "flower_layers_hoop4.pes": "288effc3bc071c21",
+  "flower_layers_hoopings.png": "28b193d8f65b2437",
+  "flower_layers_hoopings.txt": "ec5dee25f28ab2b2",
+  "stdout": "e780c1f8b8fc93e1"
  },
  "cli-lace": {
   "flower_layers_lace.pes": "efa88a49048fa259",
@@ -299,15 +299,15 @@
   "xxx": "a133d7d18e3dc469"
  },
  "hoopings": {
-  "json": "9a1bf4bb5e04d3b9",
+  "json": "f3ba3c8cf37900af",
   "parts": [
    "21a129b0fccf5bb8",
    "b6bbeea4e432b3fa",
    "4667a90007040e7c",
-   "e9211279ae76e964"
+   "288effc3bc071c21"
   ],
   "summary": {},
-  "zip_dst": "6997134e9baca25c"
+  "zip_dst": "46ec305c66d9c5b8"
  },
  "hoopings-cross": {
   "json": "cb6bbb575fe0cfb0",
