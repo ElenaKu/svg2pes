@@ -24,7 +24,7 @@ Usage
 Requires: pip install pyembroidery scikit-image opencv-python-headless
           networkx svgelements scipy numpy matplotlib
 """
-import argparse, math, io, heapq, os
+import argparse, math, io, heapq, os, threading
 from collections import defaultdict
 import numpy as np
 from PIL import Image
@@ -118,6 +118,13 @@ def fill_nonzero(polys, x0, y0, s, w, h):
     return acc != 0
 
 
+# the frame of the latest conversion on this thread: (xc, yc, scale) = the SVG point at
+# the design's centre and mm per SVG unit; PES (x, y) = (svg - (xc, yc)) * scale * 10.
+# Set by rasterize() and handfill.label_map(), which every mode frames its design with;
+# the site uses it to find the SVG shape under a tap on the embroidery preview
+FRAME = threading.local()
+
+
 def rasterize(svg_path, layer, size_mm, ppmm, bbox=None):
     """bbox: (x0, y0, x1, y1) in SVG units, to share one frame with another layer"""
     polys, vb0 = outline_polygons(svg_path, layer)
@@ -127,6 +134,7 @@ def rasterize(svg_path, layer, size_mm, ppmm, bbox=None):
     else:
         x0, y0, x1, y1 = bbox
     scale = size_mm / max(x1 - x0, y1 - y0)          # mm per svg unit
+    FRAME.last = ((x0 + x1) / 2, (y0 + y1) / 2, scale)
     pad = 1.0 / scale                                   # 1 mm margin
     s = scale * ppmm                                    # px per svg unit
     w = int(round((x1 - x0 + 2 * pad) * s)); h = int(round((y1 - y0 + 2 * pad) * s))
@@ -1224,6 +1232,7 @@ def convert(svg_path, **options):
     res = areas.convert(svg_path, opts, lambda p, o: convert(p, **o))
     if res is not None:
         return res
+    FRAME.last = None
     src, notes, tmp = layers.prepare(svg_path, layers.needed_layers(opts['mode'], opts['layer'],
                                                                     opts['fills_layer']),
                                      opts['outline_source'])
@@ -1252,6 +1261,8 @@ def convert(svg_path, **options):
         if tmp:
             os.remove(tmp)
     res['stats']['layer_notes'] = notes
+    if res['stats'].get('frame') is None and getattr(FRAME, 'last', None) is not None:
+        res['stats']['frame'] = FRAME.last
     return res
 
 

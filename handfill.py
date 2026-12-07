@@ -207,6 +207,7 @@ def label_map(groups, size_mm, ppmm, k, min_area, grow, seed, bbox=None, under_p
     else:
         x0, y0, x1, y1 = bbox
     scale = size_mm / max(x1 - x0, y1 - y0)
+    svg2pes.FRAME.last = ((x0 + x1) / 2, (y0 + y1) / 2, scale)   # the design's frame (svg2pes.FRAME)
     pad = 1.0 / scale
     s = scale * ppmm
     w = int(round((x1 - x0 + 2 * pad) * s)); h = int(round((y1 - y0 + 2 * pad) * s))

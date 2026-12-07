@@ -878,5 +878,31 @@ function openChart({ data, state, done }) {
   side();
 }
 
-window.Editor = { svg: openSvg, chart: openChart, chartSummary, eraseText, stateEmpty, applyErase };
+// for the stitch styles chosen by tapping the embroidery preview (index.html): the drawing's shapes,
+// numbered like the editor numbers them, in a hidden copy that can be hit-tested
+function svgShapes(text) {
+  const { doc } = svgDoc(text);
+  const svg = document.importNode(doc.documentElement, true);
+  sanitize(svg);
+  let vb = null;
+  const v = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
+  if (v.length === 4 && v[2] > 0 && v[3] > 0) vb = v;
+  else {
+    const W = parseFloat(svg.getAttribute('width')), H = parseFloat(svg.getAttribute('height'));
+    vb = [0, 0, W > 0 ? W : 1000, H > 0 ? H : 1000];
+  }
+  // one SVG unit per pixel, so a shape's CTM maps its own units to (SVG units - viewBox corner)
+  svg.setAttribute('viewBox', vb.join(' ')); svg.setAttribute('width', vb[2]); svg.setAttribute('height', vb[3]);
+  svg.setAttribute('preserveAspectRatio', 'none');
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:-200000px;top:0;visibility:hidden;pointer-events:none';
+  const sh = host.attachShadow({ mode: 'open' });
+  sh.appendChild(svg);
+  document.body.appendChild(host);
+  const byId = new Map([...svg.querySelectorAll('[data-ed-i]')].map(s => [Number(s.getAttribute('data-ed-i')), s]));
+  return { host, svg, byId, vb };
+}
+const svgWriteStyles = (text, gone, style, threadOf) => svgWrite(text, gone, style, threadOf);
+
+window.Editor = { svg: openSvg, chart: openChart, chartSummary, eraseText, stateEmpty, applyErase, svgShapes, svgWrite: svgWriteStyles, STYLES };
 })();

@@ -573,11 +573,20 @@ def convert(path, opts):
             thread_map = areas.thread_map(path, o)
         except (SystemExit, Exception):  # noqa: BLE001 - the editor then shows the SVG's own colours
             thread_map = None
+    frame = None
+    fr = res['stats'].get('frame')
+    if fr is not None and res['stitch_pts']:
+        # preview mm -> SVG units, to find the shape under a tap on the preview:
+        # svg = (mm - c) / scale + (xc, yc)
+        import areas
+        c = areas._centre(res)
+        frame = {'xc': float(fr[0]), 'yc': float(fr[1]), 'scale': float(fr[2]), 'cx': float(c[0]), 'cy': float(c[1])}
     return {
         'pes': base64.b64encode(res['pes']).decode(),
         'stats': _jsonable(res['stats']),
         'options': opts,
         'thread_map': thread_map,
+        'frame': frame,
         'path': path_json,
         'canvas_mm': [w / ppmm, h / ppmm],
         'mask': _rgb_png(res['rgb'], ppmm) if 'rgb' in res else _mask_png(res['mask'], ppmm),
