@@ -95,3 +95,32 @@ def test_route_does_not_depend_on_the_hash_seed(tmp_path):
                         '--format', 'dst'], check=True, env=env, capture_output=True)
         digests.add(hashlib.sha256(out.read_bytes()).hexdigest())
     assert len(digests) == 1
+
+
+def test_fewer_threads_keep_colours_as_blends():
+    """a colour between two kept threads is made as their blend, not dropped (shades.py)"""
+    import numpy as np
+    import shades
+    white, blue, mid = (240, 240, 240), (70, 110, 190), shades.mix([(240, 240, 240), (70, 110, 190)])
+    sel, rec = shades.choose([white, blue, mid], [10, 10, 10], [white, blue, mid], 2)
+    assert sorted(sel) == [0, 1] and rec[2] == (0, 1)
+    cells = np.array([[0, 1, 2, 2], [0, 1, 2, 2]])
+    out, pal, blends = shades.reduce_cells(cells, [white, blue, mid], 2)
+    assert len(pal) == 3 and list(blends) == [2] and [r for r, _ in blends[2]] == [white, blue]
+    out, pal, blends = shades.reduce_cells(cells, [white, blue, mid], 2, mode='merge')
+    assert len(pal) == 2 and not blends
+
+
+def test_each_thread_is_sewn_once_with_blends():
+    """a blend's threads are sewn together with the plain crosses of the same thread: no extra stops"""
+    import argparse
+    import numpy as np
+    import crossstitch
+    cells = np.array([[0, 0, 2, 2, 1, 1]] * 3)
+    pal = [(240, 240, 240), (40, 80, 160), (150, 160, 200)]
+    blends = {2: [(pal[0], 'white'), (pal[1], 'blue')]}
+    a = argparse.Namespace(cross_max_trims=10, cross_min_piece=1, cross_travel=10.0)
+    _, _, _, st, _, _ = crossstitch.sew_cells(a, cells, pal, 2.0, 4, 6.0, 1.0, 1.0, 12.0, 6.0, (50, 86),
+                                              keep_crosses=True, blends=blends)
+    assert st['colors'] == 2 and st['blends'] == 1
+    assert sorted(p['crosses'] for p in st['palette']) == [12, 12]

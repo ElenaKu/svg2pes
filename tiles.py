@@ -391,7 +391,7 @@ def split(args):
     if chart.is_chart(args.input):
         args.mode = 'cross'
         d = chart.chart_data(args)
-        blends = chart.blend_threads(d['chart']['palette']) if getattr(args, 'chart_blends', 'split') == 'split' else {}
+        blends = d['blends']
         parts, info = split_cross(args, d['cells'], d['palette'], float(args.cross), d['lines'], d['knots'],
                                   blends=blends)
         info['chart'] = [int(d['chart']['width']), int(d['chart']['height'])]
@@ -402,8 +402,8 @@ def split(args):
             if args.mode in hooping.CROSS_MODES:
                 a = argparse.Namespace(**vars(args))
                 a.hoop_overlap = 0.0        # the outlines of --mode cross-outline stop at the seam
-                grid, palette, cell, outline = hooping._svg_cross(a, src)
-                parts, info = split_cross(a, grid, palette, cell, outline=outline)
+                grid, palette, cell, outline, blends = hooping._svg_cross(a, src)
+                parts, info = split_cross(a, grid, palette, cell, outline=outline, blends=blends)
             else:
                 parts, info = split_svg(args, src)
         finally:

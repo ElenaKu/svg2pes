@@ -45,7 +45,8 @@ class UserError(Exception):
 HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
           'hoop'}   # the hoop comes from the page's hoop picker
 # shown at the top of the form, in this order; everything else goes to "advanced"
-PRIMARY = ['mode', 'chart_style', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'colors', 'hand_style', 'angle',
+PRIMARY = ['mode', 'chart_style', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'colors', 'shades',
+           'hand_style', 'angle',
            'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'pearl_rows', 'lace_border',
            'lace_spacing', 'bridge', 'stitch', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
@@ -60,6 +61,7 @@ CHOICE_LABELS = {
     'chart_style': {'cross': 'machine cross-stitch, one cross per cell',
                     'satin': 'satin and tatami: dense machine fill, thin lines as narrow satin',
                     'stem': 'stem stitch and a light sparse fill, like hand embroidery'},
+    'shades': {'blend': 'keep them as blends of two kept threads', 'merge': 'use the nearest kept thread'},
     'chart_blends': {'split': 'split: sew both threads (like a hand blend)', 'mixed': 'mixed: one thread of the mixed colour'},
     'mode': {'outlines': 'outlines: running stitch along the outlines layer',
              'handfill': 'colour hand-style fill from the fills layer',
@@ -160,7 +162,12 @@ LABELS = {
     # hand-stitch fill mode (handfill.py)
     'fills_layer': ('Fills layer', 'Coloured areas, usually "fills"'),
     'colors': ('Thread colours', 'Similar shades are merged into this many colours. Cross-stitch charts (.xsd): '
-               'starts at the number of colours in the chart; a smaller number merges similar threads'),
+               'starts at the number of threads in the chart; with fewer threads the colours that lose their '
+               'thread are made as blends of two kept threads (see "Colours without their own thread")'),
+    'shades': ('Colours without their own thread', 'Machine cross-stitch, when there are fewer threads than colours. '
+               'Blend: such a colour is made of two kept threads, both sewn over the same crosses (2 passes each), '
+               'or for a shade close to one thread, every other cross in that thread alone. No extra thread changes: '
+               'every thread is still sewn once. Nearest: the colour takes the closest kept thread'),
     'hand_style': ('Stitch style', 'All styles are soft, not a dense machine fill'),
     'angle': ('Stitch angle, °', 'From horizontal. Plus: slanting right to left (top of the stitch on the left, like \\), '
               'minus: the other way (/)'),
@@ -184,9 +191,9 @@ LABELS = {
                      'this are closed with extra crosses when there would be more trims than allowed'),
     'cross_max_trims': ('Most trims', 'When a design needs more jumps with trims, travel is hidden further '
                         'and then small pieces are merged until it fits. 0: no limit'),
-    'chart_colors': ('Merge chart colours down to', 'Cross-stitch charts (.xsd) only: similar threads are '
-                     'merged into this many colours, each group takes its most used thread. Starts at the number '
-                     'of colours in the chart (all of them are kept); lower it for fewer thread changes and trims'),
+    'chart_colors': ('Sew the chart with threads', 'Cross-stitch charts (.xsd) only: this many of the chart\'s '
+                     'threads are kept, chosen so that every colour of the chart stays as close as possible; the '
+                     'others are made as blends of two kept threads. Starts at the number of threads in the chart'),
     'chart_style': ('Stitch style for the chart',
                     'Cross-stitch charts (.xsd) only. Besides cross-stitch, touching cells of one colour are '
                     'merged into smooth areas and sewn in another style; lines one cell wide are sewn along '
@@ -194,7 +201,7 @@ LABELS = {
                     'are for cross-stitch only'),
     'chart_blends': ('Blends in charts', 'Cross-stitch charts (.xsd) only. A blend is two threads in one needle. '
                      'Split: each blended cross is sewn with both threads, one after the other, so both colours show; '
-                     'one more thread change per blend. Mixed: one thread of the mixed colour'),
+                     'each thread is sewn once with all its crosses. Mixed: one thread of the mixed colour'),
     'chart_erase': ('Parts of the chart not to sew', 'Cross-stitch charts (.xsd) only: set by the chart editor '
                     '(the Edit button under the chart): erased cells and thread colours'),
     'chart_region': ('Part of the chart to sew', 'Cross-stitch charts (.xsd) only: column, row, width, height in '
@@ -425,9 +432,9 @@ def _chart_info(path):
     img.save(buf, 'PNG', optimize=True)
     used_set = (set(cells[cells >= 0].ravel().tolist()) | {l[-1] for l in ch['lines']}
                 | {k[-1] for k in ch['knots']})
-    used = len(used_set)
+    used = len(chart.chart_threads(ch['palette'], used_set)[0])     # real threads, each once
     nbl = sum(1 for i in used_set if len(ch['palette'][i].get('blend') or []) > 1)
-    note = (f'Cross-stitch chart: {w} × {h} crosses, {used} thread colours'
+    note = (f'Cross-stitch chart: {w} × {h} crosses, {used} threads'
             + (f', {nbl} of them blends (two threads in one needle)' if nbl else '')
             + (f', {len(ch["lines"])} back stitches' if ch['lines'] else '')
             + (f', {len(ch["knots"])} french knots' if ch['knots'] else '')

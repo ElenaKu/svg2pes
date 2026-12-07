@@ -250,7 +250,7 @@ def build_chart_style(args):
     """a chart (.xsd) in another style than cross-stitch. Returns like crossstitch.build_chart:
     (pattern, stitch_pts, thread_idx, stats, mask, rgb)"""
     import chart
-    d = chart.chart_data(args)
+    d = chart.chart_data(args, blends_ok=False)
     cells, lines, knots, xsd, region = d['cells'], d['lines'], d['knots'], d['chart'], d['region']
     rows, cols = cells.shape
     cell = chart_cell_mm(cols, rows, args, region)
