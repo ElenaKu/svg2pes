@@ -43,6 +43,7 @@ import pyembroidery as pe
 
 import handfill
 import svg2pes
+import common
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('cross', 'cross_passes', 'cross_cover', 'cross_travel', 'cross_min_piece', 'cross_max_trims',
@@ -598,7 +599,7 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
     with 2 passes, so both threads show in every cross like in a hand blend."""
     blends = blends or {}
     palette = [tuple(int(v) for v in p) for p in palette]
-    lab = handfill._lab(np.array(palette, float))
+    lab = common.rgb_to_lab(np.array(palette, float))
     max_trims = int(getattr(args, 'cross_max_trims', 0) or 0)
     min_piece = int(args.cross_min_piece)
     travel = float(args.cross_travel)
@@ -683,8 +684,8 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
                 pat.add_command(pe.COLOR_CHANGE)
             ti += 1
             pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'name': f'Thread {ti + 1}',
-                            'hex': handfill._hex(col)})
-            stats['palette'].append(dict(hex=handfill._hex(col), crosses=0, area_mm2=0.0, runs=0))
+                            'hex': common.hex_color(col)})
+            stats['palette'].append(dict(hex=common.hex_color(col), crosses=0, area_mm2=0.0, runs=0))
             if kind == 'line':
                 stats['palette'][-1]['outline'] = True
             if tname:
@@ -869,7 +870,7 @@ def build_lines(args):
     if not on.any():
         raise SystemExit('nothing to embroider in the outlines layer (try a smaller --cross)')
     grid = np.where(on, 0, -1).astype(np.int32)
-    col = handfill._hexrgb(args.outline_color)
+    col = common.parse_hex(args.outline_color)
     a1 = argparse.Namespace(**vars(args)); a1.cross_min_piece = 1; a1.cross_max_trims = 0
     res = sew_cells(a1, grid, [col], cell, passes, ppmm, gx, gy, w_mm, h_mm, mask.shape)
     res[3]['bridge_crosses'] = added
@@ -892,11 +893,11 @@ def build_with_outlines(args):
     pat, sp, ti, stats, mask_f, rgb = build(a1)
     a2 = argparse.Namespace(**vars(args)); a2.bbox = bbox
     pat_o, sp_o, st_o, mask_o = svg2pes.build(a2)
-    col = handfill._hexrgb(args.outline_color)
+    col = common.parse_hex(args.outline_color)
     while pat.stitches and (pat.stitches[-1][2] & pe.COMMAND_MASK) == pe.END:
         pat.stitches.pop()
     pat.add_command(pe.COLOR_CHANGE)
-    pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'name': 'Outline', 'hex': handfill._hex(col)})
+    pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'name': 'Outline', 'hex': common.hex_color(col)})
     body = [s_ for s_ in pat_o.stitches if (s_[2] & pe.COMMAND_MASK) != pe.END]
     first = next(s_ for s_ in body if (s_[2] & pe.COMMAND_MASK) == pe.STITCH)
     pat.add_stitch_absolute(pe.JUMP, first[0], first[1])
@@ -909,7 +910,7 @@ def build_with_outlines(args):
         sp.extend(sp_o); ti.extend([k] * len(sp_o))
     lines = cv2.resize(mask_o.astype(np.uint8), (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_AREA) > 0
     rgb[lines] = col
-    stats['palette'].append(dict(hex=handfill._hex(col), crosses=0, area_mm2=0.0, runs=st_o['runs'], outline=True))
+    stats['palette'].append(dict(hex=common.hex_color(col), crosses=0, area_mm2=0.0, runs=st_o['runs'], outline=True))
     stats['colors'] += 1
     stats['cross_jumps'] = stats['jumps']
     stats['outline_jumps'] = st_o['jumps']

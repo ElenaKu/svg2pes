@@ -18,6 +18,8 @@ from shapely.geometry import Polygon, LineString, Point, MultiPolygon
 from shapely import affinity
 from shapely.ops import nearest_points
 
+import common
+
 FILL_KINDS = ('satin', 'tatami', 'underlay', 'travel', 'fill', 'applique', 'stop')
 FILL_MODES = ('none', 'auto', 'satin', 'tatami', 'contour', 'spiral', 'waves', 'grid', 'circles', 'light', 'applique')
 
@@ -33,13 +35,6 @@ def _parts(geom):
     if isinstance(geom, MultiPolygon):
         return list(geom.geoms)
     return [g for g in getattr(geom, 'geoms', []) if isinstance(g, Polygon)]
-
-
-def _resample(a, b, step):
-    a = np.asarray(a, float); b = np.asarray(b, float)
-    L = math.hypot(*(b - a))
-    n = max(1, math.ceil(L / step))
-    return [a + (b - a) * t for t in np.linspace(0, 1, n + 1)[1:]]
 
 
 def _ring_path(ring, a, b, step):
@@ -62,10 +57,10 @@ def travel(poly, a, b, step=2.0):
         return []
     seg = LineString([a, b])
     if poly.buffer(0.05).contains(seg):
-        return _resample(a, b, step)
+        return common.resample_segment(a, b, step)
     parts = _parts(poly)
     if not parts:
-        return _resample(a, b, step)
+        return common.resample_segment(a, b, step)
     if len(parts) > 1:
         pa_ = min(parts, key=lambda g: g.distance(Point(a)))
         pb_ = min(parts, key=lambda g: g.distance(Point(b)))
@@ -78,10 +73,10 @@ def travel(poly, a, b, step=2.0):
     ring = min(rings, key=lambda r: r.distance(Point(a)) + r.distance(Point(b)))
     pa = np.array(nearest_points(ring, Point(a))[0].coords[0])
     pb = np.array(nearest_points(ring, Point(b))[0].coords[0])
-    out = _resample(a, pa, step) if math.hypot(*(pa - a)) > 1e-6 else []
+    out = common.resample_segment(a, pa, step) if math.hypot(*(pa - a)) > 1e-6 else []
     out += _ring_path(ring, pa, pb, step)
     if math.hypot(*(b - pb)) > 1e-6:
-        out += _resample(pb, b, step)
+        out += common.resample_segment(pb, b, step)
     return out
 
 
@@ -89,16 +84,16 @@ def travel_edge(poly, a, b, step=2.0):
     """travel from a to b along the nearest outline ring (not across the fill)"""
     a = np.asarray(a, float); b = np.asarray(b, float)
     if math.hypot(*(b - a)) < 0.6:
-        return _resample(a, b, step) if math.hypot(*(b - a)) > 1e-6 else []
+        return common.resample_segment(a, b, step) if math.hypot(*(b - a)) > 1e-6 else []
     part = min(_parts(poly), key=lambda g: g.distance(Point(a)) + g.distance(Point(b)))
     rings = [part.exterior] + list(part.interiors)
     ring = min(rings, key=lambda r: r.distance(Point(a)) + r.distance(Point(b)))
     pa = np.array(nearest_points(ring, Point(a))[0].coords[0])
     pb = np.array(nearest_points(ring, Point(b))[0].coords[0])
-    out = _resample(a, pa, step) if math.hypot(*(pa - a)) > 1e-6 else []
+    out = common.resample_segment(a, pa, step) if math.hypot(*(pa - a)) > 1e-6 else []
     out += _ring_path(ring, pa, pb, step)
     if math.hypot(*(b - pb)) > 1e-6:
-        out += _resample(pb, b, step)
+        out += common.resample_segment(pb, b, step)
     return out
 
 

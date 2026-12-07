@@ -31,6 +31,8 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
+import common
+
 AREA_STYLES = ('applique', 'satin', 'tatami')
 ATTR = 'data-stitch'
 THREAD_ATTR = 'data-thread'
@@ -110,7 +112,7 @@ def split(svg_path, by_colour, outline_layer='outlines'):
             if not style and by_colour:
                 rgb = layers._color(fill or 'black')
                 if rgb is not None:
-                    style = by_colour.get(layers._hex(rgb), '')
+                    style = by_colour.get(common.hex_color(rgb), '')
             if style in AREA_STYLES and not skip and fill != 'none':
                 marked.append((el, style))
             elif el.get(ATTR) is not None:

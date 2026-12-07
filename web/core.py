@@ -26,6 +26,7 @@ import lace  # noqa: E402
 import layers as layerfix  # noqa: E402
 import hooping  # noqa: E402
 import tiles  # noqa: E402
+import common  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'size_mm_hoopings': 600.0, 'ppmm': 30.0}
 
@@ -342,7 +343,7 @@ def _layers(path):
     ink = '{http://www.inkscape.org/namespaces/inkscape}'
     layers, groups = [], []
     for el in root.iter():
-        if svg2pes._local(el.tag) != 'g' or not el.get('id'):
+        if common.local_tag(el.tag) != 'g' or not el.get('id'):
             continue
         item = dict(id=el.get('id'), label=el.get(ink + 'label') or el.get('id'))
         (layers if el.get(ink + 'groupmode') == 'layer' else groups).append(item)

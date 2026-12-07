@@ -38,6 +38,7 @@ from scipy import ndimage as ndi
 import pyembroidery as pe
 
 import svg2pes
+import common
 
 STYLES = {
     #            row spacing, stitch length, length jitter (fraction)
@@ -122,9 +123,9 @@ def fill_groups(svg_path, layer='fills', tol=0.5):
         c = _color(el)
         if c is not None:
             col = c
-        if svg2pes._local(el.tag) == 'g' and el.get('id') == layer:
+        if common.local_tag(el.tag) == 'g' and el.get('id') == layer:
             inside = True
-        if inside and svg2pes._local(el.tag) == 'path' and el.get('d') and col not in (None, 'none'):
+        if inside and common.local_tag(el.tag) == 'path' and el.get('d') and col not in (None, 'none'):
             p = Path(el.get('d')) * m
             p.reify()                         # apply the transform (as_subpaths ignores it)
             polys = []
@@ -149,16 +150,6 @@ def fill_groups(svg_path, layer='fills', tol=0.5):
 # ----------------------------------------------------------------------------
 # 2. colour reduction
 # ----------------------------------------------------------------------------
-def _lab(rgb):
-    from skimage.color import rgb2lab
-    return rgb2lab(np.asarray(rgb, float).reshape(-1, 1, 3) / 255.0).reshape(-1, 3)
-
-
-def _rgb(lab):
-    from skimage.color import lab2rgb
-    return np.clip(lab2rgb(np.asarray(lab, float).reshape(-1, 1, 3)).reshape(-1, 3) * 255, 0, 255).round().astype(int)
-
-
 def reduce_palette(rgbs, weights, k, seed=1):
     """weighted k-means in CIELAB. Returns (assignment per input colour, palette rgb (k,3))"""
     distinct = sorted(set(tuple(int(v) for v in c) for c in rgbs))
@@ -167,7 +158,7 @@ def reduce_palette(rgbs, weights, k, seed=1):
         # when its random start picks the same colour twice)
         idx = {c: i for i, c in enumerate(distinct)}
         return np.array([idx[tuple(int(v) for v in c)] for c in rgbs]), np.array(distinct, int)
-    X = _lab(rgbs); w = np.asarray(weights, float)
+    X = common.rgb_to_lab(rgbs); w = np.asarray(weights, float)
     k = max(1, min(k, len(X)))
     rng = np.random.default_rng(seed)
     best = None
@@ -191,7 +182,7 @@ def reduce_palette(rgbs, weights, k, seed=1):
     _, a, C = best
     used = sorted(set(a.tolist()))
     remap = {j: i for i, j in enumerate(used)}
-    return np.array([remap[j] for j in a]), _rgb(C[used])
+    return np.array([remap[j] for j in a]), common.lab_to_rgb(C[used])
 
 
 # ----------------------------------------------------------------------------
@@ -223,7 +214,7 @@ def label_map(groups, size_mm, ppmm, k, min_area, grow, seed, bbox=None, under_p
     assign, palette = reduce_palette([rgbs[g] for g in gid], area, k, seed)
     if colour_map is not None:
         for j, g in enumerate(gid):
-            colour_map[_hex(rgbs[g])] = _hex(palette[assign[j]])
+            colour_map[common.hex_color(rgbs[g])] = common.hex_color(palette[assign[j]])
     lut = np.full(len(groups), -1, np.int32); lut[gid] = assign
     cl = np.where(lab >= 0, lut[np.maximum(lab, 0)], -1)
 
@@ -585,10 +576,6 @@ def order_runs(runs, start):
 # ----------------------------------------------------------------------------
 # 5. build
 # ----------------------------------------------------------------------------
-def _hex(c):
-    return '#%02x%02x%02x' % tuple(int(v) for v in c)
-
-
 def build(args):
     st = STYLES[args.hand_style]
     spacing = args.spacing or st['spacing']
@@ -605,7 +592,7 @@ def build(args):
     rng = np.random.default_rng(args.seed)
     fr = Frame(args.angle, cl.shape, ppmm)
     # light to dark (CIELAB L), so dark details end up on top
-    order = sorted(range(len(palette)), key=lambda c: -_lab(palette[c])[0][0])
+    order = sorted(range(len(palette)), key=lambda c: -common.rgb_to_lab(palette[c])[0][0])
     cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
     U = 10.0
     pat = pe.EmbPattern()
@@ -644,9 +631,9 @@ def build(args):
         if not first_block:
             pat.add_command(pe.COLOR_CHANGE)
         pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'name': f'Thread {ti + 1}',
-                        'hex': _hex(col)})
+                        'hex': common.hex_color(col)})
         area = float(m.sum()) / ppmm ** 2
-        stats['palette'].append(dict(hex=_hex(col), area_mm2=round(area, 1), runs=len(runs)))
+        stats['palette'].append(dict(hex=common.hex_color(col), area_mm2=round(area, 1), runs=len(runs)))
         stats['colors'] += 1
         for ri, run in enumerate(runs):
             # drop needle points closer than 0.3 mm to the previous one (thread breaks)
@@ -742,15 +729,6 @@ def preview(stitch_pts, thread_idx, palette_hex, shape, ppmm, path, scale=14, ti
     im.save(path)
 
 
-def _hexrgb(h):
-    h = h.strip().lstrip('#')
-    if len(h) == 3:
-        h = ''.join(c * 2 for c in h)
-    if not re.fullmatch(r'[0-9a-fA-F]{6}', h):
-        raise SystemExit(f'bad colour "{h}", use #rrggbb')
-    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
-
-
 def build_both(args):
     """colour areas (hand-stitch fill) first, then the outlines layer on top as the
     last thread colour; both layers share one frame so they register exactly"""
@@ -765,14 +743,14 @@ def build_both(args):
     pat, sp, ti, stats, mask_f, rgb = build(a1)
     a2 = argparse.Namespace(**vars(args)); a2.bbox = bbox
     pat_o, sp_o, st_o, mask_o = svg2pes.build(a2)
-    col = _hexrgb(args.outline_color)
+    col = common.parse_hex(args.outline_color)
     ival = (col[0] << 16) | (col[1] << 8) | col[2]
     # append the outline pattern as the last colour block (same centre: same bbox)
     while pat.stitches and (pat.stitches[-1][2] & pe.COMMAND_MASK) == pe.END:
         pat.stitches.pop()
     pat.add_command(pe.COLOR_CHANGE)
     for th in pat_o.threadlist:
-        pat.add_thread({'color': ival, 'name': 'Outline', 'hex': _hex(col)})
+        pat.add_thread({'color': ival, 'name': 'Outline', 'hex': common.hex_color(col)})
     body = [s_ for s_ in pat_o.stitches if (s_[2] & pe.COMMAND_MASK) != pe.END]
     first = next(s_ for s_ in body if (s_[2] & pe.COMMAND_MASK) == pe.STITCH)
     pat.add_stitch_absolute(pe.JUMP, first[0], first[1])
@@ -786,7 +764,7 @@ def build_both(args):
     lines = cv2.resize(mask_o.astype(np.uint8), (rgb.shape[1], rgb.shape[0]),
                        interpolation=cv2.INTER_AREA) > 0
     rgb[lines] = col
-    stats['palette'].append(dict(hex=_hex(col), area_mm2=0.0, runs=st_o['runs'], outline=True))
+    stats['palette'].append(dict(hex=common.hex_color(col), area_mm2=0.0, runs=st_o['runs'], outline=True))
     stats['colors'] += 1
     stats['fill_jumps'] = stats['jumps']
     stats['outline_jumps'] = st_o['jumps']

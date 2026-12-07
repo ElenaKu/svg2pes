@@ -52,15 +52,12 @@ import fills
 import layers
 import styles
 import threads
+import common
 
 
 # ----------------------------------------------------------------------------
 # 1. read the outlines layer and rasterise it (pure Python, no cairo needed)
 # ----------------------------------------------------------------------------
-def _local(tag):
-    return tag.rsplit('}', 1)[-1] if isinstance(tag, str) else ''
-
-
 def outline_polygons(svg_path, layer, tol=0.5):
     """all sub-paths of the filled paths inside layer <g id=layer>, flattened to
     polygons in SVG user units (transforms applied). Returns list of (N,2) arrays."""
@@ -75,9 +72,9 @@ def outline_polygons(svg_path, layer, tol=0.5):
         t = el.get('transform')
         if t:
             m = Matrix(t) * m
-        if _local(el.tag) == 'g' and el.get('id') == layer:
+        if common.local_tag(el.tag) == 'g' and el.get('id') == layer:
             inside = True
-        if inside and _local(el.tag) == 'path' and el.get('d'):
+        if inside and common.local_tag(el.tag) == 'path' and el.get('d'):
             p = Path(el.get('d')) * m
             p.reify()                         # apply the transform (as_subpaths ignores it)
             for sp in p.as_subpaths():

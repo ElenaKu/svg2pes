@@ -31,13 +31,10 @@ from scipy import ndimage as ndi
 import pyembroidery as pe
 
 import svg2pes
+import common
 
 CELL = 10.0          # SVG units per chart cell
 SUB = 8              # raster px per cell while smoothing
-
-
-def _hex(rgb):
-    return '#%02x%02x%02x' % tuple(int(v) for v in rgb[:3])
 
 
 def _lum(rgb):
@@ -121,7 +118,7 @@ def chart_svg(cells, palette, lines=(), knots=(), line_w=2.0, knot_d=6.0):
     fills, per, outl = [], [], []
     colours = sorted({int(c) for c in np.unique(cells) if c >= 0} | set(extra))
     for c in colours:
-        col = _hex(palette[c])
+        col = common.hex_color(palette[c])
         g = colour_polygons(lab, c, SUB, off) if (cells == c).any() else None
         if g is not None and not g.is_empty:
             fills.append(f'<path fill="{col}" d="{_d(g)}"/>')
@@ -233,10 +230,10 @@ def _sew_lines(svg, colours, palette, names, cell, W, H, args):
         if n and out.stitches:
             out.add_command(pe.COLOR_CHANGE)
         r, g, b = [int(v) for v in palette[c][:3]]
-        out.add_thread({'color': (r << 16) | (g << 8) | b, 'name': names.get(_hex(palette[c]), '')})
+        out.add_thread({'color': (r << 16) | (g << 8) | b, 'name': names.get(common.hex_color(palette[c]), '')})
         out.stitches.extend([list(s) for s in pat.stitches if s[2] & pe.COMMAND_MASK != pe.END])
         k = len(pal)
-        pal.append(dict(hex=_hex(palette[c]), name=names.get(_hex(palette[c]), ''), runs=st['runs']))
+        pal.append(dict(hex=common.hex_color(palette[c]), name=names.get(common.hex_color(palette[c]), ''), runs=st['runs']))
         sp.extend(csp); ti.extend([k] * len(csp))
         stats['jumps'] += st['jumps']; stats['trims'] += st['trims']
         stats['total_mm'] += st['total_mm']; stats['bridges'] += st['bridges']

@@ -34,6 +34,7 @@ import pyembroidery as pe
 
 import hooping
 import svg2pes
+import common
 
 EDGE = 1.0          # mm left free between the cut line and the edge of the hoop field
 GUIDE_STITCH = 3.0  # mm, running stitch of the cut and seam lines
@@ -164,7 +165,7 @@ def with_guide(pat, run, centre, grey=(110, 110, 110)):
         for th in pat.threadlist:
             out.add_thread(th)
     else:
-        out.add_thread({'color': hooping._rgb_int(grey), 'name': 'Guide', 'hex': hooping._hex(grey)})
+        out.add_thread({'color': common.rgb_int(grey), 'name': 'Guide', 'hex': common.hex_color(grey)})
     out.stitches.extend(body)
     if body and (body[-1][2] & pe.COMMAND_MASK) != pe.TRIM:
         out.add_command(pe.TRIM)

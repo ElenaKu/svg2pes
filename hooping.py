@@ -42,6 +42,7 @@ import numpy as np
 import pyembroidery as pe
 
 import svg2pes
+import common
 
 OPTION_DESTS = ('hoopings', 'hoop', 'hoop_margin', 'hoop_overlap', 'tiles', 'tile_seam')
 HOOPS = {'4x4': (100.0, 100.0), '5x7': (130.0, 180.0), '6x10': (160.0, 260.0),
@@ -95,14 +96,6 @@ def parse_hoop(text):
 # ----------------------------------------------------------------------------
 # PES helpers
 # ----------------------------------------------------------------------------
-def _rgb_int(rgb):
-    return (int(rgb[0]) << 16) | (int(rgb[1]) << 8) | int(rgb[2])
-
-
-def _hex(rgb):
-    return '#%02x%02x%02x' % tuple(int(v) for v in rgb[:3])
-
-
 def _body(pat):
     return [list(s) for s in pat.stitches if (s[2] & pe.COMMAND_MASK) != pe.END]
 
@@ -128,7 +121,7 @@ def finish_part(pat, centre, prelude=(), marks_after=()):
     for ci, (rgb, runs) in enumerate(prelude):
         if ci:
             out.add_command(pe.COLOR_CHANGE)
-        out.add_thread({'color': _rgb_int(rgb), 'name': f'Check {ci + 1}', 'hex': _hex(rgb)})
+        out.add_thread({'color': common.rgb_int(rgb), 'name': f'Check {ci + 1}', 'hex': common.hex_color(rgb)})
         n_pre += 1
         for run in runs:
             put(pe.JUMP, *run[0])
@@ -478,7 +471,7 @@ def split_cross(args, cells, palette, cell, lines=(), knots=(), outline=None):
 
 def _lab(palette):
     import handfill
-    return handfill._lab(np.array([tuple(int(v) for v in p) for p in palette], float))
+    return common.rgb_to_lab(np.array([tuple(int(v) for v in p) for p in palette], float))
 
 
 def _sew_routes(pat, routes, palette, centre):
@@ -486,7 +479,7 @@ def _sew_routes(pat, routes, palette, centre):
     for ti, (c, pieces) in enumerate(routes):
         if ti:
             pat.add_command(pe.COLOR_CHANGE)
-        pat.add_thread({'color': _rgb_int(palette[c]), 'name': f'Thread {ti + 1}', 'hex': _hex(palette[c])})
+        pat.add_thread({'color': common.rgb_int(palette[c]), 'name': f'Thread {ti + 1}', 'hex': common.hex_color(palette[c])})
         for pts in pieces:
             pat.add_stitch_absolute(pe.JUMP, (pts[0][0] - cx) * U, (pts[0][1] - cy) * U)
             for x, y in pts:
@@ -526,7 +519,7 @@ def _svg_cross(args, src):
         on, _, _ = crossstitch.line_cells(mask, ppmm, cell, w_mm, h_mm, args)
         if not on.any():
             raise SystemExit('nothing to embroider in the outlines layer (try a smaller --cross)')
-        return np.where(on, 0, -1).astype(np.int32), [tuple(handfill._hexrgb(args.outline_color))], cell, None
+        return np.where(on, 0, -1).astype(np.int32), [tuple(common.parse_hex(args.outline_color))], cell, None
     groups = handfill.fill_groups(src, args.fills_layer)
     try:
         opolys, _ = svg2pes.outline_polygons(src, args.layer)
@@ -651,7 +644,7 @@ def _write_svg(rect, fill_groups, outline_polys, fills_layer, outline_layer):
     if fill_groups:
         parts.append(f'<g id="{fills_layer}">')
         for rgb, polys in fill_groups:
-            parts.append(f'<path fill="{_hex(rgb)}" d="{" ".join(_d(p) for p in polys)}"/>')
+            parts.append(f'<path fill="{common.hex_color(rgb)}" d="{" ".join(_d(p) for p in polys)}"/>')
         parts.append('</g>')
     if outline_polys:
         parts.append(f'<g id="{outline_layer}"><path fill="#000000" d="{" ".join(_d(p) for p in outline_polys)}"/></g>')
@@ -678,14 +671,14 @@ def _global_palette(groups, bbox, size, k, seed):
     if not len(gid):
         return groups
     assign, palette = handfill.reduce_palette([groups[g][0] for g in gid], area, k, seed)
-    pal_lab = handfill._lab(palette)
+    pal_lab = common.rgb_to_lab(palette)
     out = []
     for gi, (rgb, polys) in enumerate(groups):
         hit = np.flatnonzero(gid == gi)
         if len(hit):
             c = palette[assign[hit[0]]]
         else:
-            d = ((pal_lab - handfill._lab([rgb])) ** 2).sum(1)
+            d = ((pal_lab - common.rgb_to_lab([rgb])) ** 2).sum(1)
             c = palette[int(np.argmin(d))]
         out.append((tuple(int(v) for v in c), polys))
     return out

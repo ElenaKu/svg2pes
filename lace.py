@@ -40,6 +40,7 @@ import pyembroidery as pe
 import svg2pes
 import handfill
 import styles
+import common
 
 OPTION_DESTS = ('lace_spacing', 'lace_angle', 'lace_ties', 'lace_border', 'lace_border_width',
                 'pearl_rows', 'pearl_pattern', 'pearl_size', 'pearl_gap', 'pearl_color')
@@ -153,13 +154,6 @@ def handfill_parts(g):
     if isinstance(g, MultiPolygon):
         return list(g.geoms)
     return [x for x in getattr(g, 'geoms', []) if isinstance(x, Polygon)]
-
-
-def _resample(a, b, step):
-    a = np.asarray(a, float); b = np.asarray(b, float)
-    L = math.hypot(*(b - a))
-    n = max(1, math.ceil(L / step))
-    return [a + (b - a) * t for t in np.linspace(0, 1, n + 1)[1:]]
 
 
 # ----------------------------------------------------------------------------
@@ -320,7 +314,7 @@ def hidden_hop(cost, hidden, ppmm, a, b, margin=6.0):
     out = []
     prev = np.asarray(a, float)
     for q in list(xy[1:-1]) + [np.asarray(b, float)]:
-        out += _resample(prev, q, 2.0)
+        out += common.resample_segment(prev, q, 2.0)
         prev = np.asarray(q, float)
     return out
 
@@ -364,7 +358,7 @@ def pearl_row(ring, d, gap, ok=None, alternate=False):
     for i in idx:
         c = cs[i]
         if not keep[i]:
-            out += [(q[0], q[1], 'under') for q in _resample(out[-1][:2], c, 2.0)]
+            out += [(q[0], q[1], 'under') for q in common.resample_segment(out[-1][:2], c, 2.0)]
             continue
         count += 1
         prv, nxt = cs[i - 1], cs[(i + 1) % n]
@@ -374,7 +368,7 @@ def pearl_row(ring, d, gap, ok=None, alternate=False):
         r = dd / 2 - 0.15
         a, b = c - t * r, c + t * r                    # entry and exit on the row line
         if out:
-            out += [(q[0], q[1], 'under') for q in _resample(out[-1][:2], a, 2.0)]
+            out += [(q[0], q[1], 'under') for q in common.resample_segment(out[-1][:2], a, 2.0)]
         else:
             out.append((a[0], a[1], 'pearl'))
         out.append((b[0], b[1], 'under'))             # under the star, covered next
@@ -382,7 +376,7 @@ def pearl_row(ring, d, gap, ok=None, alternate=False):
         for q in styles.pearl(disc, b, inset=0.15):
             out.append((q[0], q[1], 'pearl'))
     # close the ring: back to the first pearl's entry
-    out += [(q[0], q[1], 'under') for q in _resample(out[-1][:2], out[0][:2], 2.0)]
+    out += [(q[0], q[1], 'under') for q in common.resample_segment(out[-1][:2], out[0][:2], 2.0)]
     return out, count
 
 
@@ -395,10 +389,6 @@ def _smooth_ring(poly):
 # ----------------------------------------------------------------------------
 # 3. build
 # ----------------------------------------------------------------------------
-def _hex(c):
-    return '#%02x%02x%02x' % tuple(int(v) for v in c)
-
-
 def build(args):
     import cv2
     if args.lace_spacing < 0.6:
@@ -487,7 +477,7 @@ def build(args):
             keep_out = unary_union([p.exterior.buffer(reach) for p in sil_polys])
 
     blocks = []          # (rgb, name, [run]) ; run = dict(pts=[(x, y, kind)], locked=bool)
-    order = sorted(range(len(palette)), key=lambda c: -handfill._lab(palette[c])[0][0])
+    order = sorted(range(len(palette)), key=lambda c: -common.rgb_to_lab(palette[c])[0][0])
     cur = np.array([w_mm / 2 + 1, h_mm / 2 + 1])
     stats = dict(lattice_mm=0.0, travel_mm=0.0, under_mm=0.0, pearls=0, pieces=0, jumps=0, trims=0, colors=0,
                  width_mm=w_mm, height_mm=h_mm, palette=[])
@@ -519,7 +509,7 @@ def build(args):
             if run:
                 hop = None
                 if math.hypot(pts[0][0] - cur[0], pts[0][1] - cur[1]) <= args.max_connect:
-                    hop = _resample(cur, pts[0][:2], 2.0)
+                    hop = common.resample_segment(cur, pts[0][:2], 2.0)
                 if hop is None:
                     hop = hidden_hop(cost, hidden, ppmm, cur, pts[0][:2])
                 if hop is None:
@@ -533,7 +523,7 @@ def build(args):
             runs.append(dict(pts=run, locked=False))
         if runs:
             blocks.append((tuple(int(v) for v in palette[c]), f'Lace {len(blocks) + 1}', runs))
-    oc = handfill._hexrgb(args.outline_color)
+    oc = common.parse_hex(args.outline_color)
     if out_pat is not None:
         cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
         runs, run = [], []
@@ -561,7 +551,7 @@ def build(args):
         win = ink[max(0, y - r_):y + r_ + 1, max(0, x - r_):x + r_ + 1]
         return win.size == 0 or win.mean() < 0.12
     for which, dist, col, name in (('inner', -d_in, oc, 'Pearls inside'),
-                                   ('outer', d_out, handfill._hexrgb(args.pearl_color), 'Pearls outside')):
+                                   ('outer', d_out, common.parse_hex(args.pearl_color), 'Pearls outside')):
         if rows not in ('both', which):
             continue
         runs = []
@@ -610,8 +600,8 @@ def write(blocks, w_mm, h_mm, stats):
     for bi, (col, name, runs) in enumerate(blocks):
         if bi:
             pat.add_command(pe.COLOR_CHANGE)
-        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'name': name, 'hex': _hex(col)})
-        stats['palette'].append(dict(hex=_hex(col), name=name, runs=len(runs)))
+        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'name': name, 'hex': common.hex_color(col)})
+        stats['palette'].append(dict(hex=common.hex_color(col), name=name, runs=len(runs)))
         stats['colors'] += 1
         for ri, run in enumerate(runs):
             pts = [run['pts'][0]]

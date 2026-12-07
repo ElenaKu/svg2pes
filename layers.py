@@ -31,6 +31,8 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
+import common
+
 SVG_NS = 'http://www.w3.org/2000/svg'
 INK_NS = 'http://www.inkscape.org/namespaces/inkscape'
 STANDARD = ('background', 'fills', 'outlines')
@@ -44,10 +46,6 @@ INK_L_DARK, INK_L_GAP = 25.0, 15.0  # or: the darkest colour, if this dark and t
 BACKGROUND_COVER = 0.85           # a filled shape covering this much of the canvas
 EDGE_PX = 1200                    # raster size (long side) for the edges source
 LINE_FRAC = 0.0035                # outline width as a share of the long side (~0.33 mm at 95 mm)
-
-
-def _local(tag):
-    return tag.rsplit('}', 1)[-1] if isinstance(tag, str) else ''
 
 
 def _style(el):
@@ -132,7 +130,7 @@ def read(svg_path):
     items = []
 
     def walk(el, m, st, layers):
-        tag = _local(el.tag)
+        tag = common.local_tag(el.tag)
         if tag in SKIP:
             return
         own = _style(el)
@@ -188,19 +186,14 @@ def has_layer(svg_path, layer):
     """True when <g id=layer> holds at least one <path d=...>: what the converter reads"""
     root = ET.parse(svg_path).getroot()
     for g in root.iter():
-        if _local(g.tag) == 'g' and g.get('id') == layer:
-            if any(_local(e.tag) == 'path' and e.get('d') for e in g.iter()):
+        if common.local_tag(g.tag) == 'g' and g.get('id') == layer:
+            if any(common.local_tag(e.tag) == 'path' and e.get('d') for e in g.iter()):
                 return True
     return False
 
 
-def _lab1(rgb):
-    from skimage.color import rgb2lab
-    return rgb2lab(np.asarray(rgb, float).reshape(1, 1, 3) / 255.0).reshape(3)
-
-
 def _is_ink(rgb):
-    L, a, b = _lab1(rgb)
+    L, a, b = common.rgb_to_lab(rgb)[0]
     return L < INK_L and math.hypot(a, b) < INK_CHROMA
 
 
@@ -212,15 +205,11 @@ def ink_colours(colours):
     ink = [c for c in colours if _is_ink(c)]
     if ink or not colours:
         return set(ink)
-    Ls = sorted((_lab1(c)[0], c) for c in colours)
+    Ls = sorted((common.rgb_to_lab(c)[0][0], c) for c in colours)
     L0, c0 = Ls[0]
     if L0 < INK_L_DARK and (len(Ls) == 1 or Ls[1][0] - L0 >= INK_L_GAP):
         return {c0}
     return set()
-
-
-def _hex(rgb):
-    return '#%02x%02x%02x' % tuple(int(v) for v in rgb)
 
 
 def _ring_d(rings):
@@ -348,7 +337,7 @@ def reorganize(svg_path, out_path, outline_source='auto'):
         elif ('outlines' not in it.layers and it.fill is not None and canvas_area > 0
               and it.area(tol) >= BACKGROUND_COVER * canvas_area):
             background.append(it)
-            notes.append(f'a shape covering the whole canvas ({_hex(it.fill)}) was taken as the background')
+            notes.append(f'a shape covering the whole canvas ({common.hex_color(it.fill)}) was taken as the background')
         else:
             rest.append(it)
     if not names['background'] and background:
@@ -377,7 +366,7 @@ def reorganize(svg_path, out_path, outline_source='auto'):
         src = outline_source
         if src == 'auto':
             src = 'strokes' if strokes else 'ink' if ink else 'edges'
-        cs = ', '.join(sorted({_hex(it.fill) for it in ink}))
+        cs = ', '.join(sorted({common.hex_color(it.fill) for it in ink}))
         if src == 'strokes':
             if not strokes:
                 raise SystemExit('the SVG has no stroked lines to use as outlines')
@@ -416,7 +405,7 @@ def reorganize(svg_path, out_path, outline_source='auto'):
     def add(g, it, colour=None):
         d = it.path.d()
         if d:
-            ET.SubElement(g, f'{{{SVG_NS}}}path', {'d': d, 'fill': _hex(colour or it.fill or (0, 0, 0))})
+            ET.SubElement(g, f'{{{SVG_NS}}}path', {'d': d, 'fill': common.hex_color(colour or it.fill or (0, 0, 0))})
 
     g = layer('background')
     for it in background:

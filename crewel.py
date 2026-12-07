@@ -59,6 +59,7 @@ import pyembroidery as pe
 import handfill
 import layers
 import svg2pes
+import common
 
 ROW_SPACING = 0.42      # mm between rows of long-and-short
 STITCH_MIN, STITCH_MAX = 2.0, 5.5   # mm; Brother machines take far longer, but long floats snag
@@ -698,7 +699,7 @@ def build(args):
     F = Field(T, ppmm)
     inside = cl >= 0
     rng = np.random.default_rng(args.seed)
-    order = sorted(range(len(palette)), key=lambda c: -handfill._lab(palette[c])[0][0])   # light to dark
+    order = sorted(range(len(palette)), key=lambda c: -common.rgb_to_lab(palette[c])[0][0])   # light to dark
     blocks = sew_blocks(cl, order, ppmm)
     open_m = plain_areas(cl, ppmm, getattr(args, 'crewel_pattern', 'auto'))
     open_all = np.zeros(cl.shape, bool)     # open fillings: fabric shows, no overshoot into them
@@ -776,9 +777,9 @@ def build(args):
         col = tuple(int(v) for v in palette[c])
         if pal_hex:
             pat.add_command(pe.COLOR_CHANGE)
-        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'hex': handfill._hex(col),
+        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'hex': common.hex_color(col),
                         'name': f'Thread {len(pal_hex) + 1}'})
-        pal_hex.append(handfill._hex(col)); idx = len(pal_hex) - 1
+        pal_hex.append(common.hex_color(col)); idx = len(pal_hex) - 1
         for ri, run in enumerate(runs):
             if ri > 0:
                 pat.add_command(pe.TRIM)           # between pieces; a colour change cuts anyway
@@ -804,7 +805,7 @@ def build(args):
                     px_ = min(cl.shape[1] - 1, int((a[0] + b[0]) / 2 * ppmm))
                     if later[py_, px_] or under[py_, px_] or (m[py_, px_] and not open_all[py_, px_]):
                         stats['travel_hidden_mm'] += d
-        stats['palette'].append(dict(hex=handfill._hex(col), area_mm2=round(float(m.sum()) / ppmm ** 2, 1),
+        stats['palette'].append(dict(hex=common.hex_color(col), area_mm2=round(float(m.sum()) / ppmm ** 2, 1),
                                      runs=len(runs), spots=bool(is_spot)))
         stats['stitches_planned'] += sum(len(x) - 1 for x in st)
         stats['travel_stitches'] += sum(1 for rr in runs for q in rr if q[2] == 'travel')
@@ -818,11 +819,11 @@ def build(args):
         o.update(line='stem', deco_step=2.5, bbox=bbox, pearl=0, size=args.size, layer=args.layer)
         a2 = argparse.Namespace(input=svg, output=None, preview=None, no_preview=True, **o)
         pat_o, sp_o, st_o, _ = svg2pes.build(a2)
-        col = handfill._hexrgb(args.outline_color)
+        col = common.parse_hex(args.outline_color)
         pat.add_command(pe.COLOR_CHANGE)
-        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'hex': handfill._hex(col),
+        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'hex': common.hex_color(col),
                         'name': 'Outline'})
-        pal_hex.append(handfill._hex(col)); k = len(pal_hex) - 1
+        pal_hex.append(common.hex_color(col)); k = len(pal_hex) - 1
         body = [s_ for s_ in pat_o.stitches if (s_[2] & pe.COMMAND_MASK) != pe.END]
         f0 = next(s_ for s_ in body if (s_[2] & pe.COMMAND_MASK) == pe.STITCH)
         pat.add_stitch_absolute(pe.JUMP, f0[0], f0[1])
@@ -831,7 +832,7 @@ def build(args):
         sp.append((sp_o[0][0], sp_o[0][1], 'jump')); ti_.append(k)
         sp.extend(sp_o); ti_.extend([k] * len(sp_o))
         stats['outline_trims'] = st_o['trims']
-        stats['palette'].append(dict(hex=handfill._hex(col), area_mm2=0.0, runs=st_o['runs'], outline=True))
+        stats['palette'].append(dict(hex=common.hex_color(col), area_mm2=0.0, runs=st_o['runs'], outline=True))
         stats['trims'] += st_o['trims']
         stats['blocks'] += 1
     pat.add_command(pe.END)
