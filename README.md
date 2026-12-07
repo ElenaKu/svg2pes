@@ -58,12 +58,20 @@ py handfill.py flower.svg                                # the same, directly
 | `--grow` | 0.3 mm | Narrow gaps between colours (where the outlines were) are closed |
 | `--max-connect` | 2 mm | Separate pieces closer than this are joined by a stitch; further apart: a jump with a trim |
 | `--seed` | 1 | A different number gives a different pattern of irregularities |
+| `--base` | `none` | Base layer sewn first under the hand stitches of each colour, so the fabric does not show between them (painterly look: smooth base, textured stitches on top). `light`: rows 0.55 mm, `dense`: rows 0.35 mm, like tatami. Rows follow the stitch angle, stitch 3 mm with a random stagger |
+| `--base-tone` | `same` | `same`: the base is sewn in the same thread right before the hand stitches, joined by hidden travel (no extra thread change, no extra trim). `lighter` / `darker`: the base gets its own shade, one more thread change per colour |
+| `--base-angle`, `--base-spacing`, `--base-inset` | angle, by base, 0.3 mm | Direction and row spacing of the base; the base stays this far inside each colour so the hand stitches cover its edge. Pieces under 4 mm² get no base |
+
+```
+py svg2pes.py flower.svg --mode both --base light                    # base in the same threads
+py svg2pes.py flower.svg --mode both --base dense --base-tone darker  # darker base, shading
+```
 
 How it is sewn:
 - Each thread colour is a separate PES block; the machine stops for a thread change. Order: light to dark, so dark details go on top.
 - Within a colour, rows are sewn back and forth with no jumps. Where a row cannot continue, the thread moves to the next row with short stitches along the edge of the area, not across the middle.
 - Separate pieces of one colour are joined by travel stitches that run under areas of later colours (the embroidery covers them later) or through narrow gaps up to `--max-connect`. Travel goes over already sewn colours only when there is no other way. On the test flowers this gives 0–2 trims within colours instead of 19–35. Turn off with `--no-hidden-travel`.
-- No underlay and no pull compensation: the fill is sparse, the fabric shows through and stays soft.
+- No underlay and no pull compensation: the fill is sparse, the fabric shows through and stays soft. Use `--base` when the fabric should be covered.
 - Tie-in and tie-off at the start and end of each piece; needle points closer than 0.3 mm are removed.
 
 ## Filling blobs (`--fill` option)
