@@ -1179,6 +1179,8 @@ def build_parser():
     lace.add_arguments(ap)
     import hooping
     hooping.add_arguments(ap)
+    import chartstyles
+    chartstyles.add_arguments(ap)
     return ap
 
 
@@ -1203,9 +1205,13 @@ def convert(svg_path, **options):
     opts.update(options)
     import crossstitch
     if crossstitch.is_chart(svg_path):
-        # a hand cross-stitch chart (.xsd): always machine cross-stitch, no SVG layers
+        # a hand cross-stitch chart (.xsd): machine cross-stitch, or --chart-style; no SVG layers
         opts['mode'] = 'cross'
-        res = crossstitch.convert(svg_path, **opts)
+        if opts['chart_style'] != 'cross':
+            import chartstyles
+            res = chartstyles.convert(svg_path, **opts)
+        else:
+            res = crossstitch.convert(svg_path, **opts)
         res['stats']['layer_notes'] = []
         return res
     src, notes, tmp = layers.prepare(svg_path, layers.needed_layers(opts['mode'], opts['layer'],
@@ -1287,6 +1293,10 @@ def _main(args):
         raise SystemExit('lace mode is sewn in one hooping: leave out --tiles')
     if args.tiles and args.hoopings:
         raise SystemExit('choose one: --hoopings (one fabric, re-hooped) or --tiles (separate squares sewn together)')
+    import crossstitch
+    if (args.tiles or args.hoopings) and crossstitch.is_chart(args.input) and args.chart_style != 'cross':
+        raise SystemExit('a chart in several hoopings or squares is sewn as cross-stitch only: '
+                         'leave out --chart-style, or sew a part of the chart (--chart-region)')
     if args.tiles:
         # separate squares, each on its own fabric, joined by hand (tiles.py)
         import tiles
@@ -1297,8 +1307,11 @@ def _main(args):
         return hooping.run_cli(args)
     import crossstitch
     if crossstitch.is_chart(args.input):
-        # a hand cross-stitch chart (.xsd): always machine cross-stitch
+        # a hand cross-stitch chart (.xsd): machine cross-stitch, or another --chart-style
         args.mode = 'cross'
+        if args.chart_style != 'cross':
+            import chartstyles
+            return chartstyles.run_cli(args)
         return crossstitch.run_cli(args)
     if not args.output:
         suffix = {'handfill': '_hand.pes', 'both': '_both.pes', 'cross': '_cross.pes',
