@@ -1,6 +1,8 @@
 // Editor for the uploaded file: remove what should not be embroidered.
 //  - SVG drawings: tap shapes (or drag a box around them) and delete them, or every shape of a colour.
-//    The result is a new SVG without those shapes; the converter never sees them.
+//    The result is a new SVG without those shapes; the converter never sees them. Selected shapes can
+//    also get a stitch style of their own (appliqué, satin, tatami): they carry data-stitch="..." in
+//    the new SVG, and the converter sews them in that style under the rest (see areas.py).
 //  - Cross-stitch charts (.xsd): erase cells with a brush or a box, or whole thread colours; each
 //    can be limited to crosses, back stitches or french knots. The result is the converter's
 //    chart_erase option (see crossstitch.parse_erase / chart_erase, mirrored here for the picture).
@@ -11,6 +13,12 @@ const KINDS = 'xlk';                         // crosses, back stitches (lines), 
 const KIND_NAMES = { x: 'Crosses', l: 'Back stitches', k: 'Knots' };
 const SHAPE_SEL = 'path,rect,circle,ellipse,polygon,polyline,line,text,use,image';
 const NOT_DRAWN = 'defs,clipPath,mask,pattern,symbol,marker,linearGradient,radialGradient,filter';
+// stitch styles for chosen areas (areas.AREA_STYLES): label, hint, colour of the marking on the picture
+const STYLES = {
+  applique: ['Appliqué', 'Sewn on a piece of fabric: placement line, stop to lay the fabric, tack-down, stop to trim it, satin border', '#7b1fa2'],
+  satin: ['Satin', 'Dense satin across the area (tatami where it is wider than 7 mm)', '#e65100'],
+  tatami: ['Tatami', 'Dense machine fill of short stitches', '#00796b'],
+};
 
 const css = `
 #ed { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.5); display: none; }
@@ -212,11 +220,14 @@ function svgDoc(text) {
   return { doc, count: i };
 }
 
-function svgWrite(text, gone) {
+function svgWrite(text, gone, style) {
   const { doc } = svgDoc(text);
   for (const s of [...doc.querySelectorAll('[data-ed-i]')]) {
-    if (gone.has(Number(s.getAttribute('data-ed-i')))) s.remove();
-    else s.removeAttribute('data-ed-i');
+    const i = Number(s.getAttribute('data-ed-i'));
+    if (gone.has(i)) { s.remove(); continue; }
+    s.removeAttribute('data-ed-i');
+    if (style && style.has(i)) s.setAttribute('data-stitch', style.get(i));
+    else s.removeAttribute('data-stitch');
   }
   return new XMLSerializer().serializeToString(doc);
 }
@@ -231,12 +242,13 @@ function sanitize(svg) {
   }
 }
 
-function openSvg({ text, name, gone: gone0, done }) {
+function openSvg({ text, name, gone: gone0, style: style0, done }) {
   const { doc, count } = svgDoc(text);
-  const ui = shell('Remove parts of the drawing');
+  const ui = shell('Edit the drawing');
   const INK = 'http://www.inkscape.org/namespaces/inkscape';
   ui.hint.textContent = 'Tap a shape to select it (tap again to unselect), or drag a box around shapes. '
-    + 'Then press Delete. Pinch or use the mouse wheel to zoom; drag with two fingers or “Move” to look around.';
+    + 'Then press Delete, or pick a stitch style for them (the rest is sewn in the chosen mode). '
+    + 'Pinch or use the mouse wheel to zoom; drag with two fingers or “Move” to look around.';
   // tools
   const tSel = btn('Select', 'Tap or box-select shapes, then delete them'), tDel = btn('Tap to delete', 'Every tapped shape (or box) is deleted at once');
   const bDel = btn('🗑 Delete selected', 'Delete the selected shapes (Delete key)'), bCol = btn('Select same colour', 'Add every shape of the selected colours');
@@ -245,7 +257,14 @@ function openSvg({ text, name, gone: gone0, done }) {
   const setTool = t => { tool = t; tSel.setAttribute('aria-pressed', t === 'select'); tDel.setAttribute('aria-pressed', t === 'delete'); };
   const g1 = el('div', { class: 'grp' }); g1.append(tSel, tDel);
   const g2 = el('div', { class: 'grp' }); g2.append(bDel, bCol, bInv, bNone);
-  ui.tools.append(g1, el('span', { class: 'sep' }), g2);
+  // stitch style for the selected shapes
+  const g3 = el('div', { class: 'grp' });
+  const sLab = el('span', {}, 'Stitch style:'); sLab.style.color = 'var(--muted, #777)';
+  const bStyle = {};
+  for (const [k, [label, hint]] of Object.entries(STYLES)) bStyle[k] = btn(label, hint + ' (for the selected shapes)');
+  const bPlain = btn('As the rest', 'The selected shapes are sewn like the rest of the design (in the chosen mode)');
+  g3.append(sLab, ...Object.values(bStyle), bPlain);
+  ui.tools.append(g1, el('span', { class: 'sep' }), g2, el('span', { class: 'sep' }), g3);
   setTool('select');
 
   // drawing in a shadow root
@@ -258,7 +277,8 @@ function openSvg({ text, name, gone: gone0, done }) {
     [data-ed-sel~=s] { stroke: #0a84ff !important; stroke-opacity: 1 !important; }
     [data-ed-sel] { animation: edpulse 1s ease-in-out infinite alternate; }
     @keyframes edpulse { from { opacity: 1; } to { opacity: .55; } }
-    .edhide { display: none !important; }`));
+    .edhide { display: none !important; }
+    ${Object.keys(STYLES).map(k => `[data-ed-style=${k}]:not([data-ed-sel]) { fill: url(#ed-st-${k}) !important; fill-opacity: 1 !important; }`).join('\n')}`));
   const svg = document.importNode(doc.documentElement, true);
   sanitize(svg);
   svg.removeAttribute('width'); svg.removeAttribute('height');
@@ -274,6 +294,20 @@ function openSvg({ text, name, gone: gone0, done }) {
     const W = parseFloat(doc.documentElement.getAttribute('width')), H = parseFloat(doc.documentElement.getAttribute('height'));
     if (W > 0 && H > 0) vb0 = [0, 0, W, H];
     else { try { const b = svg.getBBox(); vb0 = [b.x, b.y, b.width || 100, b.height || 100]; } catch (e) { vb0 = [0, 0, 100, 100]; } }
+  }
+  // hatch patterns that mark the shapes with a stitch style (sized to the drawing)
+  {
+    const NS = 'http://www.w3.org/2000/svg', u = Math.max(vb0[2], vb0[3]) / 90;
+    const defs = document.createElementNS(NS, 'defs');
+    const lines = { applique: `M0,${u} L${u},0`, satin: `M0,${u * 0.25} H${u} M0,${u * 0.75} H${u}`, tatami: `M0,${u / 2} H${u} M${u / 2},0 V${u}` };
+    for (const [k, [, , c]] of Object.entries(STYLES)) {
+      const p = document.createElementNS(NS, 'pattern');
+      for (const [a, v] of Object.entries({ id: `ed-st-${k}`, patternUnits: 'userSpaceOnUse', width: u, height: u }))
+        p.setAttribute(a, v);
+      p.innerHTML = `<rect width="${u}" height="${u}" fill="#fff"/><path d="${lines[k]}" stroke="${c}" stroke-width="${u * 0.22}" fill="none"/>`;
+      defs.appendChild(p);
+    }
+    svg.insertBefore(defs, svg.firstChild);
   }
   let vb = vb0.slice();
   const setVB = () => svg.setAttribute('viewBox', vb.join(' '));
@@ -295,16 +329,28 @@ function openSvg({ text, name, gone: gone0, done }) {
   };
 
   let sel = new Set();
-  const hist = history(new Set(gone0 || []), s => new Set(s), () => { sel = new Set([...sel].filter(i => !hist.get().has(i))); paint(); });
-  const visible = i => { const s = byId.get(i); return s && !hist.get().has(i) && !(only && s.closest('.edhide')); };
+  // a file that already has stitch styles (data-stitch, e.g. edited before and saved) starts with them
+  if (!style0 || !style0.size) {
+    style0 = new Map();
+    for (const s of doc.querySelectorAll('[data-ed-i][data-stitch]')) {
+      const k = s.getAttribute('data-stitch');
+      if (STYLES[k]) style0.set(Number(s.getAttribute('data-ed-i')), k);
+    }
+  }
+  // state: {gone: Set of removed shape numbers, style: Map shape number -> stitch style}
+  const hist = history({ gone: new Set(gone0 || []), style: new Map(style0 || []) },
+    s => ({ gone: new Set(s.gone), style: new Map(s.style) }),
+    () => { sel = new Set([...sel].filter(i => !hist.get().gone.has(i))); paint(); });
+  const visible = i => { const s = byId.get(i); return s && !hist.get().gone.has(i) && !(only && s.closest('.edhide')); };
   const colourOf = s => {
     const cs = getComputedStyle(s);
     return cs.fill && cs.fill !== 'none' ? cs.fill : (cs.stroke && cs.stroke !== 'none' ? cs.stroke : 'none');
   };
   function paint() {
-    const gone = hist.get();
+    const { gone, style } = hist.get();
     for (const [i, s] of byId) {
       if (gone.has(i)) s.setAttribute('data-ed-gone', ''); else s.removeAttribute('data-ed-gone');
+      if (style.has(i)) s.setAttribute('data-ed-style', style.get(i)); else s.removeAttribute('data-ed-style');
       if (sel.has(i)) {
         if (!s.hasAttribute('data-ed-sel')) {
           const cs = getComputedStyle(s);
@@ -314,15 +360,28 @@ function openSvg({ text, name, gone: gone0, done }) {
       } else s.removeAttribute('data-ed-sel');
     }
     const left = [...byId.keys()].filter(i => !gone.has(i)).length;
+    const styled = [...style.keys()].filter(i => !gone.has(i)).length;
     ui.status.textContent = `${plural(left, 'shape', 'shapes')} left · ${plural(gone.size, 'removed', 'removed')}`
+      + (styled ? ` · ${plural(styled, 'shape', 'shapes')} with a stitch style` : '')
       + (sel.size ? ` · ${plural(sel.size, 'selected', 'selected')}` : '');
     bDel.disabled = bCol.disabled = bNone.disabled = bInv.disabled = !sel.size;
-    ui.undo.disabled = !hist.canUndo(); ui.redo.disabled = !hist.canRedo(); ui.reset.disabled = !gone.size;
+    for (const b of Object.values(bStyle)) b.disabled = !sel.size;
+    bPlain.disabled = !sel.size || ![...sel].some(i => style.has(i));
+    ui.undo.disabled = !hist.canUndo(); ui.redo.disabled = !hist.canRedo(); ui.reset.disabled = !gone.size && !style.size;
+    legend();
   }
   const remove = ids => {
-    ids = [...ids].filter(i => !hist.get().has(i));
+    ids = [...ids].filter(i => !hist.get().gone.has(i));
     if (!ids.length) return;
-    const next = new Set(hist.get()); ids.forEach(i => next.add(i));
+    const next = { gone: new Set(hist.get().gone), style: new Map(hist.get().style) };
+    ids.forEach(i => { next.gone.add(i); next.style.delete(i); });
+    sel = new Set(); hist.push(next);
+  };
+  const setStyle = (ids, st) => {          // st: a STYLES key, or null for "as the rest"
+    ids = [...ids].filter(i => !hist.get().gone.has(i));
+    if (!ids.length) return;
+    const next = { gone: new Set(hist.get().gone), style: new Map(hist.get().style) };
+    ids.forEach(i => (st ? next.style.set(i, st) : next.style.delete(i)));
     sel = new Set(); hist.push(next);
   };
 
@@ -388,19 +447,22 @@ function openSvg({ text, name, gone: gone0, done }) {
   bDel.onclick = () => remove(sel);
   bNone.onclick = () => { sel = new Set(); paint(); };
   bInv.onclick = () => remove([...byId.keys()].filter(i => visible(i) && !sel.has(i)));
+  for (const [k, b] of Object.entries(bStyle)) b.onclick = () => setStyle(sel, k);
+  bPlain.onclick = () => setStyle(sel, null);
   bCol.onclick = () => {
     const cols = new Set([...sel].map(i => colourOf(byId.get(i))));
     for (const i of byId.keys()) if (visible(i) && cols.has(colourOf(byId.get(i)))) sel.add(i);
     paint();
   };
   ui.undo.onclick = () => hist.undo(); ui.redo.onclick = () => hist.redo();
-  ui.reset.onclick = () => { sel = new Set(); hist.push(new Set()); };
+  ui.reset.onclick = () => { sel = new Set(); hist.push({ gone: new Set(), style: new Map() }); };
   ui.fit.onclick = () => { vb = vb0.slice(); setVB(); };
   ui.cancel.onclick = close;
   ui.done.onclick = () => {
-    const gone = hist.get();
+    const { gone } = hist.get();
+    const style = new Map([...hist.get().style].filter(([i]) => !gone.has(i)));
     close();
-    done({ gone: new Set(gone), text: gone.size ? svgWrite(text, gone) : text });
+    done({ gone: new Set(gone), style, text: gone.size || style.size ? svgWrite(text, gone, style) : text });
   };
   keys(ui, { undo: () => hist.undo(), redo: () => hist.redo(), escape: () => { if (sel.size) { sel = new Set(); paint(); } else close(); },
              del: () => remove(sel), space: on => g.setSpace(on) });
@@ -411,6 +473,7 @@ function openSvg({ text, name, gone: gone0, done }) {
   let sideHtml = '';
   if (layers.length > 1) sideHtml += '<h4>Show layer</h4><div class="grp lay" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px"></div>';
   sideHtml += '<h4>Colours</h4><div class="hint" style="margin:0 0 6px">Tap a colour to select all its shapes</div><div class="cols"></div>';
+  sideHtml += '<div class="stl" style="margin-top:14px"></div>';
   ui.side.innerHTML = sideHtml;
   if (layers.length > 1) {
     const box = ui.side.querySelector('.lay');
@@ -420,6 +483,24 @@ function openSvg({ text, name, gone: gone0, done }) {
     showLayer(null);
   }
   const cbox = ui.side.querySelector('.cols');
+  // which stitch styles are given, with their marking; tap one to select its shapes
+  function legend() {
+    const box = ui.side.querySelector('.stl');
+    if (!box) return;
+    const { gone, style } = hist.get(), n = {};
+    for (const [i, k] of style) if (!gone.has(i)) n[k] = (n[k] || 0) + 1;
+    box.innerHTML = '';
+    if (!Object.keys(n).length) return;
+    box.innerHTML = '<h4>Stitch styles</h4><div class="hint" style="margin:0 0 6px">Sewn first, in this style; '
+      + 'the rest of the design goes on top. Only coloured areas take a style, not the outlines</div>';
+    for (const [k, c] of Object.entries(n)) {
+      const [label, hint, col] = STYLES[k];
+      const b = el('label', { class: 'col', title: hint },
+        `<i style="background:repeating-linear-gradient(45deg,${col} 0 3px,#fff 3px 6px)"></i><span>${esc(label)}<small>${plural(c, 'shape', 'shapes')}</small></span>`);
+      b.onclick = () => { for (const [i, kk] of hist.get().style) if (kk === k && visible(i)) sel.add(i); paint(); };
+      box.appendChild(b);
+    }
+  }
   for (const [c, n] of [...cols].sort((a, b) => b[1] - a[1]).slice(0, 60)) {
     const b = el('label', { class: 'col' }, `<i style="background:${esc(c)}"></i><span>${esc(c)}<small>${plural(n, 'shape', 'shapes')}</small></span>`);
     b.onclick = () => { for (const i of byId.keys()) if (visible(i) && colourOf(byId.get(i)) === c) sel.add(i); paint(); };

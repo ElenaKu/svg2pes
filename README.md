@@ -343,6 +343,13 @@ In the browser: load an SVG, choose the hoop and settings, view the preview and 
 
 **Removing parts before embroidering:** the "✂ Remove parts…" button under the file picture opens an editor (it works on phones too). For an SVG: tap shapes to select them or drag a box around them, then delete them; "Select same colour" and the colour list pick every shape of a colour, "Show layer" works on one layer alone, "Tap to delete" deletes at once. The converter then gets the drawing without those shapes. For a cross-stitch chart: see `--chart-erase` above. Undo, redo, "Restore all" and "Use original" bring parts back; pinch or the mouse wheel zooms, two fingers or "Move" pan. Code: `web/static/editor.js`.
 
+**A stitch style for chosen areas (appliqué, satin, tatami):** in the same editor, select coloured shapes (tap, box, "Select same colour") and press "Appliqué", "Satin" or "Tatami" under "Stitch style"; "As the rest" takes the style off. Those shapes are sewn in that style, whatever "What to embroider" says, and the rest of the design in the chosen mode, on top of them. The edited SVG carries the style as an attribute of each shape (`data-stitch="applique"`). On the command line, by fill colour: `--area-style "#f12570=applique;#ffbb01=satin"` (styles `applique`, `satin`, `tatami`); shapes with a `data-stitch` attribute are styled too.
+- appliqué: every piece of a colour gets its placement line, then the machine stops (lay the fabric), tack-down lines, a stop (trim the fabric), and a 2.2 mm satin border. Fragments of a colour less than 0.8 mm apart are cut as one piece of fabric and holes under 12 mm² are covered (the outlines and spots sewn on top go over them). Areas under `--applique-min` (25 mm²) get satin instead;
+- satin: across the narrow side of each area, with underlay; parts wider than `--satin-max` (7 mm) are sewn in tatami;
+- tatami: rows of short staggered stitches (`--density`, `--tatami-stitch`);
+- the areas are sewn first, appliqué first, light colours before dark, then the design; both are placed in the frame of the whole drawing, so they register. Pieces of one colour further than 1.5 mm apart are joined by a jump with trim, so styling many small scattered shapes adds trims;
+- outlines and background shapes keep their place (only coloured areas take a style); in lace mode the pearl border goes round the styled areas too; one hooping only (not with `--hoopings` or `--tiles`). Code: `areas.py`.
+
 - **Online:** https://elenaku.github.io/svg2pes/ — the converter runs right in the browser (Pyodide), nothing is uploaded. Republished automatically on every push to `main`.
 - **On your own computer** (server version):
 
