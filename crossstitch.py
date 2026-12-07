@@ -51,7 +51,7 @@ import handfill
 import svg2pes
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
-OPTION_DESTS = ('cross', 'cross_passes', 'cross_overlap', 'cross_fan', 'cross_underlay', 'cross_cover', 'cross_travel', 'cross_min_piece', 'cross_max_trims',
+OPTION_DESTS = ('cross', 'cross_passes', 'cross_overlap', 'cross_spread', 'cross_underlay', 'cross_cover', 'cross_travel', 'cross_min_piece', 'cross_max_trims',
                 'chart_colors', 'chart_region', 'chart_blends')
 # handfill options this mode uses too
 SHARED_DESTS = ('fills_layer', 'colors', 'min_area', 'grow', 'seed')
@@ -70,14 +70,14 @@ def add_arguments(ap):
                         'crosses overlap: the fabric pulls in under dense stitching and without overlap thin '
                         'bare lines open along the cell edges. Also gives the four crosses around a grid corner '
                         'four needle holes instead of one shared, much punched hole (default 0.2; 0 = off)')
-    g.add_argument('--cross-fan', type=float, default=0.0,
-                   help='bold crosses: the three passes of each leg are spread this far, mm, along the cell edges '
-                        'at the corners, so a leg lies wider like floss (default 0 = all passes of a leg in the same '
-                        'holes, crisp like the reference machine cross-stitch)')
+    g.add_argument('--cross-spread', type=float, default=0.3,
+                   help='bold crosses: the three passes of each leg lie side by side this far apart, mm, instead '
+                        'of in the same holes, so every leg is wider (like floss strands) and covers more fabric. '
+                        'Legs about 1 mm wide; at most 1/5 of the cross size (default 0.3; 0 = crisp thin legs, all passes in the same holes)')
     g.add_argument('--cross-underlay', action=argparse.BooleanOptionalAction, default=False,
-                   help='sew a small "+" under every cross (edge middle to edge middle, in the same colour): the '
-                        'only fabric an "x" leaves bare is at the middles of the cell edges, so this hides the '
-                        'last white specks between crosses (default off)')
+                   help='sew a small "+" under every cross (edge middle to edge middle, in the same colour, only '
+                        'towards neighbours of the same colour): an "x" leaves the fabric bare at the middles of '
+                        'the cell edges, this hides those white specks between crosses (default off)')
     g.add_argument('--cross-cover', type=float, default=0.5,
                    help='a grid cell gets a cross when at least this share of it is coloured (default 0.5)')
     g.add_argument('--cross-travel', type=float, default=10.0,
@@ -169,63 +169,80 @@ def cell_corners(i, j):
 FULL, FWD, BACK = 0, 1, 2   # whole cross; only the bottom "/" leg; only the top "\\" leg
 
 
-def cell_sequence(i, j, e, passes, kind=FULL, underlay=False):
+def cell_sequence(i, j, e, passes, kind=FULL, underlay=False, spread=False):
+    # underlay: False, or the sides (subset of 'LRTB') that have a cross of the same colour
     """Closed walk through cell (i, j) from grid corner e back to e that covers each
     half-arm exactly `passes` times; "/" is sewn first, "\\" ends on top.
     kind FWD / BACK: a half cross on a seam between two hoopings, only "/" (from BL
     or TR) or only "\\" (from TL or BR), sewn back and forth along the same holes.
     underlay: a "+" (edge middles through the centre) is sewn at the first visit of the
-    centre, before the "\\" leg (and before "/" too when entering on "\\")."""
+    centre, before the "\\" leg (and before "/" too when entering on "\\").
+    spread (bold full crosses): the three passes of each leg are meant to lie side by
+    side; each leg gets a corner visited twice in a row where the needle steps across.
+    Returns (points, lanes): lane -1 / 0 / +1 is the side of the leg a corner visit
+    belongs to (see cell_offsets), 0 for everything else."""
     tl, tr, bl, br = cell_corners(i, j)
     c = (2 * i + 1, 2 * j + 1)
     if kind != FULL:
         e2 = {bl: tr, tr: bl, tl: br, br: tl}[e]
-        return [e, e2, e, e2, e] if passes == 4 else [e, e2, e]
+        seq = [e, e2, e, e2, e] if passes == 4 else [e, e2, e]
+        return seq, [0] * len(seq)
+    spread = spread and passes == 4
     if e in (bl, tr):                       # entering on the "/" leg
         e2 = tr if e == bl else bl
         b1, b2 = tl, br
-        if passes == 4:
+        if spread:
+            seq = [e, e2, e2, e, e, e2, c, b1, b2, b2, b1, b1, b2, c, e]
+            lanes = [-1, -1, 0, 0, 1, 1, 0, -1, -1, 0, 0, 1, 1, 0, 0]
+        elif passes == 4:
             seq = [e, e2, e, e2, c, b1, b2, b1, b2, c, e]
         else:
             seq = [e, e2, c, b1, b2, c, e]
     else:
         e2 = br if e == tl else tl          # entering on the "\\" leg
         b1, b2 = bl, tr
-        if passes == 4:
+        if spread:
+            seq = [e, c, b1, b2, b2, b1, b1, b2, c, e2, e, e, e2, c, e]
+            lanes = [0, 0, -1, -1, 0, 0, 1, 1, 0, -1, -1, 1, 1, 0, 0]
+        elif passes == 4:
             seq = [e, c, b1, b2, b1, b2, c, e2, e, e2, c, e]
         else:
             seq = [e, c, b1, b2, c, e2, c, e]
+    if not spread:
+        lanes = [0] * len(seq)
     if underlay:
+        # arms of the "+" only towards crosses of the same colour: towards empty fabric or
+        # another colour the stub would show past the edge of the "x"
+        sides = 'LRTB' if underlay is True else underlay
+        mid = {'L': (2 * i, 2 * j + 1), 'R': (2 * i + 2, 2 * j + 1), 'T': (2 * i + 1, 2 * j), 'B': (2 * i + 1, 2 * j + 2)}
+        ins = []
+        for axis in ('LR', 'TB'):
+            arms = [mid[a] for a in axis if a in sides]
+            if arms:
+                ins += arms + [c]
         k = seq.index(c)
-        seq[k + 1:k + 1] = [(2 * i, 2 * j + 1), (2 * i + 2, 2 * j + 1), c,
-                            (2 * i + 1, 2 * j), (2 * i + 1, 2 * j + 2), c]
-    return seq
+        seq[k + 1:k + 1] = ins
+        lanes[k + 1:k + 1] = [0] * len(ins)
+    return seq, lanes
 
 
-def cell_offsets(i, j, seq, passes, kind, geo):
+def cell_offsets(i, j, seq, lanes, geo):
     """Small shifts (half-cell units) of the points of cell_sequence(): every corner and
-    edge middle moves `ov` outwards (crosses overlap their neighbours), and in bold
-    crosses the three passes of a leg are spread by `fan` along the cell edges at the
-    corners: pass 1 ends shifted along the horizontal edge, pass 2 runs from there to
-    the other corner shifted along the vertical edge, pass 3 ends in the plain corner."""
+    edge middle moves `ov` outwards (crosses overlap their neighbours), and a corner
+    visit on lane -1 / +1 moves `fan` across its leg, so the three passes of a bold leg
+    lie side by side (a wider leg, like floss strands) instead of in the same holes."""
     ov, fan = geo
     c = (2 * i + 1, 2 * j + 1)
+    h = fan / math.sqrt(2)
     out = []
-    corner_n = 0            # corner visits since the last centre (or start)
-    for k, p in enumerate(seq):
+    for p, lane in zip(seq, lanes):
         ux, uy = p[0] - c[0], p[1] - c[1]
-        if ux == 0 and uy == 0:
-            out.append((0.0, 0.0))
-            corner_n = 0
-            continue
         dx, dy = ux * ov, uy * ov
-        if ux and uy and passes == 4 and fan and 0 < k < len(seq) - 1:
-            if corner_n % 4 == 1:
-                dx -= ux * fan
-            elif corner_n % 4 == 2:
-                dy -= uy * fan
-        if ux and uy:
-            corner_n += 1
+        if lane and ux and uy:
+            # across the leg: "/" (ux = -uy) runs along (1, -1), so across is (1, 1); "\\" across is (1, -1)
+            nx, ny = (1, 1) if ux == -uy else (1, -1)
+            dx += lane * h * nx
+            dy += lane * h * ny
         out.append((dx, dy))
     return out
 
@@ -258,7 +275,7 @@ def sew_piece(own, done, start, entry, passes, kinds=None, geo=None, offs=None, 
     corner are sewn first (each returns to the corner). Iterative, so large pieces
     do not hit the recursion limit (Pyodide has a small stack).
     Marks the cells in `done`; returns the points, starting with `entry`.
-    geo (overlap, fan) in half-cell units: the shift of every point is appended to `offs`."""
+    geo (overlap, spread) in half-cell units: the shift of every point is appended to `offs`."""
     rows, cols = own.shape
     out = [entry]
     done[start[1], start[0]] = True
@@ -266,8 +283,13 @@ def sew_piece(own, done, start, entry, passes, kinds=None, geo=None, offs=None, 
 
     def frame(q, p):
         k = kind(q)
-        seq = cell_sequence(q[0], q[1], p, passes, k, underlay and k == FULL)
-        return [seq, 0, None, cell_offsets(q[0], q[1], seq, passes, k, geo) if geo else None]
+        ul = False
+        if underlay and k == FULL:
+            i, j = q
+            ul = ''.join(a for a, (di, dj) in zip('LRTB', ((-1, 0), (1, 0), (0, -1), (0, 1)))
+                         if 0 <= i + di < cols and 0 <= j + dj < rows and own[j + dj, i + di]) or False
+        seq, lanes = cell_sequence(q[0], q[1], p, passes, k, ul, bool(geo and geo[1]))
+        return [seq, 0, None, cell_offsets(q[0], q[1], seq, lanes, geo) if geo else None]
 
     shifted = offs is not None and geo is not None and any(geo)
     stack = [frame(start, entry)]
@@ -595,7 +617,7 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
     travel = float(args.cross_travel)
     half_cell = cell / 2
     geo = (max(0.0, float(getattr(args, 'cross_overlap', 0) or 0)) / half_cell,
-           max(0.0, float(getattr(args, 'cross_fan', 0) or 0)) / half_cell)
+           min(max(0.0, float(getattr(args, 'cross_spread', 0) or 0)), 0.2 * cell) / half_cell)
     underlay = bool(getattr(args, 'cross_underlay', False))
     # tries in order until the trims fit: longer hidden travel first, then merging small pieces
     tries = [(travel, min_piece)]
@@ -645,7 +667,7 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
     def put(cmd, x, y):
         pat.add_stitch_absolute(cmd, (x - cx) * U, (y - cy) * U)
 
-    stats.update(cross_overlap=round(geo[0] * half_cell, 3), cross_fan=round(geo[1] * half_cell, 3),
+    stats.update(cross_overlap=round(geo[0] * half_cell, 3), cross_spread=round(geo[1] * half_cell, 3),
                  cross_underlay=underlay)
     stats.update(cross_travel_used=travel_mm, cross_min_piece_used=mp)
     ti, prev = -1, None

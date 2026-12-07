@@ -164,8 +164,8 @@ LABELS = {
                      'arms of crosses, so no travel lines are visible'),
     'cross_overlap': ('Cross overlap, mm', 'Every cross reaches this far past its cell, so neighbouring crosses '
                       'overlap and the fabric pulling in does not open thin bare lines between them. 0: exactly on the grid'),
-    'cross_fan': ('Spread leg passes, mm', 'Bold crosses: the three passes of each leg are spread this far at the '
-                  'corners, so the leg lies wider. 0: all in the same holes'),
+    'cross_spread': ('Wider legs, mm', 'Bold crosses: the three passes of each leg lie side by side this far '
+                     'apart, so less fabric shows (at most 1/5 of the cross size). 0: all passes in the same holes'),
     'cross_underlay': ('Underlay "+" under every cross', 'A small plus in the same colour under each cross covers the '
                        'fabric left bare at the middles of the cell edges. About 45% more stitches'),
     'cross_cover': ('Cross when cell is filled at least', 'Share of a grid cell, 0..1, that must be coloured to get a cross'),
