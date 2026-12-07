@@ -95,3 +95,42 @@ def test_route_does_not_depend_on_the_hash_seed(tmp_path):
                         '--format', 'dst'], check=True, env=env, capture_output=True)
         digests.add(hashlib.sha256(out.read_bytes()).hexdigest())
     assert len(digests) == 1
+
+
+def test_random_satin():
+    import numpy as np
+    import randsatin
+    import styles
+    import fills
+    from shapely.geometry import Polygon
+    line = np.array([[0, 0], [20, 0], [30, 8]], float)
+    randsatin.configure('off')
+    even = styles.satin_column(line, 5.0)
+    randsatin.configure('strong', 3)
+    a = styles.satin_column(line, 5.0)
+    randsatin.configure('strong', 3)
+    b = styles.satin_column(line, 5.0)
+    randsatin.configure('strong', 4)
+    c = styles.satin_column(line, 5.0)
+    assert np.allclose(a, b)                        # same seed, same stitches
+    assert len(a) != len(c) or not np.allclose(a, c)
+    assert len(a) > len(even)                       # long stitches were split
+    assert np.allclose(a[-1], line[-1])             # still ends at the end of the line
+    pts = np.vstack([line[:1], a])
+    d = np.hypot(*np.diff(pts, axis=0).T)
+    lv = randsatin.LEVELS['strong']
+    assert d.max() <= lv['split'] * (1 + lv['jitter']) + 1e-6    # split points wander by the jitter
+    assert d.min() > 0.05
+    # applique cover stays even
+    randsatin.configure('strong', 3)
+    assert np.allclose(styles.satin_column(line, 5.0, random=False), even)
+    # a 10 mm wide band: tatami without random satin, satin with it (split stitches)
+    band = Polygon([(0, 0), (40, 0), (40, 10), (0, 10)])
+    randsatin.configure('off')
+    assert fills.region_fill(band, (0, 0))[1] == 'tatami'
+    randsatin.configure('medium', 1)
+    out, kind = fills.region_fill(band, (0, 0))
+    assert kind == 'satin'
+    sat = np.array([(x, y) for x, y, k in out if k == 'satin'])
+    assert np.hypot(*np.diff(sat, axis=0).T).max() < 12
+    randsatin.configure('off')

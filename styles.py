@@ -25,6 +25,8 @@ the last one, so the jump-free route is unchanged.
 import math
 import numpy as np
 
+import randsatin
+
 LINE_STYLES = ('run', 'triple', 'stem', 'satin', 'satin-var', 'filigree', 'zigzag', 'feather', 'blanket', 'wave')
 
 FILIGREE_SCALE = 2.5     # filigree is this many times --line-width wide
@@ -41,6 +43,13 @@ def _resample(p, step):
     s = np.linspace(0, L, n + 1)
     q = np.column_stack([np.interp(s, cl, p[:, 0]), np.interp(s, cl, p[:, 1])])
     return q, s, L
+
+
+def _at(p, s):
+    """points at arc lengths s along polyline p"""
+    p = np.asarray(p, float)
+    cl = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+    return np.column_stack([np.interp(s, cl, p[:, 0]), np.interp(s, cl, p[:, 1])])
 
 
 def _normals(q, smooth_pts=3):
@@ -67,12 +76,21 @@ def _taper(s, L, free0, free1, length=1.5, floor=0.35):
 
 
 def satin_column(p, width, spacing=0.2, width_at=None, scale=1.0, wmin=0.6, wmax=4.0,
-                 free0=False, free1=False, taper=False, closed=False):
+                 free0=False, free1=False, taper=False, closed=False, random=True):
     """satin along polyline p: needle points alternate left/right of the line,
-    `spacing` mm apart along it (0.4 mm between stitches on the same side)."""
+    `spacing` mm apart along it (0.4 mm between stitches on the same side).
+    random: follow --random-satin when it is on (randsatin.py); False keeps the
+    satin even (applique cover)"""
+    rnd = random and randsatin.active()
     q, s, L = _resample(p, spacing)
     if L < 0.5:
         return [np.asarray(p[-1], float)]
+    if rnd and len(q) > 2:
+        # uneven spacing: move the inner stitches along the line, keep the order
+        sj = s.copy()
+        sj[1:-1] += randsatin.spacing_shift(spacing, len(s) - 2)
+        sj = np.maximum.accumulate(np.clip(sj, 0, L))
+        q = _at(p, sj)
     nrm = _normals(q, 5)
     if width_at is not None:
         w = np.array([width_at(x, y) for x, y in q]) * scale
@@ -84,11 +102,16 @@ def satin_column(p, width, spacing=0.2, width_at=None, scale=1.0, wmin=0.6, wmax
         w = np.convolve(np.pad(w, 9, mode='edge'), k, 'same')[9:-9]
     if taper and not closed:
         w = w * _taper(s, L, free0, free1)
+    if rnd:
+        # ragged edges: every stitch end a random distance outside or inside the edge
+        w = w * randsatin.width_factors(w / 2)
     out = []
     for i in range(1, len(q) - (0 if closed else 1)):
         side = 1 if i % 2 else -1
         out.append(q[i] + nrm[i] * side * w[i] / 2)
     out.append(q[-1])
+    if rnd:
+        out = list(randsatin.split(out, start=q[0]))
     return out
 
 

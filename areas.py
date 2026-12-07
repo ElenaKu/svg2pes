@@ -368,7 +368,7 @@ def _applique(parts, cur):
             else:
                 seq.extend((q[0], q[1], 'travel') for q in fills.travel(poly, cur, pts[0]))
             if kind == 'satin':
-                seq.extend((q[0], q[1], 'satin') for q in satin_column(np.array(pts), 2.2, closed=True))
+                seq.extend((q[0], q[1], 'satin') for q in satin_column(np.array(pts), 2.2, closed=True, random=False))
             else:
                 seq.extend((q[0], q[1], kind) for q in pts[1:])
             cur = np.array(seq[-1][:2])
