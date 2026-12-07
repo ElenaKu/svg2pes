@@ -1,6 +1,6 @@
 # SVG to PES embroidery converter (free, online)
 
-Convert SVG line art into a PES embroidery file for Brother and Baby Lock machines: running-stitch outlines with no jumps, plus line styles, fills, hand-style colour fill, machine cross-stitch, crewel and lace with pearl borders. Hand cross-stitch charts from Pattern Maker (`.xsd`) are turned into machine cross-stitch too.
+Convert SVG line art into a PES embroidery file for Brother and Baby Lock machines: running-stitch outlines with no jumps, plus line styles, fills, hand-style colour fill, machine cross-stitch, crewel and lace with pearl borders. Hand cross-stitch charts from Pattern Maker (`.xsd`) are turned into machine cross-stitch too, or into satin and tatami, or stem stitch with a light fill. The website also opens ready PES files to look at them: embroidery and route preview, size, stitches, threads with their names, colour changes, trims and jumps.
 
 **Use it online, no install:** https://elenaku.github.io/svg2pes/ (free, runs entirely in your browser, works on a phone too; your files are never uploaded).
 
@@ -20,7 +20,7 @@ Convert SVG line art into a PES embroidery file for Brother and Baby Lock machin
 | Filled areas | A running stitch cannot cover an area | Black blobs wider than 0.9 mm are stitched around their outline, 0.2 mm inside the edge (half the thread width) |
 | Pull compensation | Needed for satin and fills | Not needed for running stitch |
 | Stitch count | Usually up to 10–20k for 4×4 | About 2–2.5k; sewing takes about 4–6 minutes |
-| Format | PES (Brother) | PES version 6 (opens in PE-Design, Embrilliance, Ink/Stitch). The file is read back to verify it |
+| Format | PES (Brother) | PES version 6 (opens in PE-Design, Embrilliance, Ink/Stitch). The file is read back to verify it. DST, JEF, EXP, VP3, XXX and PEC on request (`--format`) |
 
 ## Results on two test drawings
 
@@ -204,20 +204,26 @@ py svg2pes.py flower.svg --mode cross-lines --cross 1.5     # smaller crosses: m
 
 ### Hand cross-stitch charts (Pattern Maker `.xsd`)
 
-A chart saved by Pattern Maker for Cross Stitch (`.xsd`) can be given instead of an SVG, on the command line and on the website. It is always sewn as machine cross-stitch: one cross per chart cell, in the chart's own thread colours (the threads are listed with their numbers and names).
+A chart saved by Pattern Maker for Cross Stitch (`.xsd`) can be given instead of an SVG, on the command line and on the website. By default it is sewn as machine cross-stitch: one cross per chart cell, in the chart's own thread colours (the threads are listed with their numbers and names).
 
 ```
 py svg2pes.py chart.xsd                        # -> chart_cross.pes and chart_cross_preview.png
 py svg2pes.py chart.xsd --chart-colors 6       # merge similar threads into 6 colours: fewer trims
 py svg2pes.py chart.xsd --size 175             # 5x7" hoop: crosses up to --cross (2 mm)
 py svg2pes.py chart.xsd --chart-region 10,0,47,47   # only a 47 x 47 part in 2 mm crosses (fills a 4x4" hoop)
+py svg2pes.py chart.xsd --chart-erase "0,0,20,10;c3;c5/l"   # leave out a 20 x 10 corner, colour 3, back stitches of colour 5
+py svg2pes.py chart.xsd --chart-style satin    # not crosses: satin and tatami (chartstyles.py)
+py svg2pes.py chart.xsd --chart-style stem     # not crosses: stem-stitch lines and a light fill
 ```
+
+- other styles (`--chart-style`, on the website "Stitch style for the chart"): touching cells of one colour are merged into areas and the stairs of the grid are smoothed. Lines one cell wide are sewn along their middle, wider areas are outlined and filled, single cells become round dots, back stitches and french knots are sewn in their colour. `satin`: narrow satin lines, satin or tatami in wider areas; `stem`: stem-stitch lines and a light sparse fill. Each colour is sewn on its own, light to dark; every separate motif of a colour needs a trim. Cells can be as small as 0.6 mm (the whole chart is fitted to `--size`, a `--chart-region` part uses `--cross` mm per cell). Several hoopings and separate squares are cross-stitch only;
+- parts of a chart can be left out with `--chart-erase`: items separated by `;`, each `X,Y,W,H` (a rectangle of cells) or `cN` (thread colour N, counted from 0 as `python xsdpattern.py chart.xsd` lists them), optionally followed by `/x` (crosses), `/l` (back stitches) or `/k` (french knots) to erase only those. Back stitches are cut where they cross erased cells; one lying along the border of an erased area stays. On the website the "✂ Remove parts…" button under the chart opens an editor that writes this option: an eraser (1 to 9 cells wide), a box, "Whole colour" (tap a cross or a back stitch), a list of the thread colours to untick, and "Restore" to paint erased cells back, with undo;
 
 - crosses are `--cross` mm (2), made smaller when the chart would not fit `--size` (95 mm, the 4x4" hoop): a 74-cell-tall chart gets 1.3 mm crosses in a 4x4" hoop and 2 mm crosses in a 5x7" hoop. Below 1 mm the program asks for a bigger size;
 - a chart bigger than the hoop can be sewn in parts: `--chart-region X,Y,W,H` (column and row of the top-left cell, counted from 0, width and height in cells) sews only that part, with crosses of exactly `--cross` mm. On the website a frame the size of the hoop appears over the chart picture when the chart does not fit at the chosen cross size; drag it to the part you want (arrow keys move it one cell, Shift+arrow ten). Its corner handle (or the mouse wheel, a two-finger pinch, the + and − keys, the "Bigger part" / "Smaller part" buttons) changes the size of the part: the part always fills the hoop, so a bigger part gets smaller crosses, from the cross size setting (2 mm) down to 1 mm. Or choose "Sew the whole chart with smaller crosses";
 - blends (two threads in one needle, e.g. DMC 310 + 3799) are sewn with both threads: every blended cross is sewn once with each thread, with 2 passes each instead of 4, so both colours show in every cross like in a hand blend. The colour of each thread comes from the plain colour with the same number in the chart. `--chart-blends mixed` sews one thread of the blend's mixed colour instead (one thread change less per blend). Where a blend thread is the same as the colour sewn just before or after it, the machine does not stop for it;
 - half, quarter and petite stitches become full crosses (machine crosses can not be split);
-- back stitches are sewn after the crosses as running stitch in their own colours, one continuous run per connected group of lines; french knots become two small five-point stars (1.6 mm across, no needle hole used twice);
+- back stitches are sewn as running stitch, one continuous run per connected group of lines. The back stitches of a colour follow its own crosses in the same thread (no thread change) as soon as every cross under them is sewn; the colour order is chosen for that too (a thread change counts as 2 trims). Only back stitches that would lie under later crosses wait until the end, in their own thread change; french knots become two small five-point stars (1.6 mm across, no needle hole used twice);
 - every cross is kept (no merging of single crosses, they are usually eyes and highlights). A chart with many colours can need many trims; `--chart-colors N` merges similar threads (each group takes its most used thread), and with 6 colours or fewer the sewing order is also optimised for the fewest trims;
 - only Pattern Maker v4 and newer files are read. The layout of the format follows the reverse-engineered description by the [Embroiderly](https://github.com/embroidery-space/embroiderly) project. `.saga` files from the Cross Stitch Saga app are encrypted and can not be read.
 
@@ -270,6 +276,25 @@ hoop centre goes for each part (in mm from the top-left corner of the design) an
 - On the website: tick "Bigger than the hoop" (for charts: "Sew the whole chart in several hoopings"),
   download everything as one ZIP.
 
+## Separate squares sewn together by hand (`--tiles`)
+
+The other way to sew a big design or chart on a small hoop: it is cut by straight lines into equal squares,
+each embroidered on its own piece of fabric, then the squares are cut out and joined by hand like a quilt.
+Nothing has to line up in the hoop. Output: one PES per square (`<name>_tileA1.pes`, `_tileA2.pes`, ...) and
+a printable assembly plan (`<name>_tiles.png` and `.txt`).
+
+    python svg2pes.py chart.xsd --tiles                         # 4x4" hoop: squares of up to 84 mm
+    python svg2pes.py flower.svg --mode both --size 200 --tiles --tile-seam 6
+
+- Labels: a letter for the row (A at the top, no I and O), a number for the column. A1 is top left.
+- Every file ends, in its last (darkest) thread, with a running-stitch guide: the label in the seam allowance
+  above the square, the cut line `--tile-seam` mm (7) outside and the seam line on the edge of the square.
+- Charts keep crosses of `--cross` mm and the cuts go between rows and columns of crosses; the design is
+  placed in the grid of squares so the seams cut as few same-colour areas as possible. Back stitches are cut
+  at the seams. Other modes are clipped to each square.
+- On the website: tick "Bigger than the hoop: separate squares" (for charts: "Sew the whole chart as
+  separate squares"), download everything as one ZIP.
+
 ## Thread brands (`--threads` option)
 
 By default the PES keeps the exact design colours. With a brand, every colour is replaced by the nearest
@@ -287,9 +312,46 @@ Works in every mode and with `--hoopings` (the plan lists the threads of each pa
 nearest colour of its own Brother chart, so use the printed list. The colour values are screen
 approximations from the Ink/Stitch thread palettes (GPL-3.0): check a real shade card before buying.
 
+## Other machine formats (`--format` option)
+
+Every mode makes a PES first; `--format` rewrites it for another machine brand (with pyembroidery,
+explicit trims like Ink/Stitch). The output file's extension works too: `out.dst` means `--format dst`.
+
+| Format | Machines | Thread colours |
+|---|---|---|
+| `pes` (default) | Brother, Baby Lock | kept, with brand names (`--threads`) |
+| `dst` | Tajima, and read by almost every machine | not stored: choose the threads on the machine in the preview's order |
+| `jef` | Janome, Elna | rounded to the nearest Janome thread |
+| `exp` | Melco, Bernina | not stored |
+| `vp3` | Husqvarna Viking, Pfaff | kept |
+| `xxx` | Singer | kept |
+| `pec` | older Brother machines that ask for PEC | kept (Brother chart) |
+
+```
+py svg2pes.py flower.svg --mode both --format dst
+py svg2pes.py flower.svg flower.jef --mode cross
+py svg2pes.py big.svg --hoopings --format vp3     # one VP3 per hooping
+```
+
+Each format was checked by reading the file back: stitches, colour changes (thread changes and the
+stops of appliqué and hoopings) and trims are kept. Trims right at a colour change are dropped, because
+the machine cuts the thread there anyway. Bernina's ART and the old Husqvarna HUS/VIP formats are closed
+and can not be written. On the website, pick the format next to the Download button; changing it needs
+no new conversion.
+
 ## Web interface
 
 In the browser: load an SVG, choose the hoop and settings, view the preview and the route, download the PES.
+
+**Removing parts before embroidering:** the "✂ Remove parts…" button under the file picture opens an editor (it works on phones too). For an SVG: tap shapes to select them or drag a box around them, then delete them; "Select same colour" and the colour list pick every shape of a colour, "Show layer" works on one layer alone, "Tap to delete" deletes at once. The converter then gets the drawing without those shapes. For a cross-stitch chart: see `--chart-erase` above. Undo, redo, "Restore all" and "Use original" bring parts back; pinch or the mouse wheel zooms, two fingers or "Move" pan. Code: `web/static/editor.js`.
+
+**A stitch style for chosen areas (appliqué, satin, tatami):** on the website, after a conversion, press "✎ Stitch styles" above the preview. In place of the stitches it shows the drawing **in the thread colours**, as the design sews it: the fill colours merged into the threads (the same label map the colour modes sew from: k-means colours, gaps under the lines closed, specks merged), one flat block per area of one thread, the outlines on top (`areas.thread_svg`, sent with every conversion of an SVG). Tap blocks to select them (blue; tap again to unselect), "Same thread" adds every block of that thread, then "Appliqué", "Satin" or "Tatami"; "As the rest" takes the style off, "⬇ Thread SVG" downloads this drawing. The style is written into the thread SVG (`data-stitch` on the block), and from then on that thread SVG is converted instead of the original, so the blocks chosen are exactly the areas sewn; the rest of the design is sewn in the chosen mode, on top of them. "Use original" goes back to the original drawing. On the command line, by fill colour: `--area-style "#f12570=applique;#ffbb01=satin"` (styles `applique`, `satin`, `tatami`); shapes with a `data-stitch` attribute are styled too (a thread SVG saved from the site can be converted as it is).
+- appliqué: every piece of a colour gets its placement line, then the machine stops (lay the fabric), tack-down lines, a stop (trim the fabric), and a 2.2 mm satin border. Fragments of a colour less than 0.8 mm apart are cut as one piece of fabric and holes under 12 mm² are covered (the outlines and spots sewn on top go over them). Areas under `--applique-min` (25 mm²) get satin instead;
+- satin: across the narrow side of each area, with underlay; parts wider than `--satin-max` (7 mm) are sewn in tatami;
+- tatami: rows of short staggered stitches (`--density`, `--tatami-stitch`);
+- the areas are sewn first, appliqué first, light colours before dark, then the design; both are placed in the frame of the whole drawing, so they register. Pieces of one colour further than 1.5 mm apart are joined by a jump with trim, so styling many small scattered shapes adds trims;
+- taps are turned into SVG units through the frame every conversion reports (`stats.frame`: the SVG point at the centre and mm per SVG unit, set by `rasterize` and `handfill.label_map`; the page also gets the preview offset);
+- outlines and background shapes keep their place (only coloured areas take a style); in lace mode the pearl border goes round the styled areas too; one hooping only (not with `--hoopings` or `--tiles`). Code: `areas.py`.
 
 - **Online:** https://elenaku.github.io/svg2pes/ — the converter runs right in the browser (Pyodide), nothing is uploaded. Republished automatically on every push to `main`.
 - **On your own computer** (server version):
@@ -300,6 +362,36 @@ py -m uvicorn web.app:app --port 8000
 ```
 
 then open http://localhost:8000. Hosting options: [DEPLOY.md](DEPLOY.md).
+
+## Code layout and tests
+
+Plain Python modules in the repository root, loaded the same way by the command line, the server (`web/app.py`) and the browser version (Pyodide, `web/static/worker.js`):
+
+| File | What it does |
+|---|---|
+| `svg2pes.py` | command line and `convert()`, the library entry point; picks the module of each `--mode` (`mode_module`, `MODE_SUFFIX`) |
+| `raster.py` | reads the shapes of an SVG layer and rasterises them; the design frame |
+| `outlines.py` | the default mode: skeleton, line graph, route without jumps, running stitch, preview |
+| `pesio.py` | tie stitches, writing PES and the other formats, statistics of a finished file |
+| `common.py` | small shared helpers: colours, SVG tags, resampling |
+| `fills.py`, `styles.py` | fills (`--fill`) and line styles (`--line`) of the outline mode |
+| `handfill.py`, `crossstitch.py`, `crewel.py`, `lace.py` | the colour modes |
+| `chart.py`, `xsdpattern.py`, `chartstyles.py` | Pattern Maker charts: reading, region / erase / colours, other styles |
+| `hooping.py`, `tiles.py` | designs bigger than the hoop |
+| `areas.py`, `layers.py`, `threads.py` | per-area stitch styles, missing SVG layers, thread brands |
+| `web/core.py` | what the website calls (server and browser alike); `web/build_pages.py` builds the GitHub Pages site and lists the Python files it loads |
+
+Tests:
+
+```
+py -m pip install pytest
+py -m pytest tests                       # fast checks
+py tests/golden.py check                 # every mode on the test drawings: the files must not change
+py tests/golden.py record --extra DIR    # the same for your own .svg / .xsd files (kept out of git)
+py tests/golden.py check  --extra DIR
+```
+
+`tests/golden.py` keeps a fingerprint of every file the program makes (PES, other formats, website data, command-line files) for the synthetic drawings in `tests/fixtures`. A change that should not alter the embroidery (a clean-up) must leave all of them the same. On every pull request GitHub runs the fast checks and lists the cases whose output differs from `main`.
 
 ## Command line
 

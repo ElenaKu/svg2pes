@@ -18,6 +18,8 @@ from shapely.geometry import Polygon, LineString, Point, MultiPolygon
 from shapely import affinity
 from shapely.ops import nearest_points
 
+import common
+
 FILL_KINDS = ('satin', 'tatami', 'underlay', 'travel', 'fill', 'applique', 'stop')
 FILL_MODES = ('none', 'auto', 'satin', 'tatami', 'contour', 'spiral', 'waves', 'grid', 'circles', 'light', 'applique')
 
@@ -33,13 +35,6 @@ def _parts(geom):
     if isinstance(geom, MultiPolygon):
         return list(geom.geoms)
     return [g for g in getattr(geom, 'geoms', []) if isinstance(g, Polygon)]
-
-
-def _resample(a, b, step):
-    a = np.asarray(a, float); b = np.asarray(b, float)
-    L = math.hypot(*(b - a))
-    n = max(1, math.ceil(L / step))
-    return [a + (b - a) * t for t in np.linspace(0, 1, n + 1)[1:]]
 
 
 def _ring_path(ring, a, b, step):
@@ -62,10 +57,10 @@ def travel(poly, a, b, step=2.0):
         return []
     seg = LineString([a, b])
     if poly.buffer(0.05).contains(seg):
-        return _resample(a, b, step)
+        return common.resample_segment(a, b, step)
     parts = _parts(poly)
     if not parts:
-        return _resample(a, b, step)
+        return common.resample_segment(a, b, step)
     if len(parts) > 1:
         pa_ = min(parts, key=lambda g: g.distance(Point(a)))
         pb_ = min(parts, key=lambda g: g.distance(Point(b)))
@@ -78,10 +73,10 @@ def travel(poly, a, b, step=2.0):
     ring = min(rings, key=lambda r: r.distance(Point(a)) + r.distance(Point(b)))
     pa = np.array(nearest_points(ring, Point(a))[0].coords[0])
     pb = np.array(nearest_points(ring, Point(b))[0].coords[0])
-    out = _resample(a, pa, step) if math.hypot(*(pa - a)) > 1e-6 else []
+    out = common.resample_segment(a, pa, step) if math.hypot(*(pa - a)) > 1e-6 else []
     out += _ring_path(ring, pa, pb, step)
     if math.hypot(*(b - pb)) > 1e-6:
-        out += _resample(pb, b, step)
+        out += common.resample_segment(pb, b, step)
     return out
 
 
@@ -89,22 +84,22 @@ def travel_edge(poly, a, b, step=2.0):
     """travel from a to b along the nearest outline ring (not across the fill)"""
     a = np.asarray(a, float); b = np.asarray(b, float)
     if math.hypot(*(b - a)) < 0.6:
-        return _resample(a, b, step) if math.hypot(*(b - a)) > 1e-6 else []
+        return common.resample_segment(a, b, step) if math.hypot(*(b - a)) > 1e-6 else []
     part = min(_parts(poly), key=lambda g: g.distance(Point(a)) + g.distance(Point(b)))
     rings = [part.exterior] + list(part.interiors)
     ring = min(rings, key=lambda r: r.distance(Point(a)) + r.distance(Point(b)))
     pa = np.array(nearest_points(ring, Point(a))[0].coords[0])
     pb = np.array(nearest_points(ring, Point(b))[0].coords[0])
-    out = _resample(a, pa, step) if math.hypot(*(pa - a)) > 1e-6 else []
+    out = common.resample_segment(a, pa, step) if math.hypot(*(pa - a)) > 1e-6 else []
     out += _ring_path(ring, pa, pb, step)
     if math.hypot(*(b - pb)) > 1e-6:
-        out += _resample(pb, b, step)
+        out += common.resample_segment(pb, b, step)
     return out
 
 
 def principal_angle(poly):
     """angle (rad) of the long axis of the polygon"""
-    p = np.asarray(poly.exterior.coords)
+    p = np.vstack([np.asarray(g.exterior.coords) for g in _parts(poly)])   # MultiPolygon too
     p = p - p.mean(0)
     w, v = np.linalg.eigh(np.cov(p.T))
     major = v[:, np.argmax(w)]
@@ -258,6 +253,31 @@ def region_fill(poly, entry, mode='auto', satin_max=7.0, density=0.4, tatami_sti
     if poly.is_empty or poly.area < min_area:
         return [], None
     entry = np.asarray(entry, float)
+    parts = [p for p in _parts(poly) if p.area >= min_area]
+    if not parts:
+        return [], None
+    if len(parts) > 1 or not isinstance(poly, Polygon):
+        # an area that falls apart (pinched outline, buffer(0) of a self-touching path): every
+        # piece gets its own angle and stitch type, nearest piece first
+        kw = dict(mode=mode, satin_max=satin_max, density=density, tatami_stitch=tatami_stitch,
+                  pull_comp=pull_comp, underlay=underlay, min_area=min_area,
+                  pattern_spacing=pattern_spacing, applique_min=applique_min)
+        if len(parts) == 1:
+            return region_fill(parts[0], entry, **kw)
+        out, kinds, cur = [], {}, entry
+        while parts:
+            part = min(parts, key=lambda g: g.distance(Point(cur)))
+            parts.remove(part)
+            e = np.array(nearest_points(part.exterior, Point(cur))[0].coords[0])
+            out += [(q[0], q[1], 'travel') for q in travel(poly, cur, e)]
+            sub, k = region_fill(part, e, **kw)
+            out += sub
+            if k:
+                kinds[k] = kinds.get(k, 0.0) + part.area
+            cur = np.array(out[-1][:2]) if out else e
+        kind = max(kinds, key=kinds.get) if kinds else None
+        return _finish(out, entry, poly, kind)
+    poly = parts[0]
     if mode == 'applique' and poly.area < applique_min:
         mode = 'auto'          # too small to cut fabric for: satin instead
     if mode in ('contour', 'spiral', 'waves', 'grid', 'circles', 'light', 'applique'):

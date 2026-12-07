@@ -13,13 +13,50 @@ import datetime
 import json
 import os
 import shutil
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO_URL = 'https://github.com/ElenaKu/svg2pes/'
 SITE_URL = 'https://elenaku.github.io/svg2pes/'
 # Google Search Console: paste the content="..." value of its HTML-tag verification here
 GOOGLE_SITE_VERIFICATION = ''
-SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'crossstitch.py', 'crewel.py', 'lace.py', 'layers.py', 'xsdpattern.py', 'hooping.py', 'threads.py', 'web/core.py']
+# Visitor stats with GoatCounter (free, no cookies, no consent banner): the code is the
+# first part of your GoatCounter address, e.g. 'svg2pes' for https://svg2pes.goatcounter.com.
+# A GOATCOUNTER_CODE repository variable (Settings -> Secrets and variables -> Actions ->
+# Variables) overrides it without a code change; set the variable to 'off' (or this to '')
+# to turn the stats off.
+GOATCOUNTER_CODE = 'svg2pes'
+
+
+def python_sources():
+    """the converter's Python files the browser loads: every module of this repository that
+    svg2pes.py or web/core.py imports, directly or through another module (found by reading
+    their import statements, so a new module never has to be added to a list by hand)"""
+    import ast
+    seen, todo = [], ['svg2pes.py', 'web/core.py']
+    while todo:
+        rel = todo.pop(0)
+        if rel in seen:
+            continue
+        seen.append(rel)
+        with open(os.path.join(ROOT, rel), encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                names = [node.module]
+            else:
+                continue
+            for name in names:
+                cand = name.split('.')[0] + '.py'
+                if os.path.exists(os.path.join(ROOT, cand)):
+                    todo.append(cand)
+    return sorted(seen, key=lambda r: (r.startswith('web/'), r))
+
+
+SOURCES = python_sources()
 
 
 def write_seo_files(out):
@@ -33,6 +70,17 @@ def write_seo_files(out):
                 '</urlset>\n' % (SITE_URL, today))
 
 
+def build_commit():
+    """Full hash of the commit being built: GITHUB_SHA in Actions, else local git."""
+    sha = os.environ.get('GITHUB_SHA', '')
+    if not sha:
+        try:
+            sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+        except (OSError, subprocess.CalledProcessError):
+            sha = ''
+    return sha
+
+
 def main(out):
     out = os.path.abspath(out)
     if os.path.isdir(out):
@@ -44,6 +92,19 @@ def main(out):
     if GOOGLE_SITE_VERIFICATION:
         tag = '<meta name="google-site-verification" content="%s">\n' % GOOGLE_SITE_VERIFICATION
         html = html.replace('<title>', tag + '<title>', 1)
+    code = os.environ.get('GOATCOUNTER_CODE', '').strip() or GOATCOUNTER_CODE
+    if code and code.lower() != 'off':
+        tag = ('<script data-goatcounter="https://%s.goatcounter.com/count" async '
+               'src="https://gc.zgo.at/count.js"></script>\n' % code)
+        html = html.replace('</head>', tag + '</head>', 1)
+    sha = build_commit()
+    if sha:
+        # faint short commit hash in the header corner, to check which version is live
+        stamp = '<a class="build" href="%scommit/%s" title="Built from commit %s">%s</a>' % (
+            REPO_URL, sha, sha, sha[:7])
+        html = html.replace('<!--BUILD-->', stamp, 1)
+        # a new build must not run with an old page script from the browser cache
+        html = html.replace('src="static/app.js"', 'src="static/app.js?v=%s"' % sha[:12], 1)
     with open(os.path.join(out, 'index.html'), 'w', encoding='utf-8') as f:
         f.write(html)
     shutil.copy(os.path.join(ROOT, 'web/static/og.png'), static)
@@ -51,12 +112,16 @@ def main(out):
     shutil.copy(os.path.join(ROOT, 'web/static/google2935bab37ff3248f.html'), out)
     write_seo_files(out)
     shutil.copy(os.path.join(ROOT, 'web/static/worker.js'), static)
+    shutil.copy(os.path.join(ROOT, 'web/static/editor.js'), static)
+    shutil.copy(os.path.join(ROOT, 'web/static/app.js'), static)
     with open(os.path.join(static, 'config.js'), 'w') as f:
         f.write("window.SVG2PES = { backend: 'browser', py: 'py/', static: 'static/' };\n")
     for src in SOURCES:
         dst = os.path.join(out, 'py', src)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy(os.path.join(ROOT, src), dst)
+    with open(os.path.join(out, 'py', 'sources.json'), 'w') as f:
+        json.dump(SOURCES, f)               # the list worker.js loads
     sys.path.insert(0, os.path.join(ROOT, 'web'))
     import core
     with open(os.path.join(static, 'options.json'), 'w', encoding='utf-8') as f:

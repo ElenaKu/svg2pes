@@ -6,6 +6,7 @@
 //   {id, cmd: 'options'}                 option schema (same as GET /api/options)
 //   {id, cmd: 'inspect', svg, layer, fills_layer, mode}   (same as POST /api/inspect)
 //   {id, cmd: 'convert', svg, options}   (same as POST /api/convert)
+//   {id, cmd: 'view', pes}               PES bytes for the viewer (same as POST /api/view)
 // svg is the SVG text, or a Uint8Array with a Pattern Maker .xsd chart.
 // Replies: {id, ok: true, result} | {id, ok: false, error}; while loading also
 // {progress: 'text', pct: 0..100}.
@@ -16,7 +17,6 @@ const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`
 const PACKAGES = ['numpy', 'scipy', 'scikit-image', 'networkx', 'shapely', 'pillow',
                   'opencv-python', 'micropip'];
 const PYPI = ['pyembroidery==1.5.1', 'svgelements==1.9.6'];
-const SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'crossstitch.py', 'crewel.py', 'lace.py', 'layers.py', 'xsdpattern.py', 'hooping.py', 'threads.py', 'web/core.py'];
 
 let py = null, loading = null;
 
@@ -40,7 +40,11 @@ async function load(pyBase) {
   await micropip.install(PYPI);
   progress('Loading the converter…', 94);
   p.FS.mkdirTree('/app/web');
-  await Promise.all(SOURCES.map(async f => {
+  // the converter's Python files, listed by web/build_pages.py
+  const lst = await fetch(new URL('sources.json', pyBase), { cache: 'no-cache' });
+  if (!lst.ok) throw new Error(`sources.json: ${lst.status}`);
+  const sources = await lst.json();
+  await Promise.all(sources.map(async f => {
     const r = await fetch(new URL(f, pyBase), { cache: 'no-cache' });
     if (!r.ok) throw new Error(`${f}: ${r.status}`);
     p.FS.writeFile('/app/' + f, await r.text());
@@ -57,6 +61,10 @@ def _call(fn, *a):
         return json.dumps({'ok': False, 'error': e.message})
 
 _inspect = core.inspect
+_view = core.view_pes
+
+def _export(raw):
+    return core.export(json.loads(raw))
 
 def _clean_and_convert(path, raw):
     return core.convert(path, core.clean_options(json.loads(raw)))
@@ -100,8 +108,16 @@ onmessage = async ({ data: m }) => {
         result = { options: JSON.parse(py.runPython('json.dumps(core.option_schema())')) };
       } else if (m.cmd === 'inspect') {
         result = call('_inspect', writeSvg(m.svg), m.layer || '', m.fills_layer || '', m.mode || 'outlines');
+      } else if (m.cmd === 'view') {
+        const pes = m.pes;
+        if (!(pes instanceof Uint8Array) || pes.length > 15 * 1024 * 1024) throw new Error('The PES file is missing or larger than 15 MB');
+        if (String.fromCharCode(...pes.slice(0, 4)) !== '#PES') throw new Error('This does not look like a PES embroidery file');
+        py.FS.writeFile('/tmp/in.pes', pes);
+        result = call('_view', '/tmp/in.pes');
       } else if (m.cmd === 'convert') {
         result = call('_clean_and_convert', writeSvg(m.svg), JSON.stringify(m.options || {}));
+      } else if (m.cmd === 'export') {
+        result = call('_export', JSON.stringify(m.req || {}));
       } else {
         throw new Error('unknown command ' + m.cmd);
       }

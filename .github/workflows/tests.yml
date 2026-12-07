@@ -1,0 +1,57 @@
+# Checks every pull request:
+#  - unit tests (pytest) on Python 3.11 (as on Windows at home) and 3.13 (as the site build)
+#  - which embroidery files the pull request changes: tests/golden.py runs on the base branch
+#    and on the pull request in the same machine and lists the cases whose output differs.
+#    A refactoring must list none; a new feature lists the modes it meant to change.
+name: Tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.11', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q tests
+
+  output:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Record the output of the base branch
+        run: |
+          cp -r tests /tmp/golden-tests
+          git checkout -q ${{ github.event.pull_request.base.sha }}
+          SVG2PES_ROOT="$GITHUB_WORKSPACE" python /tmp/golden-tests/golden.py record -o /tmp/base.json
+          git checkout -q ${{ github.event.pull_request.head.sha }}
+      - name: Compare with the pull request
+        run: |
+          set +e
+          python tests/golden.py check -o /tmp/base.json | tee /tmp/check.txt
+          {
+            echo '## Embroidery output compared with the base branch'
+            echo '```'
+            grep -v ' ok$' /tmp/check.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

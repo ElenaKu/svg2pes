@@ -46,7 +46,6 @@ direction field). Pure Python (numpy / scipy / scikit-image / opencv-headless /
 pyembroidery). Plain geometry, no AI models.
 """
 import argparse
-import io
 import math
 import os
 import time
@@ -56,8 +55,12 @@ from scipy import ndimage as ndi
 
 import pyembroidery as pe
 
+import common
 import handfill
 import layers
+import outlines
+import pesio
+import raster
 import svg2pes
 
 ROW_SPACING = 0.42      # mm between rows of long-and-short
@@ -682,7 +685,7 @@ def build(args):
     groups = handfill.fill_groups(svg, args.fills_layer)
     opolys = None
     if args.crewel_outline and layers.has_layer(svg, args.layer):
-        opolys, _ = svg2pes.outline_polygons(svg, args.layer)
+        opolys, _ = raster.outline_polygons(svg, args.layer)
     bbox = getattr(args, 'bbox', None)      # set for one hooping of a large design (hooping.py)
     if bbox is None:
         allp = np.vstack([p for _, ps in groups for p in ps] + (list(opolys) if opolys else []))
@@ -698,7 +701,7 @@ def build(args):
     F = Field(T, ppmm)
     inside = cl >= 0
     rng = np.random.default_rng(args.seed)
-    order = sorted(range(len(palette)), key=lambda c: -handfill._lab(palette[c])[0][0])   # light to dark
+    order = sorted(range(len(palette)), key=lambda c: -common.rgb_to_lab(palette[c])[0][0])   # light to dark
     blocks = sew_blocks(cl, order, ppmm)
     open_m = plain_areas(cl, ppmm, getattr(args, 'crewel_pattern', 'auto'))
     open_all = np.zeros(cl.shape, bool)     # open fillings: fabric shows, no overshoot into them
@@ -776,9 +779,9 @@ def build(args):
         col = tuple(int(v) for v in palette[c])
         if pal_hex:
             pat.add_command(pe.COLOR_CHANGE)
-        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'hex': handfill._hex(col),
+        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'hex': common.hex_color(col),
                         'name': f'Thread {len(pal_hex) + 1}'})
-        pal_hex.append(handfill._hex(col)); idx = len(pal_hex) - 1
+        pal_hex.append(common.hex_color(col)); idx = len(pal_hex) - 1
         for ri, run in enumerate(runs):
             if ri > 0:
                 pat.add_command(pe.TRIM)           # between pieces; a colour change cuts anyway
@@ -790,8 +793,8 @@ def build(args):
             sp.append((clean[0][0], clean[0][1], 'jump')); ti_.append(idx)
             xy = np.array([q[:2] for q in clean], float)
             # tie-in and tie-off: without them the trim pulls the tail of the last stitch out
-            clean = ([(q[0], q[1], 'lock') for q in svg2pes.lock(xy, True)[:-1]] + clean
-                     + [(q[0], q[1], 'lock') for q in svg2pes.lock(xy, False)])
+            clean = ([(q[0], q[1], 'lock') for q in pesio.lock(xy, True)[:-1]] + clean
+                     + [(q[0], q[1], 'lock') for q in pesio.lock(xy, False)])
             for x, y, k in clean:
                 pat.add_stitch_absolute(pe.STITCH, (x - cx) * U, (y - cy) * U)
                 sp.append((x, y, k)); ti_.append(idx)
@@ -804,7 +807,7 @@ def build(args):
                     px_ = min(cl.shape[1] - 1, int((a[0] + b[0]) / 2 * ppmm))
                     if later[py_, px_] or under[py_, px_] or (m[py_, px_] and not open_all[py_, px_]):
                         stats['travel_hidden_mm'] += d
-        stats['palette'].append(dict(hex=handfill._hex(col), area_mm2=round(float(m.sum()) / ppmm ** 2, 1),
+        stats['palette'].append(dict(hex=common.hex_color(col), area_mm2=round(float(m.sum()) / ppmm ** 2, 1),
                                      runs=len(runs), spots=bool(is_spot)))
         stats['stitches_planned'] += sum(len(x) - 1 for x in st)
         stats['travel_stitches'] += sum(1 for rr in runs for q in rr if q[2] == 'travel')
@@ -817,12 +820,12 @@ def build(args):
         o = svg2pes.default_options()
         o.update(line='stem', deco_step=2.5, bbox=bbox, pearl=0, size=args.size, layer=args.layer)
         a2 = argparse.Namespace(input=svg, output=None, preview=None, no_preview=True, **o)
-        pat_o, sp_o, st_o, _ = svg2pes.build(a2)
-        col = handfill._hexrgb(args.outline_color)
+        pat_o, sp_o, st_o, _ = outlines.build(a2)
+        col = common.parse_hex(args.outline_color)
         pat.add_command(pe.COLOR_CHANGE)
-        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'hex': handfill._hex(col),
+        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'hex': common.hex_color(col),
                         'name': 'Outline'})
-        pal_hex.append(handfill._hex(col)); k = len(pal_hex) - 1
+        pal_hex.append(common.hex_color(col)); k = len(pal_hex) - 1
         body = [s_ for s_ in pat_o.stitches if (s_[2] & pe.COMMAND_MASK) != pe.END]
         f0 = next(s_ for s_ in body if (s_[2] & pe.COMMAND_MASK) == pe.STITCH)
         pat.add_stitch_absolute(pe.JUMP, f0[0], f0[1])
@@ -831,7 +834,7 @@ def build(args):
         sp.append((sp_o[0][0], sp_o[0][1], 'jump')); ti_.append(k)
         sp.extend(sp_o); ti_.extend([k] * len(sp_o))
         stats['outline_trims'] = st_o['trims']
-        stats['palette'].append(dict(hex=handfill._hex(col), area_mm2=0.0, runs=st_o['runs'], outline=True))
+        stats['palette'].append(dict(hex=common.hex_color(col), area_mm2=0.0, runs=st_o['runs'], outline=True))
         stats['trims'] += st_o['trims']
         stats['blocks'] += 1
     pat.add_command(pe.END)
@@ -850,14 +853,9 @@ def _rgb(cl, palette):
 
 def convert(svg_path, **options):
     """library entry point (same shape as handfill.convert)"""
-    opts = svg2pes.default_options()
-    opts.update(options)
-    args = argparse.Namespace(input=svg_path, output=None, preview=None, no_preview=True, **opts)
+    opts, args = svg2pes.mode_args(svg_path, options)
     pat, sp, ti_, pal_hex, stats, cl, palette, T = build(args)
-    buf = io.BytesIO()
-    stats['threads'] = svg2pes.write_pes(pat, buf, opts['threads'])
-    data = buf.getvalue()
-    stats.update(svg2pes.stitch_stats(pe.read_pes(io.BytesIO(data))))
+    data = pesio.pes_bytes(pat, stats, opts['threads'])
     return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti_, palette=pal_hex,
                 mask=cl >= 0, rgb=_rgb(cl, palette), ppmm=8)
 
@@ -866,8 +864,7 @@ def run_cli(args):
     """svg2pes.py --mode crewel and crewel.py: write the PES and the two previews"""
     out = args.output or os.path.splitext(args.input)[0] + '_crewel.pes'
     pat, sp, ti_, pal_hex, stats, cl, palette, T = build(args)
-    stats['threads'] = svg2pes.write_pes(pat, out, args.threads)
-    stats.update(svg2pes.stitch_stats(pe.read_pes(out)))
+    pesio.save_pes(pat, stats, out, args.threads)
     print(f'wrote {out}')
     print(f"  size {stats['bbox_mm'][0]:.1f} x {stats['bbox_mm'][1]:.1f} mm, {stats['stitches']} stitches, "
           f"{stats['blocks']} colour blocks {' '.join(pal_hex)}")
@@ -876,7 +873,7 @@ def run_cli(args):
     print(f"  open fillings mm2: " + ', '.join(f"{k} {stats[k + '_mm2']}" for k in PATTERN_CHOICES[1:-1]))
     print(f"  needle: at most {stats['needle_hits_max']} hits in one 0.3 mm spot, "
           f"{stats['spots_hit_6plus']} spots hit 6+ times (knot centres)")
-    svg2pes.print_threads(stats)
+    pesio.print_threads(stats)
     if not args.no_preview:
         base = os.path.splitext(args.preview or out)[0]
         if base.endswith('_preview'):

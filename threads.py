@@ -19,6 +19,8 @@ Always check a real shade card before buying: screens differ.
 """
 import numpy as np
 
+import common
+
 BRANDS = {
     # key: (label in lists, PES "brand" field, PES "chart" field)
     'madeira-polyneon': ('Madeira Polyneon 40', 'Madeira', 'Polyneon 40'),
@@ -106,10 +108,6 @@ def _rgb(color):
     return ((color >> 16) & 255, (color >> 8) & 255, color & 255)
 
 
-def _hex(rgb):
-    return '#%02x%02x%02x' % tuple(rgb)
-
-
 def apply(pattern, brand):
     """Set the brand thread on every thread of a pyembroidery pattern (in place).
     Returns the thread list, one entry per colour block in sewing order:
@@ -119,12 +117,12 @@ def apply(pattern, brand):
     for i, th in enumerate(pattern.threadlist):
         rgb = _rgb(th.color)
         if brand in (None, '', 'design'):
-            out.append(dict(n=i + 1, design=_hex(rgb), hex=_hex(rgb), brand='', number='',
+            out.append(dict(n=i + 1, design=common.hex_color(rgb), hex=common.hex_color(rgb), brand='', number='',
                             name=th.description or '', delta_e=0.0))
             continue
         label, pes_brand, chart = BRANDS[brand]
         # the design colour stays the matching key: re-applying gives the same thread
-        design = getattr(th, 'design_hex', None) or _hex(rgb)
+        design = getattr(th, 'design_hex', None) or common.hex_color(rgb)
         num, name, trgb, de = nearest(brand, tuple(int(design[k:k + 2], 16) for k in (1, 3, 5)))
         th.color = (trgb[0] << 16) | (trgb[1] << 8) | trgb[2]
         th.catalog_number = num
@@ -132,7 +130,7 @@ def apply(pattern, brand):
         th.brand = pes_brand
         th.chart = chart
         th.design_hex = design
-        out.append(dict(n=i + 1, design=design, hex=_hex(trgb), brand=label, number=num, name=name,
+        out.append(dict(n=i + 1, design=design, hex=common.hex_color(trgb), brand=label, number=num, name=name,
                         delta_e=round(de, 1)))
     return out
 

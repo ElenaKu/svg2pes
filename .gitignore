@@ -6,3 +6,4 @@ venv/
 *_preview.png
 *.svg
 _site/
+!tests/fixtures/*.svg

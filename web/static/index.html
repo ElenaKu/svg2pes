@@ -59,13 +59,15 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink);
   font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-header { padding: 18px 24px 6px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+header { position: relative; padding: 18px 24px 6px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
 header h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
 header p { margin: 0; color: var(--muted); }
 header .accepts { flex-basis: 100%; margin: 6px 0 2px; font-size: 19px; font-weight: 600; color: var(--ink); }
 header .accepts b { display: inline-block; padding: 1px 9px; margin: 0 2px; border-radius: 6px; background: var(--accent); color: #fff; font-size: 17px; letter-spacing: .02em; }
 header .accepts span { font-weight: 400; color: var(--muted); font-size: 15px; }
 main { display: grid; grid-template-columns: 340px 1fr; gap: 18px; padding: 12px 24px 32px; align-items: start; }
+header .build { position: absolute; top: 6px; right: 10px; font: 11px ui-monospace, Menlo, Consolas, monospace; color: var(--muted); opacity: .45; text-decoration: none; }
+header .build:hover { opacity: 1; }
 @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px 16px 24px; } header { padding: 16px 16px 4px; } }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .panel + .panel { margin-top: 14px; }
@@ -99,6 +101,15 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
   background: #c2185b; border: 3px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); cursor: nwse-resize; touch-action: none; }
 #chartPick .choice { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 4px; font-size: 14px; }
 #chartPick .row2 { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+#tapBar { display: none; gap: 6px; align-items: center; flex-wrap: wrap; margin: -2px 0 10px; font-size: 13.5px; }
+#tapBar.on { display: flex; }
+#tapBar .hint { margin: 0; flex-basis: 100%; }
+#tapBar .sep { width: 1px; align-self: stretch; background: var(--line, #ddd); margin: 0 3px; }
+#tapBtn[aria-pressed=true] { background: #c2185b; color: #fff; border-color: #c2185b; }
+#cv.tap { cursor: pointer; }
+#editRow { display: none; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+#editRow.on { display: flex; }
+#editRow .hint { margin: 0; }
 #thumbLayers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 #thumbLayers button[aria-pressed=true] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
 .field { margin: 12px 0 0; }
@@ -152,7 +163,9 @@ button.small { padding: 4px 9px; font-size: 13px; }
 .msgs .warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
 .msgs .err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
 .msgs .ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
-.dl { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.dl { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
+.dl label.fmt { display: flex; gap: 6px; align-items: center; font-size: 14px; white-space: nowrap; }
+.dl .hint { flex-basis: 100%; }
 .dl button.go { background: var(--ok); border-color: var(--ok); color: #fff; font-weight: 600; }
 footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
 #about { max-width: 900px; padding: 4px 24px 28px; color: var(--ink); }
@@ -170,19 +183,20 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
 <header>
   <h1>SVG → PES embroidery converter</h1>
   <p>Free and online: SVG line art to a Brother PES file in running stitch, with no jumps</p>
-  <div class="accepts">Accepts <b>SVG</b> drawings and <b>XSD</b> cross-stitch charts <span>(Pattern Maker)</span></div>
+  <div class="accepts">Accepts <b>SVG</b> drawings and <b>XSD</b> cross-stitch charts <span>(Pattern Maker)</span>, opens <b>PES</b> to view</div>
+  <!--BUILD-->
 </header>
 <main>
   <section>
     <div class="panel">
       <h2>1. File</h2>
-      <div id="drop" tabindex="0" role="button" aria-label="Choose an SVG file or a cross-stitch chart">
-        <strong id="fname">Drop an SVG or XSD file here</strong>
+      <div id="drop" tabindex="0" role="button" aria-label="Choose an SVG file, a cross-stitch chart or a PES embroidery file">
+        <strong id="fname">Drop an SVG, XSD or PES file here</strong>
         <span id="fsub">or tap to choose one</span>
       </div>
       <!-- no "accept" filter: phones grey out .xsd (it has no registered file type); the file is checked after picking -->
       <input type="file" id="file">
-      <div class="hint" id="dropHint">Also reads hand cross-stitch charts from Pattern Maker (.xsd)</div>
+      <div class="hint" id="dropHint">Also reads hand cross-stitch charts from Pattern Maker (.xsd) and opens ready PES embroidery files to look at them</div>
       <div class="row2" id="shapes" role="group" aria-label="Ready-made lace frames">
         <span class="hint" style="margin:0">No drawing? Lace frame:</span>
         <button class="small" type="button" data-shape="oval">Oval</button>
@@ -201,6 +215,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
             <label><input type="radio" name="chartFit" value="part" checked> <span id="cfPart">Sew a part of the chart</span></label>
             <label><input type="radio" name="chartFit" value="whole"> <span id="cfWhole">Sew the whole chart with smaller crosses</span></label>
             <label><input type="radio" name="chartFit" value="hoop"> <span id="cfHoop">Sew the whole chart in several hoopings</span></label>
+            <label><input type="radio" name="chartFit" value="tiles"> <span id="cfTiles">Sew the whole chart as separate squares, join them by hand</span></label>
           </div>
           <div class="row2" id="cfTools">
             <button class="small" type="button" id="cfSmaller" title="Smaller part, bigger crosses">Smaller part</button>
@@ -217,6 +232,11 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
       </div>
       <div id="fileCap"><strong id="capName"></strong> <span id="capSub"></span>
         <div id="capHint">Tap the picture to choose another file</div></div>
+      <div id="editRow">
+        <button class="small" type="button" id="editBtn" title="Remove what should not be embroidered, or give chosen areas a stitch style of their own (appliqué, satin, tatami)">✂ Remove parts or set style…</button>
+        <span class="hint" id="editNote"></span>
+        <button class="small" type="button" id="editUndo" style="display:none" title="Go back to the file as it was uploaded">Use original</button>
+      </div>
       <button class="primary" id="go" disabled>Convert</button>
       <div class="hint" id="loadState" style="display:none" role="status"></div>
     </div>
@@ -257,12 +277,15 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         </div>
         <label><input type="checkbox" id="showHoop" checked> hoop</label>
         <label><input type="checkbox" id="showSrc"> source</label>
+        <button class="small" id="tapBtn" type="button" style="display:none" aria-pressed="false"
+          title="Tap areas of the embroidery and give them their own stitch style: appliqué, satin or tatami">✎ Stitch styles</button>
         <span class="spacer"></span>
         <button class="small" id="fit" title="Mouse wheel: zoom, drag: pan">Fit</button>
       </div>
+      <div id="tapBar" role="group" aria-label="Stitch style for the tapped areas"></div>
       <div id="stage">
         <canvas id="cv"></canvas>
-        <div id="empty">Load an SVG and press “Convert”.<br>The embroidery preview will appear here.</div>
+        <div id="empty">Load an SVG and press “Convert”, or open a PES file.<br>The embroidery preview will appear here.</div>
         <div id="busy"><div><div class="spin"></div><span id="busyText">Converting…</span></div></div>
       </div>
       <div class="player">
@@ -277,8 +300,20 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
       <ul class="msgs" id="msgs"></ul>
       <div class="stats" id="stats"><div class="hint">Nothing converted yet.</div></div>
       <div class="dl">
+        <label class="fmt">File format
+          <select id="fmt" aria-describedby="fmtHint">
+            <option value="pes">PES: Brother, Baby Lock</option>
+            <option value="dst">DST: Tajima, and almost every machine</option>
+            <option value="jef">JEF: Janome, Elna</option>
+            <option value="exp">EXP: Melco, Bernina</option>
+            <option value="vp3">VP3: Husqvarna Viking, Pfaff</option>
+            <option value="xxx">XXX: Singer</option>
+            <option value="pec">PEC: older Brother machines</option>
+          </select>
+        </label>
         <button class="go" id="dlPes" disabled>Download PES</button>
         <button id="dlPng" disabled>Download preview PNG</button>
+        <div class="hint" id="fmtHint"></div>
       </div>
     </div>
   </section>
@@ -293,6 +328,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
     <li>Choose an SVG file: line art, a coloring page, a logo outline or a drawing exported from Inkscape or Illustrator.</li>
     <li>Pick your hoop (4×4″, 5×7″, 6×10″, 8×8″, 8×12″ or a custom size) and a stitch style.</li>
     <li>Press Convert, check the preview and download the PES file for your embroidery machine.</li>
+    <li>Already have a PES file? Open it to see the stitches, the route, the threads, trims and jumps.</li>
   </ul>
   <h2>Stitch styles</h2>
   <ul>
@@ -311,7 +347,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
     <dt>Is my SVG uploaded to a server?</dt>
     <dd>No. The conversion runs in your browser; the first visit downloads the converter once, which can take a minute.</dd>
     <dt>Which machines and programs open the files?</dt>
-    <dd>The output is PES version 6: Brother and Baby Lock machines, PE-Design, Embrilliance and Ink/Stitch.</dd>
+    <dd>PES version 6 by default: Brother and Baby Lock machines, PE-Design, Embrilliance and Ink/Stitch. Next to the Download button you can also choose DST (Tajima and almost every machine), JEF (Janome, Elna), EXP (Melco, Bernina), VP3 (Husqvarna Viking, Pfaff), XXX (Singer) or PEC.</dd>
     <dt>How can I send feedback?</dt>
     <dd>Ideas, problems and examples are welcome: <a href="https://github.com/ElenaKu/svg2pes/issues/new?template=feedback.md">send feedback on GitHub</a> (a free GitHub account is needed).</dd>
     <dt>What kind of SVG works best?</dt>
@@ -324,900 +360,6 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
   · <a href="https://github.com/ElenaKu/svg2pes">Source code on GitHub</a></p>
 
 <script src="static/config.js"></script>
-<script>
-'use strict';
-const $ = id => document.getElementById(id);
-const fmt = (v, d = 1) => Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-const int = v => Number(v).toLocaleString('en-US');
-const MARGIN = 2.5;           // mm free on each side of the hoop field
-const BRIDGE_NONE = 1000;     // "no jumps" value of --bridge
-
-let schema = [], file = null, aspect = null, layers = [], result = null;
-let view = 'thread', sizeTouched = false;
-
-// ------------------------------------------------------------------ backend
-// 'server': FastAPI (web/app.py). 'browser': the same Python converter in Pyodide,
-// in a Web Worker (static/worker.js); used on GitHub Pages, where there is no server.
-// static/config.js sets window.SVG2PES; ?backend=browser&py=...&static=... override it.
-const CFG = Object.assign({ backend: 'server', py: 'py/', static: 'static/' }, window.SVG2PES || {});
-for (const [k, v] of new URLSearchParams(location.search)) if (k in CFG) CFG[k] = v;
-const BROWSER = CFG.backend === 'browser';
-let worker = null, wseq = 0, pyReady = false, pyLoad = '';
-const wwait = {};
-
-function startWorker() {
-  worker = new Worker(CFG.static + 'worker.js');
-  worker.onmessage = ({ data: m }) => {
-    if (m.progress !== undefined) {
-      pyLoad = m.pct >= 100 ? '' : `${m.progress} ${m.pct}%`;
-      showLoad();
-      return;
-    }
-    const w = wwait[m.id]; delete wwait[m.id];
-    if (w) m.ok ? w.resolve(m.result) : w.reject(new Error(m.error));
-  };
-  worker.onerror = e => { pyLoad = ''; showLoad('Could not start the program: ' + (e.message || 'error')); };
-  wcall('init', { pyBase: new URL(CFG.py, location.href).href })
-    .then(() => { pyReady = true; showLoad(); })
-    .catch(e => showLoad(e.message));
-}
-function wcall(cmd, args = {}) {
-  return new Promise((resolve, reject) => {
-    const id = ++wseq; wwait[id] = { resolve, reject };
-    worker.postMessage(Object.assign({ id, cmd }, args));
-  });
-}
-function showLoad(err) {
-  const el = $('loadState');
-  if (!el) return;
-  const t = err || (pyLoad ? `${pyLoad}. The first time takes up to a minute; after that the program loads from the cache.` : '');
-  el.textContent = t; el.style.display = t ? '' : 'none';
-  el.style.color = err ? 'var(--err)' : '';
-}
-
-const api = BROWSER ? {
-  async options() {
-    try {                                  // pre-built at deploy time, so the form shows at once
-      const r = await fetch(CFG.static + 'options.json');
-      if (r.ok) return await r.json();
-    } catch (e) { /* fall back to Python */ }
-    return wcall('options');
-  },
-  async inspect(f, layer, fills_layer, mode) {
-    return wcall('inspect', { svg: await fileData(f), layer, fills_layer, mode });
-  },
-  async convert(f, options) {
-    return wcall('convert', { svg: await fileData(f), options });
-  },
-} : {
-  async options() { return (await fetch('api/options')).json(); },
-  async inspect(f, layer, fills_layer, mode) {
-    const fd = new FormData(); fd.append('file', f);
-    fd.append('layer', layer); fd.append('fills_layer', fills_layer); fd.append('mode', mode);
-    return post('api/inspect', fd);
-  },
-  async convert(f, options) {
-    const fd = new FormData(); fd.append('file', f); fd.append('options', JSON.stringify(options));
-    return post('api/convert', fd);
-  },
-};
-// cross-stitch charts (.xsd) are binary: sent to the worker as bytes, SVGs as text
-// a chart is recognised by its first bytes (phones may hand over files without the .xsd ending)
-const isChart = f => f._chart !== undefined ? f._chart : /\.xsd$/i.test(f.name);
-async function fileData(f) { return isChart(f) ? new Uint8Array(await f.arrayBuffer()) : f.text(); }
-async function post(url, fd) {
-  const r = await fetch(url, { method: 'POST', body: fd });
-  const j = await r.json().catch(() => ({ detail: r.statusText }));
-  if (!r.ok) throw new Error(j.detail || r.statusText);
-  return j;
-}
-if (BROWSER) {
-  $('foot').textContent = 'Everything runs right in your browser; files are never uploaded anywhere. '
-    + 'The first visit downloads the program (about 60 MB), after that it loads from the cache.';
-  startWorker();
-}
-
-// ------------------------------------------------------------------ options
-function store(k, v) { try { localStorage.setItem('svg2pes.' + k, JSON.stringify(v)); } catch (e) {} }
-function load(k) { try { const v = localStorage.getItem('svg2pes.' + k); return v == null ? undefined : JSON.parse(v); } catch (e) { return undefined; } }
-
-function inputFor(o) {
-  const w = inputFor1(o);
-  if (o.modes) w.dataset.modes = o.modes.join(' ');
-  return w;
-}
-
-function inputFor1(o) {
-  const wrap = document.createElement('div');
-  wrap.className = 'field';
-  const id = 'opt_' + o.name;
-  let el;
-  if (o.name === 'bridge') return bridgeField(o);
-  if (o.name === 'layer' || o.name === 'fills_layer') {
-    el = document.createElement('select'); el.id = id;
-    el.innerHTML = `<option value="${o.default}">${o.default}</option>`;
-  } else if (o.kind === 'bool') {
-    wrap.innerHTML = `<label class="radios"><span style="display:flex;gap:8px"><input type="checkbox" id="${id}"> ${o.label}</span></label>`;
-    const cb = wrap.querySelector('input'); cb.checked = !!o.default;
-    if (o.hint) wrap.insertAdjacentHTML('beforeend', `<div class="hint">${o.hint}</div>`);
-    return wrap;
-  } else if (o.kind === 'choice') {
-    el = document.createElement('select'); el.id = id;
-    for (const c of o.choices) el.add(new Option((o.choice_labels || {})[c] || c, c));
-    el.value = o.default;
-  } else {
-    el = document.createElement('input'); el.id = id;
-    el.type = o.kind === 'number' ? 'number' : 'text';
-    if (o.kind === 'number') { el.step = o.integer ? '1' : 'any'; el.min = '0'; }
-    if (o.default === null) el.placeholder = 'default';
-    el.value = o.default === null ? '' : o.default;
-  }
-  wrap.innerHTML = `<label for="${id}">${o.label}</label>`;
-  wrap.appendChild(el);
-  if (o.hint) wrap.insertAdjacentHTML('beforeend', `<div class="hint">${o.hint}</div>`);
-  return wrap;
-}
-
-function bridgeField(o) {
-  const wrap = document.createElement('div');
-  wrap.className = 'field';
-  wrap.innerHTML = `<span class="lbl">Separate pieces</span>
-    <div class="radios">
-      <label><input type="radio" name="bridgeMode" value="none" checked> Join with stitches, no jumps</label>
-      <label><input type="radio" name="bridgeMode" value="1.5"> Only invisible bridges up to 1.5 mm, the rest as jumps with trims</label>
-      <label><input type="radio" name="bridgeMode" value="custom"> Bridges up to <input type="number" id="opt_bridge" value="3" min="0" step="any" style="width:80px;display:inline-block;margin:0 4px"> mm</label>
-    </div>`;
-  return wrap;
-}
-
-function getValue(o) {
-  if (o.name === 'bridge') {
-    const m = document.querySelector('input[name=bridgeMode]:checked').value;
-    return m === 'none' ? BRIDGE_NONE : m === 'custom' ? Number($('opt_bridge').value) : Number(m);
-  }
-  const el = $('opt_' + o.name);
-  if (!el) return o.default;
-  if (o.kind === 'bool') return el.checked;
-  if (o.kind === 'number') return el.value === '' ? null : Number(el.value);
-  return el.value;
-}
-
-function setValue(o, v) {
-  if (o.name === 'bridge') {
-    const mode = v >= 100 ? 'none' : v === 1.5 ? '1.5' : 'custom';
-    document.querySelector(`input[name=bridgeMode][value="${mode}"]`).checked = true;
-    if (mode === 'custom') $('opt_bridge').value = v;
-    return;
-  }
-  const el = $('opt_' + o.name);
-  if (!el || v === undefined) return;
-  if (o.kind === 'bool') el.checked = !!v; else el.value = v === null ? '' : v;
-}
-
-function mode() { return $('opt_mode') ? $('opt_mode').value : 'outlines'; }
-function applyMode() {
-  const m = mode();
-  document.querySelectorAll('[data-modes]').forEach(el => {
-    el.style.display = el.dataset.modes.split(' ').includes(m) ? '' : 'none';
-  });
-}
-
-function collect() {
-  const out = {};
-  for (const o of schema) out[o.name] = getValue(o);
-  out.hoop = hoopField().join('x');           // the hoop for "several hoopings"
-  out.name = baseName();                      // file names inside the ZIP of the hoopings
-  if (chart) out.hoopings = chartBig() && chartFitValue() === 'hoop';
-  return out;
-}
-function hoopings() { return chart ? chartBig() && chartFitValue() === 'hoop' : !!($('opt_hoopings') && $('opt_hoopings').checked); }
-
-async function initOptions() {
-  schema = (await api.options()).options;
-  for (const o of schema) (o.primary ? $('primary') : $('advanced')).appendChild(inputFor(o));
-  const saved = load('opts') || {};
-  for (const o of schema) if (o.name !== 'layer' && o.name !== 'fills_layer' && o.name !== 'size' && saved[o.name] !== undefined) setValue(o, saved[o.name]);
-  const hoop = load('hoop'); if (hoop) { $('hoop').value = hoop.sel; $('hoopW').value = hoop.w; $('hoopH').value = hoop.h; }
-  $('hoopCustom').style.display = $('hoop').value === 'custom' ? 'flex' : 'none';
-  $('opt_size').addEventListener('input', () => { sizeTouched = true; chartLayout(); });
-  if ($('opt_hoopings')) $('opt_hoopings').addEventListener('change', () => {
-    if (!$('opt_hoopings').checked) fitSize();
-    else if (!chart) { const [W, H] = hoopField(); $('opt_size').value = Math.round(Math.max(W, H) * 1.8); sizeTouched = true; }
-  });
-  if ($('opt_cross')) $('opt_cross').addEventListener('input', () => { if (chart) { chart.c = crossMax(); centerFrame(); chartLayout(); } });
-  $('opt_layer').addEventListener('change', () => inspect());
-  if ($('opt_fills_layer')) $('opt_fills_layer').addEventListener('change', () => inspect());
-  if ($('opt_mode')) $('opt_mode').addEventListener('change', () => { applyMode(); inspect(); });
-  applyMode();
-  fitSize();
-}
-
-function hoopField() {
-  if ($('hoop').value === 'custom') return [Number($('hoopW').value) || 100, Number($('hoopH').value) || 100];
-  return $('hoop').value.split('x').map(Number);
-}
-
-function fitSize() {
-  if (!chart && hoopings()) return;          // several hoopings: the size is the whole design, set by hand
-  const [W, H] = hoopField();
-  const w = W - 2 * MARGIN, h = H - 2 * MARGIN;
-  let s;
-  if (aspect) s = aspect >= 1 ? Math.min(w, h * aspect) : Math.min(h, w / aspect);
-  else s = Math.min(w, h);
-  if ($('opt_size')) { $('opt_size').value = Math.floor(s * 10) / 10; sizeTouched = false; }
-}
-
-['hoop', 'hoopW', 'hoopH'].forEach(id => $(id).addEventListener('input', () => {
-  $('hoopCustom').style.display = $('hoop').value === 'custom' ? 'flex' : 'none';
-  store('hoop', { sel: $('hoop').value, w: $('hoopW').value, h: $('hoopH').value });
-  fitSize(); draw();
-}));
-$('reset').onclick = () => { for (const o of schema) if (o.name !== 'layer' && o.name !== 'fills_layer') setValue(o, o.default); setChartColors(); applyMode(); fitSize(); store('opts', {}); };
-
-// ------------------------------------------------------------------ file
-const drop = $('drop');
-drop.onclick = () => $('file').click();
-drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } };
-drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
-drop.ondragleave = () => drop.classList.remove('over');
-drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) pick(e.dataTransfer.files[0]); };
-$('file').onchange = e => { if (e.target.files[0]) pick(e.target.files[0]); e.target.value = ''; };
-
-// once a file is loaded its picture takes the place of the drop box: a tap on the picture
-// (or dropping a file on it) chooses another file. On a chart, dragging the hoop frame does not.
-function pictureShown(on) {
-  drop.classList.toggle('loaded', on);
-  $('dropHint').style.display = on ? 'none' : '';
-  $('fileCap').classList.toggle('on', on);
-}
-function chooseOnTap(el, wrap) {
-  let down = null;
-  el.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
-  el.addEventListener('click', e => {
-    if (e.target.closest('#hoopFrame')) return;
-    if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;   // a drag, not a tap
-    $('file').click();
-  });
-  wrap.addEventListener('dragover', e => { e.preventDefault(); wrap.classList.add('over'); });
-  wrap.addEventListener('dragleave', () => wrap.classList.remove('over'));
-  wrap.addEventListener('drop', e => { e.preventDefault(); wrap.classList.remove('over'); if (e.dataTransfer.files[0]) pick(e.dataTransfer.files[0]); });
-}
-for (const id of ['thumb', 'chartImg'])
-  $(id).addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
-chooseOnTap($('thumb'), $('thumbWrap'));
-chooseOnTap($('chartBox'), $('chartPick'));
-
-// ready-made lace frames (same shapes as lace.SHAPES in Python): one light colour area
-const SHAPES = {
-  oval: ['-5 -5 90 110', '<ellipse cx="40" cy="50" rx="40" ry="50"/>'],
-  square: ['-5 -5 100 100', '<polygon points="0,0 90,0 90,90 0,90"/>'],
-  rhombus: ['-5 -5 90 110', '<polygon points="40,0 80,50 40,100 0,50"/>'],
-  circle: ['-5 -5 110 110', '<circle cx="50" cy="50" r="50"/>'],
-};
-document.querySelectorAll('#shapes button').forEach(b => b.addEventListener('click', () => {
-  const [vb, el] = SHAPES[b.dataset.shape];
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="${vb}">` +
-              `<g inkscape:groupmode="layer" id="fills" fill="#ece6d6">${el}</g></svg>`;
-  if ($('opt_mode')) { $('opt_mode').value = 'lace'; applyMode(); }
-  // a black cord looks harsh on a cream net: a soft beige unless the colour was changed
-  const oc = $('opt_outline_color');
-  if (oc && (!oc.value || oc.value.toLowerCase() === '#000000')) oc.value = '#c9bda4';
-  pick(new File([svg], b.dataset.shape + '.svg', { type: 'image/svg+xml' }));
-}));
-
-async function pick(f) {
-  let head = new Uint8Array(0);
-  try { head = new Uint8Array(await f.slice(0, 65536).arrayBuffer()); } catch (e) { /* unreadable: inspect reports it */ }
-  f._chart = head[0] === 0x10 && head[1] === 0x05;
-  if (!f._chart && head.length && !new TextDecoder('utf-8', { fatal: false }).decode(head).includes('<svg')) {
-    setMsgs([['err', `“${esc(f.name)}” is not an SVG drawing or an XSD cross-stitch chart. Choose an .svg or .xsd file.`]]);
-    return;
-  }
-  file = f; result = null;
-  $('fname').textContent = f.name;
-  $('fsub').textContent = (f.size / 1024).toFixed(0) + ' KB · tap to choose another';
-  $('capName').textContent = f.name;
-  $('capSub').textContent = '· ' + Math.max(1, Math.round(f.size / 1024)) + ' KB';
-  $('capHint').textContent = 'Tap the picture to choose another file';
-  pictureShown(false);
-  $('go').disabled = false;
-  setMsgs([]);
-  chart = null; chartColors = null; $('chartPick').classList.remove('on');
-  if ($('opt_chart_colors')) $('opt_chart_colors').removeAttribute('max');
-  if ($('opt_hoopings')) { const f = $('opt_hoopings').closest('.field'); f.style.display = ''; applyMode(); }
-  if ($('opt_chart_region')) $('opt_chart_region').value = '';
-  if (isChart(f)) {                         // a cross-stitch chart is always sewn as machine cross-stitch
-    if ($('opt_mode')) { $('opt_mode').value = 'cross'; applyMode(); }
-    $('thumbWrap').classList.remove('on'); $('thumbLayers').innerHTML = ''; thumbSvg = null;
-  } else showThumb(f);
-  inspect(true);
-}
-
-// preview of the uploaded SVG itself, rendered in the browser (as <img>: no scripts run)
-let thumbSvg = null, thumbUrl = null;
-async function showThumb(f) {
-  const want = f;
-  $('thumbWrap').classList.remove('on'); $('thumbLayers').innerHTML = ''; thumbSvg = null;
-  try {
-    const doc = new DOMParser().parseFromString(await f.text(), 'image/svg+xml');
-    if (doc.querySelector('parsererror') || doc.documentElement.localName !== 'svg') throw new Error('bad svg');
-    thumbSvg = doc;
-    const INK = 'http://www.inkscape.org/namespaces/inkscape';
-    const ls = [...doc.querySelectorAll('g')].filter(g => g.getAttributeNS(INK, 'groupmode') === 'layer' && g.id);
-    if (ls.length > 1) {
-      const add = (label, id) => {
-        const b = document.createElement('button'); b.type = 'button'; b.className = 'small';
-        b.textContent = label; b.dataset.layer = id;
-        b.onclick = () => renderThumb(id);
-        $('thumbLayers').appendChild(b);
-      };
-      add('All layers', '');
-      for (const g of ls) add(g.getAttributeNS(INK, 'label') || g.id, g.id);
-    }
-    renderThumb('');
-    $('thumbWrap').classList.add('on');
-    if (want === file) pictureShown(true);
-  } catch (e) { /* the server's inspect reports unreadable files */ }
-}
-function renderThumb(only) {
-  if (!thumbSvg) return;
-  const doc = thumbSvg.cloneNode(true);
-  if (only) for (const g of doc.querySelectorAll('g[id]'))
-    if (g.parentNode && g.getAttributeNS('http://www.inkscape.org/namespaces/inkscape', 'groupmode') === 'layer')
-      g.style.display = (g.id === only || g.querySelector('#' + CSS.escape(only)) || g.closest('#' + CSS.escape(only))) ? '' : 'none';
-  if (thumbUrl) URL.revokeObjectURL(thumbUrl);
-  thumbUrl = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(doc)], { type: 'image/svg+xml' }));
-  $('thumb').src = thumbUrl;
-  for (const b of $('thumbLayers').children) b.setAttribute('aria-pressed', b.dataset.layer === only);
-}
-
-async function inspect(fresh) {
-  if (!file) return;
-  const want = file;
-  try {
-    const j = await api.inspect(file, fresh ? '' : $('opt_layer').value,
-                                fresh || !$('opt_fills_layer') ? '' : $('opt_fills_layer').value, mode());
-    if (want !== file) return;             // another file was picked meanwhile
-    layers = j.layers; aspect = j.aspect;
-    if (j.chart) showChart(j);
-    const sel = $('opt_layer'); sel.innerHTML = '';
-    for (const l of layers) sel.add(new Option(l.label === l.id || l.auto ? l.label : `${l.label} (${l.id})`, l.id));
-    if (!layers.some(l => l.id === j.layer)) sel.add(new Option(j.layer, j.layer));
-    sel.value = j.layer;
-    const fsel = $('opt_fills_layer');
-    if (fsel) {
-      fsel.innerHTML = '';
-      for (const l of layers) fsel.add(new Option(l.label === l.id || l.auto ? l.label : `${l.label} (${l.id})`, l.id));
-      if (!layers.some(l => l.id === j.fills_layer)) fsel.add(new Option(j.fills_layer, j.fills_layer));
-      fsel.value = j.fills_layer;
-    }
-    if (!sizeTouched) fitSize();
-    const lname = ['handfill', 'cross', 'crewel'].includes(mode()) ? j.fills_layer : ['both', 'cross-outline', 'lace'].includes(mode()) ? `${j.fills_layer}" or "${j.layer}` : j.layer;
-    const notes = (j.notes || []).map(n => ['ok', 'Layers: ' + esc(n)]);
-    if (j.chart) setMsgs((j.notes || []).map(n => ['ok', esc(n)]));
-    else if (aspect === null) setMsgs([['warn', `Nothing found in layer "${lname}". Choose another layer.`], ...notes]);
-    else setMsgs(notes);
-  } catch (e) { setMsgs([['err', 'Could not read the file: ' + e.message]]); }
-}
-
-// ------------------------------------------------------------------ chart bigger than the hoop
-// A frame the size of the hoop is dragged over the chart picture; only the cells inside it are
-// sewn (option chart_region, in chart cells). Dragging its corner makes it bigger or smaller:
-// the part always fills the hoop, so a bigger part means smaller crosses, from the "cross size"
-// setting (2 mm) down to CROSS_MIN.
-const CROSS_MIN = 1.0;
-let chart = null;          // {box: [x0, y0, w, h] stitched area in chart cells, fx, fy: frame corner in it, c: cross mm}
-function showChart(j) {
-  chartColors = j.chart_colors || null;
-  setChartColors();
-  chart = { box: j.chart_box, fx: 0, fy: 0, c: crossMax() };
-  $('chartImg').onload = () => { chart.c = crossMax(); centerFrame(); chartLayout(); };
-  $('chartImg').src = j.thumb;
-  $('chartPick').classList.add('on');
-  pictureShown(true);
-}
-// "Merge chart colours down to" starts at the chart's own number of colours (= keep all); lower merges
-let chartColors = null;
-function setChartColors() {
-  const el = $('opt_chart_colors');
-  if (!el || !chartColors) return;
-  el.value = chartColors; el.max = chartColors; el.min = '1';
-}
-function field() { const [W, H] = hoopField(); return [W - 2 * MARGIN, H - 2 * MARGIN]; }
-function crossMax() { return Math.max(CROSS_MIN, Number($('opt_cross') && $('opt_cross').value) || 2); }
-function capAt(c) { const [w, h] = field(); return [Math.max(1, Math.floor(w / c + 1e-6)), Math.max(1, Math.floor(h / c + 1e-6))]; }
-// smallest useful cross: below it the frame would already hold the whole chart
-function crossLow() { const [w, h] = field(); return Math.min(crossMax(), Math.max(CROSS_MIN, Math.min(w / chart.box[2], h / chart.box[3]))); }
-function clampCross() { chart.c = Math.min(crossMax(), Math.max(crossLow(), chart.c)); }
-function chartBig() { const [cw, ch] = capAt(crossMax()); return chart.box[2] > cw || chart.box[3] > ch; }
-function chartFitValue() { return document.querySelector('input[name=chartFit]:checked').value; }
-function partMode() { return chartBig() && chartFitValue() === 'part'; }
-// hoopings a chart needs with crosses of c mm (as hooping.py cuts it: margin on every side, one ring of shared crosses)
-function hoopCount(c) {
-  const [W, H] = hoopField(), m = Number($('opt_hoop_margin') && $('opt_hoop_margin').value) || 5;
-  const lc = Math.floor((W - 2 * m) / c + 1e-6) - 1, lr = Math.floor((H - 2 * m) / c + 1e-6) - 1;
-  if (chart.box[2] <= lc + 1 && chart.box[3] <= lr + 1) return [1, 1];
-  return [Math.max(1, Math.ceil(chart.box[2] / lc - 1e-9)), Math.max(1, Math.ceil(chart.box[3] / lr - 1e-9))];
-}
-function frameSize() { const [cw, ch] = capAt(chart.c); return [Math.min(cw, chart.box[2]), Math.min(ch, chart.box[3])]; }
-function centerFrame() {
-  const [fw, fh] = frameSize();
-  chart.fx = Math.max(0, Math.round((chart.box[2] - fw) / 2)); chart.fy = Math.max(0, Math.round((chart.box[3] - fh) / 2));
-}
-function clampFrame() {
-  const [fw, fh] = frameSize();
-  chart.fx = Math.min(Math.max(0, chart.fx), chart.box[2] - fw); chart.fy = Math.min(Math.max(0, chart.fy), chart.box[3] - fh);
-}
-function partCross() { return Math.floor(chart.c * 100 + 1e-6) / 100; }   // what is sent: never larger than shown
-function chartLayout() {
-  if (!chart) return;
-  clampCross();
-  const big = chartBig(), part = partMode(), cmax = crossMax();
-  const [W, H] = hoopField();
-  const [cw, ch] = capAt(cmax);
-  // the whole chart is sized to --size (longest side), like the converter does
-  const fitWhole = Math.min(cmax, (Number($('opt_size').value) || Math.min(W, H) - 2 * MARGIN) / Math.max(chart.box[2], chart.box[3]));
-  const [fw, fh] = frameSize();
-  $('chartFit').style.display = big ? '' : 'none';
-  $('cfPart').textContent = `Sew a part of the chart: ${fw} × ${fh} crosses of ${fmt(partCross(), 2)} mm`;
-  $('cfWhole').textContent = `Sew the whole chart with smaller crosses (about ${fmt(fitWhole, 2)} mm)`;
-  const [hx, hy] = hoopCount(cmax);
-  $('cfHoop').textContent = `Sew the whole chart in ${hx * hy} hoopings (${hx} × ${hy}) with crosses of ${fmt(cmax)} mm`;
-  if ($('opt_hoopings')) $('opt_hoopings').closest('.field').style.display = 'none';
-  $('cfTools').style.display = part ? '' : 'none';
-  $('capHint').textContent = part ? 'Drag the frame to choose the part; tap the picture outside it to choose another file'
-                                  : 'Tap the picture to choose another file';
-  $('chartHint').textContent = big
-    ? `The chart is ${chart.box[2]} × ${chart.box[3]} crosses; the hoop holds ${cw} × ${ch} crosses of ${fmt(cmax)} mm. `
-      + (part ? `Drag the frame's corner: a bigger part gets smaller crosses (down to ${fmt(Math.max(CROSS_MIN, crossLow()), 2)} mm), a smaller part bigger ones (up to ${fmt(cmax)} mm).` : '')
-    : `The whole chart fits the hoop with crosses of ${fmt(cmax)} mm.`;
-  const img = $('chartImg'), s = img.clientWidth / chart.box[2];
-  const fr = $('hoopFrame'), sh = [0, 1, 2, 3].map(i => $('sh' + i));
-  if (!part) { fr.style.display = 'none'; sh.forEach(e => (e.style.display = 'none')); }
-  else {
-    clampFrame();
-    const L = chart.fx * s, T = chart.fy * s, R = (chart.fx + fw) * s, B = (chart.fy + fh) * s, IW = img.clientWidth, IH = img.clientHeight;
-    Object.assign(fr.style, { display: '', left: L + 'px', top: T + 'px', width: (R - L) + 'px', height: (B - T) + 'px' });
-    const box = (e, l, t, w, h) => Object.assign(e.style, { display: '', left: l + 'px', top: t + 'px', width: Math.max(0, w) + 'px', height: Math.max(0, h) + 'px' });
-    box(sh[0], 0, 0, IW, T); box(sh[1], 0, B, IW, IH - B); box(sh[2], 0, T, L, B - T); box(sh[3], R, T, IW - R, B - T);
-    $('cfPos').textContent = `columns ${chart.box[0] + chart.fx + 1}–${chart.box[0] + chart.fx + fw}, rows ${chart.box[1] + chart.fy + 1}–${chart.box[1] + chart.fy + fh} · ${fmt(fw * partCross(), 0)} × ${fmt(fh * partCross(), 0)} mm`;
-    $('cfCross').textContent = `${fmt(partCross(), 2)} mm`;
-  }
-  if ($('opt_chart_region')) $('opt_chart_region').value = part ? `${chart.box[0] + chart.fx},${chart.box[1] + chart.fy},${fw},${fh}` : '';
-}
-function setCross(c, anchor) {     // anchor: keep this chart point (cells) under the same spot of the frame
-  const [fw0, fh0] = frameSize();
-  const ax = anchor ? anchor[0] : 0, ay = anchor ? anchor[1] : 0;
-  chart.c = c; clampCross();
-  const [fw, fh] = frameSize();
-  chart.fx = Math.round(chart.fx + (fw0 - fw) * ax); chart.fy = Math.round(chart.fy + (fh0 - fh) * ay);
-  chartLayout();
-}
-(() => {
-  const fr = $('hoopFrame'), hd = $('hoopHandle');
-  let start = null, rs = null;
-  fr.addEventListener('pointerdown', e => {
-    if (e.target === hd) return;
-    fr.setPointerCapture(e.pointerId); fr.classList.add('drag');
-    start = { x: e.clientX, y: e.clientY, fx: chart.fx, fy: chart.fy };
-  });
-  fr.addEventListener('pointermove', e => {
-    if (!start) return;
-    const s = $('chartImg').clientWidth / chart.box[2];
-    chart.fx = Math.round(start.fx + (e.clientX - start.x) / s); chart.fy = Math.round(start.fy + (e.clientY - start.y) / s);
-    chartLayout();
-  });
-  const end = () => { start = null; fr.classList.remove('drag'); };
-  fr.addEventListener('pointerup', end); fr.addEventListener('pointercancel', end);
-  // corner handle: the frame grows or shrinks from its top-left corner, the cross size follows
-  hd.addEventListener('pointerdown', e => {
-    e.stopPropagation(); hd.setPointerCapture(e.pointerId);
-    const r = fr.getBoundingClientRect();
-    rs = { x: e.clientX, y: e.clientY, w: r.width, h: r.height, c: chart.c, fx: chart.fx, fy: chart.fy };
-  });
-  hd.addEventListener('pointermove', e => {
-    if (!rs) return;
-    const k = Math.max(0.05, ((rs.w + e.clientX - rs.x) / rs.w + (rs.h + e.clientY - rs.y) / rs.h) / 2);
-    chart.fx = rs.fx; chart.fy = rs.fy;
-    chart.c = rs.c / k; clampCross(); chartLayout();
-  });
-  const rend = () => { rs = null; };
-  hd.addEventListener('pointerup', rend); hd.addEventListener('pointercancel', rend);
-  hd.addEventListener('click', e => e.stopPropagation());
-  // mouse wheel over the frame, two-finger pinch on the picture: same, around the centre
-  fr.addEventListener('wheel', e => { e.preventDefault(); setCross(chart.c * Math.exp(e.deltaY * 0.0015), [0.5, 0.5]); }, { passive: false });
-  const touches = new Map(); let pinch0 = null;
-  $('chartBox').addEventListener('pointerdown', e => { if (e.pointerType === 'touch') touches.set(e.pointerId, [e.clientX, e.clientY]); });
-  $('chartBox').addEventListener('pointermove', e => {
-    if (!touches.has(e.pointerId)) return;
-    touches.set(e.pointerId, [e.clientX, e.clientY]);
-    if (touches.size !== 2 || !partMode()) return;
-    const [a, b] = [...touches.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-    if (!pinch0) { pinch0 = { d, c: chart.c }; start = null; return; }
-    setCross(pinch0.c * pinch0.d / Math.max(10, d), [0.5, 0.5]);
-  });
-  const tend = e => { touches.delete(e.pointerId); if (touches.size < 2) pinch0 = null; };
-  $('chartBox').addEventListener('pointerup', tend); $('chartBox').addEventListener('pointercancel', tend);
-  fr.addEventListener('keydown', e => {
-    if (e.key === '+' || e.key === '=') { e.preventDefault(); setCross(chart.c - 0.05, [0.5, 0.5]); return; }
-    if (e.key === '-' || e.key === '_') { e.preventDefault(); setCross(chart.c + 0.05, [0.5, 0.5]); return; }
-    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (!d) return;
-    e.preventDefault(); const k = e.shiftKey ? 10 : 1;
-    chart.fx += d[0] * k; chart.fy += d[1] * k; chartLayout();
-  });
-  $('cfBigger').onclick = () => setCross(chart.c - 0.1, [0.5, 0.5]);
-  $('cfSmaller').onclick = () => setCross(chart.c + 0.1, [0.5, 0.5]);
-  document.querySelectorAll('input[name=chartFit]').forEach(r => r.addEventListener('change', chartLayout));
-  new ResizeObserver(chartLayout).observe($('chartImg'));
-  ['hoop', 'hoopW', 'hoopH'].forEach(id => $(id).addEventListener('input', () => { if (chart) { clampFrame(); chartLayout(); } }));
-})();
-
-// ------------------------------------------------------------------ convert
-$('go').onclick = async () => {
-  if (!file) return;
-  if (chart) chartLayout();               // writes the chosen part into the options
-  const opts = collect();
-  store('opts', Object.assign({}, opts, { chart_region: '' }));
-  if (chart && partMode()) opts.cross = partCross();   // the part fills the hoop with the frame's cross size
-  $('go').disabled = true; $('busy').classList.add('on');
-  const t0 = Date.now();
-  let t1 = BROWSER && !pyReady ? 0 : t0;     // conversion time excludes loading the program
-  const tick = setInterval(() => {
-    if (!t1 && pyReady) t1 = Date.now();
-    $('busyText').textContent = !t1 ? (pyLoad || 'Loading the program…')
-      : `Converting… ${Math.round((Date.now() - t1) / 1000)} s`;
-  }, 500);
-  try {
-    const j = await api.convert(file, opts);
-    result = j; result.secs = (Date.now() - (t1 || t0)) / 1000;
-    $('empty').style.display = 'none';
-    const n = j.path.x.length;
-    $('prog').max = n; $('prog').value = n; $('prog').disabled = false; $('play').disabled = false;
-    $('dlPes').disabled = false; $('dlPng').disabled = false;
-    $('dlPes').textContent = j.hoopings ? 'Download all hoopings (ZIP)' : 'Download PES';
-    maskImg = null;
-    if (j.mask) { maskImg = new Image(); maskImg.onload = draw; maskImg.src = j.mask; }
-    showStats(); resetView(); draw();
-    // on a phone the preview is below the settings: bring it into view
-    if (window.matchMedia("(max-width: 900px)").matches) $("stage").scrollIntoView({ behavior: "smooth", block: "start" });
-  } catch (e) {
-    setMsgs([['err', e.message]]);
-  } finally {
-    clearInterval(tick); $('busyText').textContent = 'Converting…';
-    $('busy').classList.remove('on'); $('go').disabled = false;
-  }
-};
-
-function colWord(n) { return n === 1 ? 'colour' : 'colours'; }
-function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
-function setMsgs(list) { $('msgs').innerHTML = list.map(([c, t]) => `<li class="${c}">${t}</li>`).join(''); }
-
-function showHoopings() {
-  const hp = result.hoopings, [W, H] = hp.field, parts = hp.parts;
-  const st = parts.reduce((a, p) => a + p.stitches, 0);
-  const tiles = [
-    [int(parts.length), `hoopings (${hp.grid[0]} × ${hp.grid[1]}) in the ${W}×${H} mm hoop`],
-    [`${fmt(hp.size_mm[0], 0)} × ${fmt(hp.size_mm[1], 0)}`, 'whole design, mm'],
-    [int(st), 'stitches in all parts'],
-    ...(hp.cross_mm ? [[fmt(hp.cross_mm), 'cross size, mm']] : []),
-  ];
-  const rows = parts.map(p => `<tr><td><b>${p.number}</b></td><td>${esc(p.file)}</td>`
-    + `<td>x ${fmt(p.centre[0])}, y ${fmt(p.centre[1])}</td><td>${fmt(p.bbox_mm[0], 0)}×${fmt(p.bbox_mm[1], 0)}</td>`
-    + `<td>${p.design_trims}</td><td>${p.checks ? 'closing legs' : p.marks ? '“+” marks' : '—'}</td>`
-    + `<td><button class="small" data-part="${p.number - 1}">PES</button></td></tr>`).join('');
-  $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('')
-    + `<div style="grid-column:1/-1;overflow-x:auto"><table class="parts"><tr><th>#</th><th>file</th><th>hoop centre, mm from the top-left corner</th>`
-    + `<th>size, mm</th><th>trims</th><th>check at the start</th><th></th></tr>${rows}</table></div>`
-    + `<div style="grid-column:1/-1"><a href="${hp.plan}" target="_blank" download="${esc(baseName())}_hoopings.png">`
-    + `<img src="${hp.plan}" alt="Plan of the hoopings: order, where the hoop goes, checks" style="width:100%;border:1px solid #ddd;border-radius:6px"></a>`
-    + `<div class="hint">The plan to print: sewing order, where the hoop centre goes for each part, and how to check the position. It is in the ZIP too.</div></div>`
-    + threadTable(parts.flatMap(p => p.threads || []).filter((t, i, a) => a.findIndex(u => u.number === t.number) === i)
-      .map((t, i) => ({ ...t, n: i + 1 })));
-  $('stats').querySelectorAll('button[data-part]').forEach(b => b.onclick = () => {
-    const p = parts[Number(b.dataset.part)];
-    download(new Blob([b64bytes(p.pes)], { type: 'application/octet-stream' }), p.file);
-  });
-  const msgs = [['ok', `Done in ${fmt(result.secs, 0)} s. ${parts.length} hoopings, one PES file each, sewn in the order of their numbers. Every part after the first starts with a check of its position and a stop.`]];
-  for (const p of parts) if (!p.fits) msgs.push(['err', `Part ${p.number} is ${fmt(p.bbox_mm[0])}×${fmt(p.bbox_mm[1])} mm and does not fit the ${W}×${H} mm hoop. Make the margin smaller.`]);
-  for (const p of parts) if (p.design_trims > 10) msgs.push(['warn', `Part ${p.number} has ${p.design_trims} jumps with trims.` + (hp.cross_mm ? ' Fewer thread colours (Advanced) means fewer trims.' : '')]);
-  for (const n of result.stats.layer_notes || []) msgs.push(['ok', 'Layers: ' + esc(n)]);
-  setMsgs(msgs);
-}
-// thread brand (Advanced: "Thread brand"): the threads in sewing order and the spools to buy
-function threadTable(threads) {
-  if (!threads || !threads.length || !threads[0].brand) return '';
-  const buy = new Map();
-  for (const t of threads) if (!buy.has(t.number)) buy.set(t.number, t);
-  const rows = threads.map(t => `<tr><td>${t.n}</td><td><i class="sw" style="background:${t.design}"></i></td>`
-    + `<td><i class="sw" style="background:${t.hex}"></i></td><td><b>${esc(t.number)}</b> ${esc(t.name)}</td>`
-    + `<td>${t.delta_e < 3 ? 'very close' : t.delta_e < 7 ? 'close' : 'noticeably different'}</td></tr>`).join('');
-  return `<div style="grid-column:1/-1;overflow-x:auto"><table class="parts"><tr><th>#</th><th>design</th>`
-    + `<th>thread</th><th>${esc(threads[0].brand)}</th><th>match</th></tr>${rows}</table>`
-    + `<div class="hint">To buy: ${buy.size} spool(s) of ${esc(threads[0].brand)}: `
-    + [...buy.values()].map(t => `<b>${esc(t.number)}</b> ${esc(t.name)}`).join(', ')
-    + '. Screen colours are approximate: check a real shade card.</div></div>';
-}
-function b64bytes(b64) {
-  const bin = atob(b64), u8 = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-  return u8;
-}
-
-function showStats() {
-  if (result.hoopings) return showHoopings();
-  const s = result.stats;
-  const [bw, bh] = s.bbox_mm;
-  const [W, H] = hoopField();
-  const fits = (bw <= W && bh <= H);
-  const minutes = s.stitches / 600 + s.trims * 0.1 + (s.colors > 1 ? (s.colors - 1) * 0.5 : 0);
-  const pal = result.path.palette;
-  const tiles = pal ? [
-    [int(s.stitches), 'stitches'],
-    [pal.map(h => `<i class="sw" style="background:${h}"></i>`).join(''), `${s.colors} thread ${colWord(s.colors)}, in sewing order`],
-    [int(s.jumps), 'jumps with trims'],
-    [`${fmt(bw)} × ${fmt(bh)}`, 'size, mm'],
-    ...(s.crosses ? [[int(s.crosses), `crosses of ${fmt(s.cross_mm)} mm, grid ${s.grid[0]} × ${s.grid[1]}`]] : []),
-    s.crosses ? [fmt(s.travel_mm / 10, 0), 'travel between pieces, cm, all of it hidden under crosses']
-      : [fmt(s.travel_mm / 10, 0), `travel, cm (${fmt((s.travel_hidden_mm || 0) / 10, 0)} of it under later colours)`],
-    [`${fmt(s.min_len)} / ${fmt(s.median_len)} / ${fmt(s.max_len)}`, 'stitch min / median / max, mm'],
-    [`≈ ${Math.max(1, Math.round(minutes))} min`, 'sewing time (600 st/min)'],
-  ] : [
-    [int(s.stitches), 'stitches'],
-    [int(s.jumps), 'jumps and trims'],
-    [`${fmt(bw)} × ${fmt(bh)}`, 'size, mm'],
-    [fmt(s.total_mm / 1000, 2), 'line length, m'],
-    [fmt(s.double_mm / 1000, 2), 'of it double pass, m'],
-    [`${int(s.bridges)}`, `bridges (${fmt(s.bridge_mm / 10, 0)} cm)`],
-    [`${fmt(s.min_len)} / ${fmt(s.median_len)} / ${fmt(s.max_len)}`, 'stitch min / median / max, mm'],
-    [int(s.short_lt_1mm), 'stitches shorter than 1 mm'],
-    [`≈ ${Math.max(1, Math.round(minutes))} min`, 'sewing time (600 st/min)'],
-  ];
-  if (s.stops) tiles.push([int(s.stops), 'machine stops (appliqué)']);
-  $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('')
-    + threadTable(s.threads);
-  const msgs = [];
-  if (!fits) msgs.push(['err', `The ${fmt(bw)}×${fmt(bh)} mm design does not fit the ${W}×${H} mm hoop. Reduce the size.`]);
-  if (pal) msgs.push(['ok', `Done in ${fmt(result.secs, 0)} s. ${s.colors} ${colWord(s.colors)}; the machine will stop ${s.colors - 1} time(s) for a thread change. Jumps with trims: ${s.jumps}.`]);
-  else if (s.jumps === 0) msgs.push(['ok', `Done in ${fmt(result.secs, 0)} s. No jumps: everything is sewn in one continuous thread.`]);
-  else msgs.push(['warn', `Done in ${fmt(result.secs, 0)} s. Jumps with trims: ${s.jumps}. They are shown as red dashes on the route.`]);
-  for (const n of s.layer_notes || []) msgs.push(['ok', 'Layers: ' + esc(n)]);
-  if (s.chart) {
-    msgs.push(['ok', `Chart ${s.chart[0]} × ${s.chart[1]}: ${int(s.crosses)} crosses` + (s.back_stitches ? `, ${int(s.back_stitches)} back stitches sewn on top as running stitch` : '')
-      + (s.knots ? `, ${int(s.knots)} french knots` : '') + '.']);
-    if (s.blends) msgs.push(['ok', `${s.blends} blend(s): every blended cross is sewn with both of its threads, one after the other (Advanced: “Blends in charts”).`]);
-    if (s.chart_region) msgs.push(['ok', `Part of the chart: columns ${s.chart_region[0] + 1}–${s.chart_region[0] + s.chart_region[2]}, rows ${s.chart_region[1] + 1}–${s.chart_region[1] + s.chart_region[3]}.`]);
-    if (s.cross_fitted) msgs.push(['warn', `Crosses were made ${fmt(s.cross_mm, 2)} mm so the chart fits the hoop. A bigger hoop gives bigger crosses (up to the “size of one cross” setting).`]);
-    if (s.jumps > 10) msgs.push(['warn', `Many trims (${s.jumps}). Fewer thread colours (Advanced: “merge chart colours”) means fewer trims; 6 or fewer colours also gets the best sewing order.`]);
-  }
-  if (s.stops) msgs.push(['warn', `Appliqué: the machine will stop ${s.stops} time(s) so you can place and trim the fabric. Stops are marked on the route with purple squares.`]);
-  setMsgs(msgs);
-}
-
-function download(blob, name) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
-const baseName = () => (file ? file.name.replace(/\.(svg|xsd)$/i, '') : 'design');
-$('dlPes').onclick = () => {
-  if (result.hoopings) {
-    download(new Blob([b64bytes(result.hoopings.zip)], { type: 'application/zip' }), baseName() + '_hoopings.zip');
-    return;
-  }
-  const bin = atob(result.pes), u8 = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-  download(new Blob([u8], { type: 'application/octet-stream' }), baseName() + '.pes');
-};
-$('dlPng').onclick = () => cv.toBlob(b => download(b, baseName() + (view === 'route' ? '_route' : '') + '.png'));
-
-// ------------------------------------------------------------------ preview
-const cv = $('cv'), ctx = cv.getContext('2d');
-let maskImg = null, zoom = 1, panX = 0, panY = 0, base = 1;
-const COLORS = {
-  dup: '#d81b9a', bridge: '#00a83a', jump: '#e53935', travel: '#fb8c00',
-  underlay: '#b0aaa2', satin: '#262626', tatami: '#3a3a3a',
-  deco: '#262626', fill: '#3a3a3a', applique: '#00897b',
-};
-const LEGEND_TEXT = {
-  run: 'sewing order (blue → red)', dup: 'double pass', bridge: 'bridge', jump: 'jump',
-  travel: 'travel', underlay: 'underlay', satin: 'satin', tatami: 'tatami',
-  deco: 'decorative line', fill: 'pattern fill', applique: 'appliqué',
-};
-
-function turbo(t) {   // compact rainbow for stitch order
-  const h = 250 - 250 * t;
-  return `hsl(${h} 85% 45%)`;
-}
-
-function resize() {
-  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
-  draw();
-}
-new ResizeObserver(resize).observe($('stage'));
-
-function worldBox() {
-  const [cw, ch] = result.canvas_mm;
-  if (result.hoopings) {
-    const [W, H] = result.hoopings.field, show = $('showHoop').checked;
-    let x0 = 0, y0 = 0, x1 = cw, y1 = ch;
-    if (show) for (const p of result.hoopings.parts) {
-      x0 = Math.min(x0, p.centre[0] - W / 2); y0 = Math.min(y0, p.centre[1] - H / 2);
-      x1 = Math.max(x1, p.centre[0] + W / 2); y1 = Math.max(y1, p.centre[1] + H / 2);
-    }
-    return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0 + 6, h: y1 - y0 + 6 };
-  }
-  const [W, H] = hoopField();
-  const w = $('showHoop').checked ? Math.max(cw, W) : cw, h = $('showHoop').checked ? Math.max(ch, H) : ch;
-  return { cx: cw / 2, cy: ch / 2, w: w + 6, h: h + 6 };
-}
-function resetView() { zoom = 1; panX = 0; panY = 0; }
-
-function transform() {
-  const b = worldBox();
-  base = Math.min(cv.width / b.w, cv.height / b.h);
-  const k = base * zoom;
-  return { k, ox: cv.width / 2 + panX - b.cx * k, oy: cv.height / 2 + panY - b.cy * k };
-}
-
-function draw() {
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#fbfaf8'; ctx.fillRect(0, 0, cv.width, cv.height);
-  if (!result) return;
-  const { k, ox, oy } = transform();
-  ctx.setTransform(k, 0, 0, k, ox, oy);
-  const [cw, ch] = result.canvas_mm;
-  const P = result.path, n = Number($('prog').value), kinds = P.kinds;
-  const dpr = window.devicePixelRatio || 1;
-  if ($('showHoop').checked && result.hoopings) {
-    const [W, H] = result.hoopings.field;
-    const PC = ['#c2185b', '#1976d2', '#388e3c', '#f57c00', '#7b1fa2', '#00838f', '#5d4037', '#c62828', '#303f9f'];
-    ctx.setLineDash([6 / k * dpr, 4 / k * dpr]); ctx.lineWidth = 1.2 * dpr / k;
-    for (const p of result.hoopings.parts) {
-      const col = PC[(p.number - 1) % PC.length], [x, y] = p.centre;
-      ctx.strokeStyle = col; roundRect(x - W / 2, y - H / 2, W, H, 8);
-      ctx.fillStyle = col; ctx.font = `bold ${14 * dpr / k}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(String(p.number), x, y);
-    }
-    ctx.setLineDash([]);
-  } else if ($('showHoop').checked) {
-    const [W, H] = hoopField();
-    ctx.strokeStyle = '#9e9890'; ctx.lineWidth = 1.2 * dpr / k; ctx.setLineDash([6 / k * dpr, 4 / k * dpr]);
-    roundRect(cw / 2 - W / 2, ch / 2 - H / 2, W, H, 8);
-    ctx.setLineDash([]);
-    ctx.strokeStyle = '#d6d0c8'; ctx.lineWidth = 0.6 * dpr / k;
-    ctx.beginPath(); ctx.moveTo(cw / 2 - 4, ch / 2); ctx.lineTo(cw / 2 + 4, ch / 2);
-    ctx.moveTo(cw / 2, ch / 2 - 4); ctx.lineTo(cw / 2, ch / 2 + 4); ctx.stroke();
-  }
-  if (maskImg && ($('showSrc').checked || view === 'route')) {
-    ctx.globalAlpha = view === 'route' ? 0.13 : 0.35;
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(maskImg, 0, 0, cw, ch);
-    ctx.globalAlpha = 1;
-  }
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  const KJ = kinds.indexOf('jump'), KSTOP = kinds.indexOf('stop');
-  if (view === 'thread' && P.c) {
-    ctx.lineWidth = 0.35;
-    let cur = -1;
-    for (let i = 1; i < n; i++) {
-      if (P.c[i] !== cur) { if (cur >= 0) ctx.stroke(); cur = P.c[i]; ctx.strokeStyle = P.palette[cur]; ctx.beginPath(); ctx.moveTo(P.x[i - 1], P.y[i - 1]); }
-      if (P.k[i] === KJ || kinds[P.k[i]] === 'start') { ctx.moveTo(P.x[i], P.y[i]); continue; }
-      ctx.lineTo(P.x[i], P.y[i]);
-    }
-    if (cur >= 0) ctx.stroke();
-  } else if (view === 'thread') {
-    ctx.strokeStyle = '#1e1e1e'; ctx.lineWidth = 0.4;
-    ctx.beginPath();
-    for (let i = 1; i < n; i++) {
-      if (P.k[i] === KJ || P.k[i] === KSTOP) { ctx.moveTo(P.x[i], P.y[i]); continue; }
-      if (i === 1 || P.k[i - 1] === KJ) ctx.moveTo(P.x[i - 1], P.y[i - 1]);
-      ctx.lineTo(P.x[i], P.y[i]);
-    }
-    ctx.stroke();
-    if (k > 14) {  // needle holes when zoomed in
-      ctx.fillStyle = '#c2185b';
-      for (let i = 0; i < n; i++) { ctx.beginPath(); ctx.arc(P.x[i], P.y[i], 0.12, 0, 7); ctx.fill(); }
-    }
-  } else {
-    const thin = 1.2 * dpr / k, fat = 2.4 * dpr / k;   // constant on-screen width
-    for (let i = 1; i < n; i++) {
-      const kd = kinds[P.k[i]];
-      if (kd === 'stop') continue;
-      ctx.beginPath(); ctx.moveTo(P.x[i - 1], P.y[i - 1]); ctx.lineTo(P.x[i], P.y[i]);
-      if (kd === 'jump') { ctx.setLineDash([3 * dpr / k, 2 * dpr / k]); ctx.strokeStyle = COLORS.jump; ctx.lineWidth = thin; }
-      else if (COLORS[kd]) { ctx.setLineDash([]); ctx.strokeStyle = COLORS[kd]; ctx.lineWidth = (kd === 'dup' || kd === 'bridge') ? fat : thin; }
-      else { ctx.setLineDash([]); ctx.strokeStyle = turbo(i / P.x.length); ctx.lineWidth = thin; }
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
-    ctx.fillStyle = '#e53935';
-    const KS = kinds.indexOf('start');
-    for (let i = 0; i < n; i++) if (P.k[i] === KS) { ctx.beginPath(); ctx.arc(P.x[i], P.y[i], 3 * dpr / k, 0, 7); ctx.fill(); }
-    ctx.fillStyle = '#6a1b9a';
-    const m = 4.5 * dpr / k;
-    for (let i = 0; i < n; i++) if (P.k[i] === KSTOP) ctx.fillRect(P.x[i] - m, P.y[i] - m, 2 * m, 2 * m);
-  }
-  // current needle position while playing
-  if (n > 0 && n < P.x.length) {
-    ctx.fillStyle = '#c2185b';
-    ctx.beginPath(); ctx.arc(P.x[n - 1], P.y[n - 1], 4 * dpr / k, 0, 7); ctx.fill();
-  }
-  $('progNum').textContent = `${int(n)} / ${int(P.x.length)}`;
-  legend();
-}
-
-function roundRect(x, y, w, h, r) {
-  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); ctx.stroke();
-}
-
-function legend() {
-  if (view !== 'route' || !result) { $('legend').innerHTML = ''; return; }
-  const ks = result.path.kinds.filter(k => LEGEND_TEXT[k]);
-  $('legend').innerHTML = ks.map(k => {
-    const bg = k === 'run' ? 'linear-gradient(90deg,hsl(250 85% 45%),hsl(125 85% 45%),hsl(0 85% 45%))' : COLORS[k];
-    return `<span><i style="background:${bg}"></i>${LEGEND_TEXT[k]}</span>`;
-  }).join('') + (result.path.kinds.includes('start') ? '<span><i style="background:#e53935;width:8px;height:8px;border-radius:50%"></i>start</span>' : '')
-    + (result.path.kinds.includes('stop') ? '<span><i style="background:#6a1b9a;width:9px;height:9px;border-radius:1px"></i>machine stop</span>' : '');
-}
-
-function setView(v) {
-  view = v; $('vThread').setAttribute('aria-pressed', v === 'thread'); $('vRoute').setAttribute('aria-pressed', v === 'route'); draw();
-}
-$('vThread').onclick = () => setView('thread');
-$('vRoute').onclick = () => setView('route');
-$('showHoop').onchange = () => { resetView(); draw(); };
-$('showSrc').onchange = draw;
-$('fit').onclick = () => { resetView(); draw(); };
-$('prog').oninput = draw;
-
-let playing = null;
-$('play').onclick = () => {
-  if (playing) { cancelAnimationFrame(playing); playing = null; $('play').textContent = '▶'; return; }
-  const max = Number($('prog').max);
-  if (Number($('prog').value) >= max) $('prog').value = 0;
-  const step = Math.max(1, Math.round(max / 600));   // ~10 s for the whole design
-  $('play').textContent = '❚❚';
-  const f = () => {
-    const v = Math.min(max, Number($('prog').value) + step);
-    $('prog').value = v; draw();
-    if (v < max) playing = requestAnimationFrame(f); else { playing = null; $('play').textContent = '▶'; }
-  };
-  playing = requestAnimationFrame(f);
-};
-
-// zoom / pan
-cv.addEventListener('wheel', e => {
-  if (!result) return;
-  e.preventDefault();
-  const dpr = window.devicePixelRatio || 1;
-  const r = cv.getBoundingClientRect();
-  const mx = (e.clientX - r.left) * dpr - cv.width / 2, my = (e.clientY - r.top) * dpr - cv.height / 2;
-  const f = Math.exp(-e.deltaY * 0.0015), nz = Math.min(60, Math.max(0.5, zoom * f)), g = nz / zoom;
-  panX = mx - (mx - panX) * g; panY = my - (my - panY) * g; zoom = nz; draw();
-}, { passive: false });
-const ptrs = new Map(); let pinch = null;
-cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); cv.classList.add('drag'); });
-cv.addEventListener('pointermove', e => {
-  if (!ptrs.has(e.pointerId)) return;
-  const dpr = window.devicePixelRatio || 1;
-  const [px, py] = ptrs.get(e.pointerId);
-  ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-  if (ptrs.size === 2) {
-    const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-    if (pinch) { const nz = Math.min(60, Math.max(0.5, zoom * d / pinch)); panX *= nz / zoom; panY *= nz / zoom; zoom = nz; }
-    pinch = d;
-  } else { panX += (e.clientX - px) * dpr; panY += (e.clientY - py) * dpr; }
-  draw();
-});
-const up = e => { ptrs.delete(e.pointerId); pinch = null; if (!ptrs.size) cv.classList.remove('drag'); };
-cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-cv.addEventListener('dblclick', () => { resetView(); draw(); });
-
-initOptions().catch(e => setMsgs([['err', (BROWSER ? 'Could not load the program: ' : 'Server unavailable: ') + e.message]]));
-</script>
+<script src="static/app.js"></script>
 </body>
 </html>

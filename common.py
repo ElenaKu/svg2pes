@@ -1,0 +1,54 @@
+"""common.py - small helpers shared by the stitch modes: colours, SVG tags, straight-line resampling.
+
+Kept free of heavy imports (skimage is imported only when a colour is converted), so every module
+can import it, in the command line and in the browser (Pyodide) alike.
+"""
+import math
+import re
+
+import numpy as np
+
+
+def hex_color(rgb):
+    """(r, g, b[, ...]) -> '#rrggbb'"""
+    return '#%02x%02x%02x' % tuple(int(v) for v in rgb[:3])
+
+
+def parse_hex(h):
+    """'#rrggbb' or '#rgb' -> (r, g, b); a bad colour stops the program with a message"""
+    h = h.strip().lstrip('#')
+    if len(h) == 3:
+        h = ''.join(c * 2 for c in h)
+    if not re.fullmatch(r'[0-9a-fA-F]{6}', h):
+        raise SystemExit(f'bad colour "{h}", use #rrggbb')
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def rgb_int(rgb):
+    """(r, g, b) -> 0xrrggbb, the colour number pyembroidery threads use"""
+    return (int(rgb[0]) << 16) | (int(rgb[1]) << 8) | int(rgb[2])
+
+
+def rgb_to_lab(rgb):
+    """one or more (r, g, b) colours, 0..255 -> CIE Lab rows, shape (n, 3)"""
+    from skimage.color import rgb2lab
+    return rgb2lab(np.asarray(rgb, float).reshape(-1, 1, 3) / 255.0).reshape(-1, 3)
+
+
+def lab_to_rgb(lab):
+    """CIE Lab rows -> (r, g, b) rows of ints 0..255"""
+    from skimage.color import lab2rgb
+    return np.clip(lab2rgb(np.asarray(lab, float).reshape(-1, 1, 3)).reshape(-1, 3) * 255, 0, 255).round().astype(int)
+
+
+def local_tag(tag):
+    """an XML tag without its namespace: '{http://www.w3.org/2000/svg}path' -> 'path'"""
+    return tag.rsplit('}', 1)[-1] if isinstance(tag, str) else ''
+
+
+def resample_segment(a, b, step):
+    """points every <= step along the segment a -> b, without a, with b"""
+    a = np.asarray(a, float); b = np.asarray(b, float)
+    L = math.hypot(*(b - a))
+    n = max(1, math.ceil(L / step))
+    return [a + (b - a) * t for t in np.linspace(0, 1, n + 1)[1:]]

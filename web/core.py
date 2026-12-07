@@ -11,19 +11,25 @@ import argparse
 import base64
 import io
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import svg2pes  # noqa: E402
-import handfill  # noqa: E402
-import crossstitch  # noqa: E402
+import chart  # noqa: E402
 import crewel  # noqa: E402
+import crossstitch  # noqa: E402
+import handfill  # noqa: E402
 import lace  # noqa: E402
+import pesio  # noqa: E402
+import raster  # noqa: E402
+import svg2pes  # noqa: E402
 import layers as layerfix  # noqa: E402
+import common  # noqa: E402
 import hooping  # noqa: E402
+import tiles  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'size_mm_hoopings': 600.0, 'ppmm': 30.0}
 
@@ -36,10 +42,10 @@ class UserError(Exception):
 
 
 # options that are internal to the CLI and never shown in the form
-HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers',
+HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
           'hoop'}   # the hoop comes from the page's hoop picker
 # shown at the top of the form, in this order; everything else goes to "advanced"
-PRIMARY = ['mode', 'layer', 'fills_layer', 'size', 'hoopings', 'line', 'fill', 'colors', 'hand_style', 'angle',
+PRIMARY = ['mode', 'chart_style', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'colors', 'hand_style', 'angle',
            'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'pearl_rows', 'lace_border',
            'lace_spacing', 'bridge', 'stitch', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
@@ -51,6 +57,9 @@ CHOICE_LABELS = {
                 'madeira-polyneon': 'Madeira Polyneon 40 (polyester)',
                 'madeira-rayon': 'Madeira Classic Rayon 40',
                 'floriani': 'Floriani Polyester'},
+    'chart_style': {'cross': 'machine cross-stitch, one cross per cell',
+                    'satin': 'satin and tatami: dense machine fill, thin lines as narrow satin',
+                    'stem': 'stem stitch and a light sparse fill, like hand embroidery'},
     'chart_blends': {'split': 'split: sew both threads (like a hand blend)', 'mixed': 'mixed: one thread of the mixed colour'},
     'mode': {'outlines': 'outlines: running stitch along the outlines layer',
              'handfill': 'colour hand-style fill from the fills layer',
@@ -108,6 +117,12 @@ LABELS = {
                  'The design (its long side is the size above) is cut into parts that fit the hoop, one PES file '
                  'per hooping, with a printable plan: sewing order, where the hoop goes, and a check of the '
                  'position at the start of every next part'),
+    'tiles': ('Bigger than the hoop: separate squares, joined by hand',
+              'The design (its long side is the size above) is cut into equal squares, each embroidered on its own '
+              'piece of fabric (A1, A2 ... with a stitched cut line and seam line), then sewn together by hand like '
+              'a quilt. ZIP with one PES file per square and a printable assembly plan'),
+    'tile_seam': ('Seam allowance of the squares, mm',
+                  'Separate squares: the cut line is stitched this far outside the seam line; the label sits in it'),
     'hoop_margin': ('Free margin in the hoop, mm',
                     'Space left on every side of each part, so the design can be moved on the machine screen onto '
                     'the marks of the previous part'),
@@ -144,7 +159,8 @@ LABELS = {
     'no_underlay': ('No underlay', 'Do not sew underlay below satin and tatami'),
     # hand-stitch fill mode (handfill.py)
     'fills_layer': ('Fills layer', 'Coloured areas, usually "fills"'),
-    'colors': ('Thread colours', 'Similar shades are merged into this many colours'),
+    'colors': ('Thread colours', 'Similar shades are merged into this many colours. Cross-stitch charts (.xsd): '
+               'starts at the number of colours in the chart; a smaller number merges similar threads'),
     'hand_style': ('Stitch style', 'All styles are soft, not a dense machine fill'),
     'angle': ('Stitch angle, °', 'From horizontal. Plus: slanting right to left (top of the stitch on the left, like \\), '
               'minus: the other way (/)'),
@@ -177,9 +193,16 @@ LABELS = {
     'chart_colors': ('Merge chart colours down to', 'Cross-stitch charts (.xsd) only: similar threads are '
                      'merged into this many colours, each group takes its most used thread. Starts at the number '
                      'of colours in the chart (all of them are kept); lower it for fewer thread changes and trims'),
+    'chart_style': ('Stitch style for the chart',
+                    'Cross-stitch charts (.xsd) only. Besides cross-stitch, touching cells of one colour are '
+                    'merged into smooth areas and sewn in another style; lines one cell wide are sewn along '
+                    'their middle and single cells become round dots. Several hoopings and separate squares '
+                    'are for cross-stitch only'),
     'chart_blends': ('Blends in charts', 'Cross-stitch charts (.xsd) only. A blend is two threads in one needle. '
                      'Split: each blended cross is sewn with both threads, one after the other, so both colours show; '
                      'one more thread change per blend. Mixed: one thread of the mixed colour'),
+    'chart_erase': ('Parts of the chart not to sew', 'Cross-stitch charts (.xsd) only: set by the chart editor '
+                    '(the Edit button under the chart): erased cells and thread colours'),
     'chart_region': ('Part of the chart to sew', 'Cross-stitch charts (.xsd) only: column, row, width, height in '
                      'chart cells. Set by dragging the hoop frame over the chart; empty = the whole chart'),
     'cross_min_piece': ('Merge pieces smaller than, crosses', 'Tiny pieces take the colour around them, '
@@ -221,7 +244,7 @@ def _jsonable(v):
 
 def _modes(dest):
     """modes in which the form shows an option (None = all)"""
-    if dest in ('hoopings', 'hoop_margin'):
+    if dest in ('hoopings', 'hoop_margin', 'tiles', 'tile_seam'):
         return [m for m in svg2pes.build_parser()._option_string_actions['--mode'].choices if m != 'lace']
     if dest in SHARED:
         return None
@@ -234,6 +257,8 @@ def _modes(dest):
     extra = (['crewel'] if dest in crewel.SHARED_DESTS else []) + (['lace'] if dest in lace.SHARED_DESTS else [])
     if dest == 'outline_color':
         return ['both', 'cross-outline', 'cross-lines'] + extra
+    if dest == 'chart_style':
+        return ['cross']                                # the page shows it only for charts
     if dest in crossstitch.OPTION_DESTS:
         if dest in ('cross_cover', 'cross_min_piece'):
             return ['cross', 'cross-outline']           # colour areas only
@@ -271,6 +296,10 @@ def option_schema():
     return out
 
 
+# text options that may be long: the chart editor writes one rectangle per erased run of cells
+TEXT_LIMITS = {'chart_erase': 400_000}
+
+
 def clean_options(raw):
     """validate user options against the schema: types, choices, sane limits"""
     schema = {o['name']: o for o in option_schema()}
@@ -293,7 +322,7 @@ def clean_options(raw):
                     raise ValueError
                 v = c[0]
             else:
-                v = str(v)[:200]
+                v = str(v)[:TEXT_LIMITS.get(k, 200)]
         except (TypeError, ValueError):
             raise UserError(400, f'Invalid value for "{o["label"]}": {v!r}')
         opts[k] = v
@@ -302,11 +331,13 @@ def clean_options(raw):
         opts['name'] = re.sub(r'[^\w.-]+', '_', str(raw['name']))[:60] or 'design'   # file names in the ZIP
     if 'hoop' in raw and raw['hoop']:
         opts['hoop'] = str(raw['hoop'])[:20]          # 'WxH' mm from the page's hoop picker
-    smax = LIMITS['size_mm_hoopings'] if opts.get('hoopings') else LIMITS['size_mm']
+    if opts.get('mode') == 'lace':                    # lace is always one hooping: a leftover tick is ignored
+        opts['hoopings'] = opts['tiles'] = False
+    smax = LIMITS['size_mm_hoopings'] if opts.get('hoopings') or opts.get('tiles') else LIMITS['size_mm']
     if 'size' in opts and not 5 <= opts['size'] <= smax:
         raise UserError(400, f'Size must be between 5 and {smax:g} mm')
     if 'ppmm' in opts and not 5 <= opts['ppmm'] <= LIMITS['ppmm']:
-        raise UserError(400, f'Resolution must be between 5 and {LIMITS['ppmm']:g} px/mm')
+        raise UserError(400, f'Resolution must be between 5 and {LIMITS["ppmm"]:g} px/mm')
     if 'stitch' in opts and opts['stitch'] < 0.5:
         raise UserError(400, 'Stitch cannot be shorter than 0.5 mm')
     return opts
@@ -321,7 +352,7 @@ def _layers(path):
     ink = '{http://www.inkscape.org/namespaces/inkscape}'
     layers, groups = [], []
     for el in root.iter():
-        if svg2pes._local(el.tag) != 'g' or not el.get('id'):
+        if common.local_tag(el.tag) != 'g' or not el.get('id'):
             continue
         item = dict(id=el.get('id'), label=el.get(ink + 'label') or el.get('id'))
         (layers if el.get(ink + 'groupmode') == 'layer' else groups).append(item)
@@ -331,7 +362,7 @@ def _layers(path):
 def _aspect(path, *layers):
     polys = []
     for layer in layers:
-        polys += list(svg2pes.outline_polygons(path, layer, tol=5.0)[0])
+        polys += list(raster.outline_polygons(path, layer, tol=5.0)[0])
     allp = np.vstack(polys)
     w, h = allp.max(0) - allp.min(0)
     return float(w / h) if h > 0 else 1.0
@@ -406,17 +437,35 @@ def _chart_info(path):
             + (f', {nbl} of them blends (two threads in one needle)' if nbl else '')
             + (f', {len(ch["lines"])} back stitches' if ch['lines'] else '')
             + (f', {len(ch["knots"])} french knots' if ch['knots'] else '')
-            + '. It is sewn as machine cross-stitch, one cross per chart cell.')
+            + '. It is sewn as machine cross-stitch, one cross per chart cell, or in another '
+              '"Stitch style for the chart".')
     return {'layers': [], 'layer': 'outlines', 'fills_layer': 'fills', 'aspect': w / h, 'chart': True,
             'chart_box': [x0, y0, int(w), int(h)], 'chart_size': [int(ch['width']), int(ch['height'])],
-            'chart_colors': used, 'notes': [note], 'thumb': 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()}
+            'chart_colors': used, 'notes': [note], 'thumb': 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode(),
+            'chart_edit': _chart_edit_data(ch)}
+
+
+def _chart_edit_data(ch):
+    """the whole chart for the page's chart editor: cells (palette index + 1 per cell, 0 =
+    empty, little-endian uint16, base64), palette, back stitches and knots in chart cells"""
+    cells = (ch['cells'].astype(np.int32) + 1).astype('<u2')
+    pal = []
+    for p in ch['palette']:
+        name = ('blend ' + ' + '.join(b['number'] for b in p['blend'])) if p.get('blend') \
+            else (p['number'] + ' ' + p['name']).strip()
+        pal.append({'hex': p['hex'], 'name': name})
+    r = lambda v: round(float(v), 3)
+    return {'w': int(ch['width']), 'h': int(ch['height']),
+            'cells': base64.b64encode(cells.tobytes()).decode(), 'palette': pal,
+            'lines': [[r(a), r(b), r(c), r(d), int(p)] for a, b, c, d, p in ch['lines']],
+            'knots': [[r(a), r(b), int(p)] for a, b, p in ch['knots']]}
 
 
 def inspect(path, layer='', fills_layer='', mode='outlines'):
     """layers of the SVG, the layers to preselect and the design aspect ratio.
     Missing "outlines" / "fills" layers are offered as automatic ones: the
     converter makes them (see layers.py)"""
-    if crossstitch.is_chart(path):
+    if chart.is_chart(path):
         return run(_chart_info, path)
     layers = run(_layers, path)
     for name in ('fills', 'outlines'):
@@ -446,45 +495,68 @@ def inspect(path, layer='', fills_layer='', mode='outlines'):
 
 def convert_hoopings(path, opts):
     """a design bigger than the hoop: one PES per hooping, the plan, all of it in a ZIP"""
+    if chart.is_chart(path) and opts.get('chart_style', 'cross') != 'cross':
+        raise UserError(422, 'A chart in several hoopings or separate squares is sewn as cross-stitch only. '
+                             'Choose cross-stitch as the stitch style, or sew a part of the chart')
     base = opts.pop('name', None) or 'design'
-    out = run(hooping.convert, path, base=base, **opts)
+    mod = tiles if opts.get('tiles') else hooping
+    if opts.get('tiles'):
+        opts['hoopings'] = False
+    out = run(mod.convert, path, base=base, **opts)
     res = out['result']
     kinds = ['stitch', 'jump', 'start']
     xs, ys, ks, cs, palette, pal_idx = [], [], [], [], [], {}
+    info = res['info']
+    shift = {}            # separate squares: the preview shows them apart, as they are cut out
+    if info.get('tiles'):
+        s_, gap = info['seam'], 2 * info['seam'] + 3
+        shift = {p['number']: (s_ + p['bx'] * gap, s_ + p['by'] * gap) for p in res['parts']}
     for num, pts in hooping.global_stitches(res):
         first = True
+        dx, dy = shift.get(num, (0.0, 0.0))
         for x, y, kind, rgb, ti in pts:
+            x, y = x + dx, y + dy
             h = '#%02x%02x%02x' % rgb
             if h not in pal_idx:
                 pal_idx[h] = len(palette); palette.append(h)
             xs.append(round(float(x), 2)); ys.append(round(float(y), 2))
             ks.append(2 if first else kinds.index(kind)); cs.append(pal_idx[h])
             first = False
-    info = res['info']
     parts = []
-    for p, name in zip(res['parts'], hooping.part_names(base, res['parts'])):
+    for p, name in zip(res['parts'], mod.part_names(base, res['parts'])):
         parts.append(dict(number=p['number'], file=name, pes=base64.b64encode(p['pes']).decode(),
-                          centre=[round(float(v), 1) for v in p['centre']], fits=p['fits'],
+                          centre=[round(float(v) + d, 1) for v, d in zip(p['centre'], shift.get(p['number'], (0, 0)))],
+                          fits=p['fits'], label=p.get('label'), empty=p.get('empty', False),
                           checks=len(p['checks']), marks=len(p['marks_in']), design_trims=p['design_trims'],
                           **_jsonable(p['info'])))
     W, H = info['field']
     return {
         'hoopings': {'parts': parts, 'field': [W, H], 'size_mm': _jsonable(info['size_mm']),
                      'grid': [info['nbx'], info['nby']], 'cross_mm': info.get('cell'),
+                     'tiles': bool(info.get('tiles')), 'side': info.get('side'), 'seam': info.get('seam'),
                      'plan': 'data:image/png;base64,' + base64.b64encode(out['png']).decode(),
                      'zip': base64.b64encode(out['zip']).decode(), 'lines': out['lines']},
         'stats': {'layer_notes': info.get('layer_notes', [])},
         'options': opts,
         'path': {'x': xs, 'y': ys, 'k': ks, 'kinds': kinds, 'c': cs, 'palette': palette},
-        'canvas_mm': [float(info['size_mm'][0]), float(info['size_mm'][1])],
+        'canvas_mm': _canvas(info),
         'mask': None,
     }
 
 
+def _canvas(info):
+    w, h = float(info['size_mm'][0]), float(info['size_mm'][1])
+    if info.get('tiles'):
+        s_, gap = info['seam'], 2 * info['seam'] + 3
+        w += 2 * s_ + (info['nbx'] - 1) * gap
+        h += 2 * s_ + (info['nby'] - 1) * gap
+    return [w, h]
+
+
 def convert(path, opts):
     """run the converter with cleaned options; JSON-ready result for the page"""
-    if opts.get('hoopings') and opts.get('mode') == 'lace':
-        raise UserError(400, 'Lace is sewn in one hooping: untick "Bigger than the hoop"')
+    if opts.get('tiles'):
+        return convert_hoopings(path, opts)
     if opts.get('hoopings'):
         return convert_hoopings(path, opts)
     opts = {k: v for k, v in opts.items() if k != 'name'}
@@ -502,11 +574,156 @@ def convert(path, opts):
         # with a thread brand the preview shows the brand's colours
         swap = {t['design'].lower(): t['hex'] for t in res['stats'].get('threads') or [] if t['brand']}
         path_json['palette'] = [swap.get(h.lower(), h) for h in res['palette']]
+    thread_svg = None
+    if not chart.is_chart(path):
+        # the drawing with its colours merged into the threads: the page shows it to choose
+        # stitch styles by block (areas.thread_svg)
+        try:
+            import areas
+            o = svg2pes.default_options(); o.update(opts)
+            thread_svg = areas.thread_svg(path, o)
+        except (SystemExit, Exception):  # noqa: BLE001 - then no stitch styles for this design
+            thread_svg = None
+    frame = None
+    fr = res['stats'].get('frame')
+    if fr is not None and res['stitch_pts']:
+        # preview mm -> SVG units, to find the shape under a tap on the preview:
+        # svg = (mm - c) / scale + (xc, yc)
+        import areas
+        c = areas._centre(res)
+        frame = {'xc': float(fr[0]), 'yc': float(fr[1]), 'scale': float(fr[2]), 'cx': float(c[0]), 'cy': float(c[1])}
     return {
         'pes': base64.b64encode(res['pes']).decode(),
         'stats': _jsonable(res['stats']),
         'options': opts,
+        'thread_svg': thread_svg,
+        'frame': frame,
         'path': path_json,
         'canvas_mm': [w / ppmm, h / ppmm],
         'mask': _rgb_png(res['rgb'], ppmm) if 'rgb' in res else _mask_png(res['mask'], ppmm),
     }
+
+
+def is_pes(data):
+    """a Brother PES embroidery file starts with "#PES" and a version"""
+    return data[:4] == b'#PES'
+
+
+def _view_pes(path):
+    import pyembroidery as pe
+    with open(path, 'rb') as f:
+        data = f.read()
+    if not is_pes(data):
+        raise UserError(422, 'This does not look like a PES embroidery file')
+    pat = pe.read_pes(io.BytesIO(data))
+    if pat is None or not any((c & pe.COMMAND_MASK) == pe.STITCH for _, _, c in pat.stitches):
+        raise UserError(422, 'The PES file has no stitches, or it is damaged')
+    x0, y0, x1, y1 = pat.bounds()
+    # path for the preview: mm from the design's top-left corner, a thread colour per point
+    kinds = ['run', 'jump', 'trim', 'start']
+    xs, ys, ks, cs = [], [], [], []
+    col, prev, trim_next, cut = 0, None, False, False
+    seg = []                                       # stitch lengths, mm
+    per_col = {}                                   # thread colour -> [stitches, length mm]
+    trims = jumps = loose = changes = stops = 0
+    in_jump = False
+    for x, y, c in pat.stitches:
+        cmd = c & pe.COMMAND_MASK
+        if cmd == pe.COLOR_CHANGE:
+            col += 1; changes += 1; prev = None; cut = True   # the machine cuts at a colour change
+            continue
+        if cmd == pe.TRIM:
+            trims += 1; trim_next = cut = True; prev = None
+            continue
+        if cmd == pe.STOP:
+            stops += 1
+            continue
+        if cmd == pe.END:
+            break
+        if cmd not in (pe.STITCH, pe.JUMP):
+            continue
+        if cmd == pe.JUMP:
+            if not xs:                             # the move to the first stitch is not a jump
+                continue
+            if not in_jump:
+                jumps += 1
+                if not cut:
+                    loose += 1                     # thread left lying across: cut it by hand
+            in_jump = True; prev = None
+            k = 1
+        else:
+            in_jump = cut = False
+            if prev is not None:
+                d = ((x - prev[0]) ** 2 + (y - prev[1]) ** 2) ** 0.5 / 10
+                if d > 0.05:
+                    seg.append(d)
+                pc = per_col.setdefault(col, [0, 0.0]); pc[1] += d
+            per_col.setdefault(col, [0, 0.0])[0] += 1
+            prev = (x, y)
+            k = 3 if not xs else 0
+        if trim_next and xs:                       # trim mark at the needle position before moving on
+            xs.append(xs[-1]); ys.append(ys[-1]); ks.append(2); cs.append(cs[-1])
+            trim_next = False
+        xs.append(round((x - x0) / 10, 2)); ys.append(round((y - y0) / 10, 2)); ks.append(k); cs.append(col)
+    ncol = max(len(pat.threadlist), col + 1)
+    threads, palette = [], []
+    for i in range(ncol):
+        t = pat.threadlist[i] if i < len(pat.threadlist) else pe.EmbThread('#000000')
+        hexc = t.hex_color()
+        palette.append(hexc)
+        st, ln = per_col.get(i, [0, 0.0])
+        threads.append(dict(n=i + 1, hex=hexc, name=t.description or '', number=t.catalog_number or '',
+                            brand=t.brand or t.chart or '', stitches=st, length_m=round(ln / 1000, 2)))
+    seg = np.array(seg) if seg else np.array([0.0])
+    hmax, h6 = pesio.needle_hits(pat)
+    stitches = sum(t['stitches'] for t in threads)
+    stats = dict(stitches=stitches, colors=ncol, color_changes=changes, trims=trims, jumps=jumps, loose_jumps=loose, stops=stops,
+                 bbox_mm=((x1 - x0) / 10, (y1 - y0) / 10), min_len=float(seg.min()), max_len=float(seg.max()),
+                 median_len=float(np.median(seg)), short_lt_1mm=int((seg < 1.0).sum()),
+                 long_gt_7mm=int((seg > 7.0).sum()), total_m=round(float(seg.sum()) / 1000, 2),
+                 needle_hits_max=hmax, spots_hit_6plus=h6, threads=threads,
+                 name=str(pat.extras.get('Name') or ''), version=pat.extras.get('version'))
+    return {
+        'viewed': True,
+        'pes': base64.b64encode(data).decode(),     # for "Download" in another format
+        'stats': _jsonable(stats),
+        'path': {'x': xs, 'y': ys, 'k': ks, 'kinds': kinds, 'c': cs, 'palette': palette},
+        'canvas_mm': [max(1.0, (x1 - x0) / 10), max(1.0, (y1 - y0) / 10)],
+        'mask': None,
+    }
+
+
+def view_pes(path):
+    """read a PES embroidery file for the viewer: stitch path, threads and statistics"""
+    return run(_view_pes, path)
+
+def export(req):
+    """the downloaded file in another format (pesio.FORMATS), made from the PES the
+    page already has, so changing the format needs no new conversion.
+    req: {format, pes (base64)} for one design, or {format, base, hoopings: {parts:
+    [{number, pes}], plan (data URL), lines}} for all hoopings (a ZIP).
+    Returns {name: suffix with extension, data: base64}"""
+    import zipfile
+    fmt = str(req.get('format') or 'pes').lower()
+    if fmt not in pesio.FORMATS:
+        raise UserError(400, f'Unknown format {fmt}')
+    try:
+        if 'hoopings' in req:
+            hp = req['hoopings']
+            base = re.sub(r'[^\w.-]+', '_', str(req.get('base') or 'design'))[:60] or 'design'
+            lines = [str(ln) for ln in hp['lines']]
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+                for p in hp['parts']:
+                    pes_name = os.path.basename(str(p.get('file') or f'{base}_part{int(p["number"])}.pes'))
+                    name = os.path.splitext(pes_name)[0] + '.' + fmt
+                    z.writestr(name, pesio.export(base64.b64decode(p['pes']), fmt))
+                    lines = [ln.replace(pes_name, name) for ln in lines]   # the guide names the part files
+                kind = 'tiles' if hp.get('tiles') else 'hoopings'
+                z.writestr(f'{base}_{kind}.png', base64.b64decode(hp['plan'].split(',', 1)[-1]))
+                z.writestr(f'{base}_{kind}.txt', '\r\n'.join(lines) + '\r\n')
+            return {'name': f'_{kind}.zip', 'data': base64.b64encode(buf.getvalue()).decode()}
+        data = pesio.export(base64.b64decode(req['pes']), fmt)
+    except (KeyError, TypeError, ValueError) as e:
+        raise UserError(400, f'Could not make the {fmt.upper()} file: {e}')
+    return {'name': '.' + fmt, 'data': base64.b64encode(data).decode()}
