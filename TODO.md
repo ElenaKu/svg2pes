@@ -133,9 +133,10 @@ apps: https://claude.ai/artifact/HbcVm8wQpjEbRcd1N7RvUo
 
 - [ ] Prices to confirm with Elena: file packs (for example 50 files for $10), $6 per month, and a one-time
       $39 lifetime option with a daily cap of about 100 files. Free trial: not decided.
-- [ ] The paid site computes on the server only. Check what happens to the free browser version on GitHub Pages
-      (https://elenaku.github.io/svg2pes/, Pyodide, described in DEPLOY.md): while it is online, the converter
-      runs for everyone without payment. Elena decides: switch it off, or keep it as a limited free version.
+- [ ] The paid site computes on the server only. The free browser version on GitHub Pages
+      (https://elenaku.github.io/svg2pes/, Pyodide, described in DEPLOY.md) stays online for now: Elena is
+      still developing and testing there and calls the app very raw (decided 2026-12-07). She removes it
+      before the paid launch; until then the converter runs for everyone without payment.
 - [ ] Hosting: Elena thinks the decision was Hugging Face. To check: a free Space sleeps when idle, and the
       Space must be private so the code is not public. No GPU is needed.
 - [ ] Stripe, preferably Managed Payments; own Stripe product and payment link. Elena applies for the account.
