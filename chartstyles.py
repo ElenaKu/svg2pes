@@ -9,7 +9,7 @@ into curves, and the areas are written into an SVG with the usual layers:
   outlines   back stitches and french knots of the chart (if any)
   c0, c1...  the areas, back stitches and knots of one thread colour each
 
-Every thread colour is then sewn on its own through svg2pes.build: lines up to about
+Every thread colour is then sewn on its own through outlines.build: lines up to about
 1.5 cells wide along their middle, wider areas outlined and filled. Single cells become
 round dots. Styles (--chart-style):
 
@@ -21,7 +21,6 @@ round dots. Styles (--chart-style):
 Pure Python (numpy / scipy / opencv-headless / shapely / pyembroidery), runs in Pyodide.
 """
 import argparse
-import io
 import os
 import tempfile
 
@@ -30,14 +29,13 @@ from scipy import ndimage as ndi
 
 import pyembroidery as pe
 
+import common
+import outlines
+import pesio
 import svg2pes
 
 CELL = 10.0          # SVG units per chart cell
 SUB = 8              # raster px per cell while smoothing
-
-
-def _hex(rgb):
-    return '#%02x%02x%02x' % tuple(int(v) for v in rgb[:3])
 
 
 def _lum(rgb):
@@ -121,7 +119,7 @@ def chart_svg(cells, palette, lines=(), knots=(), line_w=2.0, knot_d=6.0):
     fills, per, outl = [], [], []
     colours = sorted({int(c) for c in np.unique(cells) if c >= 0} | set(extra))
     for c in colours:
-        col = _hex(palette[c])
+        col = common.hex_color(palette[c])
         g = colour_polygons(lab, c, SUB, off) if (cells == c).any() else None
         if g is not None and not g.is_empty:
             fills.append(f'<path fill="{col}" d="{_d(g)}"/>')
@@ -143,7 +141,7 @@ def chart_svg(cells, palette, lines=(), knots=(), line_w=2.0, knot_d=6.0):
 # styles
 # ----------------------------------------------------------------------------
 STYLES = ('cross', 'satin', 'stem')
-# per-colour line styles: options of svg2pes.build for the areas of one thread colour.
+# per-colour line styles: options of outlines.build for the areas of one thread colour.
 # blob_width: lines up to about 1.5 cells wide are sewn along their middle, wider areas
 # are outlined (and filled where the style fills); small spurs and pieces are kept,
 # because in a chart every cell is drawn on purpose
@@ -202,8 +200,8 @@ def lone_cells(cells, knots):
 def chart_cell_mm(cols, rows, args, region):
     """chart cell size, mm: like the crosses, a picked part uses --cross, the whole chart
     is made to fit --size"""
-    import crossstitch
-    cell = float(args.cross) if region else crossstitch.chart_cell(cols, rows, args.cross, args.size)
+    import chart
+    cell = float(args.cross) if region else chart.chart_cell(cols, rows, args.cross, args.size)
     if cell < MIN_CELL:
         raise SystemExit(f'the chart is {cols} x {rows} cells: in {args.size:g} mm one cell would be '
                          f'{cell:.2f} mm, too small to sew. Use a bigger --size (hoop) or a part of the chart')
@@ -211,7 +209,7 @@ def chart_cell_mm(cols, rows, args, region):
 
 
 def _sew_lines(svg, colours, palette, names, cell, W, H, args):
-    """each thread colour through svg2pes.build (its own layer c<i>), light to dark"""
+    """each thread colour through outlines.build (its own layer c<i>), light to dark"""
     style = args.chart_style
     ppmm = min(float(args.ppmm), 12.0)
     order = sorted(colours, key=lambda c: -_lum(palette[c]))
@@ -227,16 +225,16 @@ def _sew_lines(svg, colours, palette, names, cell, W, H, args):
                  passes=1, **_LINE_STYLE[style])
         a = argparse.Namespace(**o)
         try:
-            pat, csp, st, m = svg2pes.build(a)
+            pat, csp, st, m = outlines.build(a)
         except (ValueError, SystemExit):
             continue                               # nothing of this colour survives (specks only)
         if n and out.stitches:
             out.add_command(pe.COLOR_CHANGE)
         r, g, b = [int(v) for v in palette[c][:3]]
-        out.add_thread({'color': (r << 16) | (g << 8) | b, 'name': names.get(_hex(palette[c]), '')})
+        out.add_thread({'color': (r << 16) | (g << 8) | b, 'name': names.get(common.hex_color(palette[c]), '')})
         out.stitches.extend([list(s) for s in pat.stitches if s[2] & pe.COMMAND_MASK != pe.END])
         k = len(pal)
-        pal.append(dict(hex=_hex(palette[c]), name=names.get(_hex(palette[c]), ''), runs=st['runs']))
+        pal.append(dict(hex=common.hex_color(palette[c]), name=names.get(common.hex_color(palette[c]), ''), runs=st['runs']))
         sp.extend(csp); ti.extend([k] * len(csp))
         stats['jumps'] += st['jumps']; stats['trims'] += st['trims']
         stats['total_mm'] += st['total_mm']; stats['bridges'] += st['bridges']
@@ -251,14 +249,14 @@ def _sew_lines(svg, colours, palette, names, cell, W, H, args):
 def build_chart_style(args):
     """a chart (.xsd) in another style than cross-stitch. Returns like crossstitch.build_chart:
     (pattern, stitch_pts, thread_idx, stats, mask, rgb)"""
-    import crossstitch
-    d = crossstitch.chart_data(args)
-    cells, lines, knots, chart, region = d['cells'], d['lines'], d['knots'], d['chart'], d['region']
+    import chart
+    d = chart.chart_data(args)
+    cells, lines, knots, xsd, region = d['cells'], d['lines'], d['knots'], d['chart'], d['region']
     rows, cols = cells.shape
     cell = chart_cell_mm(cols, rows, args, region)
     cells, knots = lone_cells(cells, knots)
     palette = d['palette']
-    names = crossstitch.chart_names(chart)
+    names = chart.chart_names(xsd)
     k = CELL / cell                                    # SVG units per mm
     text, colours = chart_svg(cells, palette, lines, knots, line_w=0.45 * k, knot_d=1.7 * cell * k)
     W, H = cols * CELL, rows * CELL
@@ -271,7 +269,7 @@ def build_chart_style(args):
         rgb = _rgb_image(cells, palette, mask.shape, ppmm, cell)
     finally:
         os.remove(svg)
-    stats.update(chart=[int(chart['width']), int(chart['height'])], chart_cropped=[cols, rows],
+    stats.update(chart=[int(xsd['width']), int(xsd['height'])], chart_cropped=[cols, rows],
                  chart_region=list(region) if region else None, chart_style=args.chart_style,
                  chart_cell_mm=cell, colors=len(stats['palette']))
     stats.setdefault('travel_mm', 0.0); stats.setdefault('travel_hidden_mm', 0.0)
@@ -280,27 +278,18 @@ def build_chart_style(args):
 
 def convert(path, **options):
     """library entry point (same shape as handfill.convert)"""
-    opts = svg2pes.default_options()
-    opts.update(options)
-    args = argparse.Namespace(input=path, output=None, preview=None, no_preview=True, **opts)
+    opts, args = svg2pes.mode_args(path, options)
     pat, sp, ti, stats, mask, rgb, ppmm = build_chart_style(args)
-    buf = io.BytesIO()
-    stats['threads'] = svg2pes.write_pes(pat, buf, opts['threads'])
-    data = buf.getvalue()
-    stats.update(svg2pes.stitch_stats(pe.read_pes(io.BytesIO(data))))
+    data = pesio.pes_bytes(pat, stats, opts['threads'])
     return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti,
                 palette=[p['hex'] for p in stats['palette']], mask=mask, rgb=rgb, ppmm=ppmm)
 
 
 def run_cli(args):
     import handfill
-    if not args.output:
-        args.output = os.path.splitext(args.input)[0] + f'_{args.chart_style}.pes'
-    if not args.preview and not args.no_preview:
-        args.preview = os.path.splitext(args.output)[0] + '_preview.png'
+    svg2pes.cli_paths(args, f'_{args.chart_style}.pes')
     pat, sp, ti, stats, mask, rgb, ppmm = build_chart_style(args)
-    stats['threads'] = svg2pes.write_pes(pat, args.output, args.threads)
-    stats.update(svg2pes.stitch_stats(pe.read_pes(args.output)))
+    pesio.save_pes(pat, stats, args.output, args.threads)
     print(f"wrote {args.output}")
     print(f"  chart {stats['chart'][0]} x {stats['chart'][1]} cells, stitched area {stats['chart_cropped'][0]} x "
           f"{stats['chart_cropped'][1]}, one cell {stats['chart_cell_mm']:.2f} mm, style {stats['chart_style']}")
@@ -308,7 +297,7 @@ def run_cli(args):
           f"{stats['colors']} colours, jumps+trims inside colours: {stats['jumps']}")
     for p in stats['palette']:
         print(f"    {p['hex']}  {p.get('name', '')}")
-    svg2pes.print_threads(stats)
+    pesio.print_threads(stats)
     if args.preview:
         handfill.preview(sp, ti, [p['hex'] for p in stats['palette']], mask.shape, ppmm, args.preview,
                          title=f"{os.path.basename(args.output)}: {stats['stitches']} st, "

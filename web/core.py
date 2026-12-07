@@ -18,12 +18,16 @@ import xml.etree.ElementTree as ET
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import svg2pes  # noqa: E402
-import handfill  # noqa: E402
-import crossstitch  # noqa: E402
+import chart  # noqa: E402
 import crewel  # noqa: E402
+import crossstitch  # noqa: E402
+import handfill  # noqa: E402
 import lace  # noqa: E402
+import pesio  # noqa: E402
+import raster  # noqa: E402
+import svg2pes  # noqa: E402
 import layers as layerfix  # noqa: E402
+import common  # noqa: E402
 import hooping  # noqa: E402
 import tiles  # noqa: E402
 
@@ -38,7 +42,7 @@ class UserError(Exception):
 
 
 # options that are internal to the CLI and never shown in the form
-HIDDEN = {'help', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
+HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
           'hoop'}   # the hoop comes from the page's hoop picker
 # shown at the top of the form, in this order; everything else goes to "advanced"
 PRIMARY = ['mode', 'chart_style', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'colors', 'hand_style', 'base', 'angle',
@@ -342,7 +346,7 @@ def clean_options(raw):
     if 'size' in opts and not 5 <= opts['size'] <= smax:
         raise UserError(400, f'Size must be between 5 and {smax:g} mm')
     if 'ppmm' in opts and not 5 <= opts['ppmm'] <= LIMITS['ppmm']:
-        raise UserError(400, f'Resolution must be between 5 and {LIMITS['ppmm']:g} px/mm')
+        raise UserError(400, f'Resolution must be between 5 and {LIMITS["ppmm"]:g} px/mm')
     if 'stitch' in opts and opts['stitch'] < 0.5:
         raise UserError(400, 'Stitch cannot be shorter than 0.5 mm')
     return opts
@@ -357,7 +361,7 @@ def _layers(path):
     ink = '{http://www.inkscape.org/namespaces/inkscape}'
     layers, groups = [], []
     for el in root.iter():
-        if svg2pes._local(el.tag) != 'g' or not el.get('id'):
+        if common.local_tag(el.tag) != 'g' or not el.get('id'):
             continue
         item = dict(id=el.get('id'), label=el.get(ink + 'label') or el.get('id'))
         (layers if el.get(ink + 'groupmode') == 'layer' else groups).append(item)
@@ -367,7 +371,7 @@ def _layers(path):
 def _aspect(path, *layers):
     polys = []
     for layer in layers:
-        polys += list(svg2pes.outline_polygons(path, layer, tol=5.0)[0])
+        polys += list(raster.outline_polygons(path, layer, tol=5.0)[0])
     allp = np.vstack(polys)
     w, h = allp.max(0) - allp.min(0)
     return float(w / h) if h > 0 else 1.0
@@ -470,7 +474,7 @@ def inspect(path, layer='', fills_layer='', mode='outlines'):
     """layers of the SVG, the layers to preselect and the design aspect ratio.
     Missing "outlines" / "fills" layers are offered as automatic ones: the
     converter makes them (see layers.py)"""
-    if crossstitch.is_chart(path):
+    if chart.is_chart(path):
         return run(_chart_info, path)
     layers = run(_layers, path)
     for name in ('fills', 'outlines'):
@@ -500,7 +504,7 @@ def inspect(path, layer='', fills_layer='', mode='outlines'):
 
 def convert_hoopings(path, opts):
     """a design bigger than the hoop: one PES per hooping, the plan, all of it in a ZIP"""
-    if crossstitch.is_chart(path) and opts.get('chart_style', 'cross') != 'cross':
+    if chart.is_chart(path) and opts.get('chart_style', 'cross') != 'cross':
         raise UserError(422, 'A chart in several hoopings or separate squares is sewn as cross-stitch only. '
                              'Choose cross-stitch as the stitch style, or sew a part of the chart')
     base = opts.pop('name', None) or 'design'
@@ -579,10 +583,30 @@ def convert(path, opts):
         # with a thread brand the preview shows the brand's colours
         swap = {t['design'].lower(): t['hex'] for t in res['stats'].get('threads') or [] if t['brand']}
         path_json['palette'] = [swap.get(h.lower(), h) for h in res['palette']]
+    thread_svg = None
+    if not chart.is_chart(path):
+        # the drawing with its colours merged into the threads: the page shows it to choose
+        # stitch styles by block (areas.thread_svg)
+        try:
+            import areas
+            o = svg2pes.default_options(); o.update(opts)
+            thread_svg = areas.thread_svg(path, o)
+        except (SystemExit, Exception):  # noqa: BLE001 - then no stitch styles for this design
+            thread_svg = None
+    frame = None
+    fr = res['stats'].get('frame')
+    if fr is not None and res['stitch_pts']:
+        # preview mm -> SVG units, to find the shape under a tap on the preview:
+        # svg = (mm - c) / scale + (xc, yc)
+        import areas
+        c = areas._centre(res)
+        frame = {'xc': float(fr[0]), 'yc': float(fr[1]), 'scale': float(fr[2]), 'cx': float(c[0]), 'cy': float(c[1])}
     return {
         'pes': base64.b64encode(res['pes']).decode(),
         'stats': _jsonable(res['stats']),
         'options': opts,
+        'thread_svg': thread_svg,
+        'frame': frame,
         'path': path_json,
         'canvas_mm': [w / ppmm, h / ppmm],
         'mask': _rgb_png(res['rgb'], ppmm) if 'rgb' in res else _mask_png(res['mask'], ppmm),
@@ -660,7 +684,7 @@ def _view_pes(path):
         threads.append(dict(n=i + 1, hex=hexc, name=t.description or '', number=t.catalog_number or '',
                             brand=t.brand or t.chart or '', stitches=st, length_m=round(ln / 1000, 2)))
     seg = np.array(seg) if seg else np.array([0.0])
-    hmax, h6 = svg2pes.needle_hits(pat)
+    hmax, h6 = pesio.needle_hits(pat)
     stitches = sum(t['stitches'] for t in threads)
     stats = dict(stitches=stitches, colors=ncol, color_changes=changes, trims=trims, jumps=jumps, loose_jumps=loose, stops=stops,
                  bbox_mm=((x1 - x0) / 10, (y1 - y0) / 10), min_len=float(seg.min()), max_len=float(seg.max()),
@@ -683,14 +707,14 @@ def view_pes(path):
     return run(_view_pes, path)
 
 def export(req):
-    """the downloaded file in another format (svg2pes.FORMATS), made from the PES the
+    """the downloaded file in another format (pesio.FORMATS), made from the PES the
     page already has, so changing the format needs no new conversion.
     req: {format, pes (base64)} for one design, or {format, base, hoopings: {parts:
     [{number, pes}], plan (data URL), lines}} for all hoopings (a ZIP).
     Returns {name: suffix with extension, data: base64}"""
     import zipfile
     fmt = str(req.get('format') or 'pes').lower()
-    if fmt not in svg2pes.FORMATS:
+    if fmt not in pesio.FORMATS:
         raise UserError(400, f'Unknown format {fmt}')
     try:
         if 'hoopings' in req:
@@ -702,13 +726,13 @@ def export(req):
                 for p in hp['parts']:
                     pes_name = os.path.basename(str(p.get('file') or f'{base}_part{int(p["number"])}.pes'))
                     name = os.path.splitext(pes_name)[0] + '.' + fmt
-                    z.writestr(name, svg2pes.export(base64.b64decode(p['pes']), fmt))
+                    z.writestr(name, pesio.export(base64.b64decode(p['pes']), fmt))
                     lines = [ln.replace(pes_name, name) for ln in lines]   # the guide names the part files
                 kind = 'tiles' if hp.get('tiles') else 'hoopings'
                 z.writestr(f'{base}_{kind}.png', base64.b64decode(hp['plan'].split(',', 1)[-1]))
                 z.writestr(f'{base}_{kind}.txt', '\r\n'.join(lines) + '\r\n')
             return {'name': f'_{kind}.zip', 'data': base64.b64encode(buf.getvalue()).decode()}
-        data = svg2pes.export(base64.b64decode(req['pes']), fmt)
+        data = pesio.export(base64.b64decode(req['pes']), fmt)
     except (KeyError, TypeError, ValueError) as e:
         raise UserError(400, f'Could not make the {fmt.upper()} file: {e}')
     return {'name': '.' + fmt, 'data': base64.b64encode(data).decode()}

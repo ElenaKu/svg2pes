@@ -59,14 +59,27 @@ lattice and brick fillings, stitch limit and needle-hole check (2026-12-04). Lef
 Rules: plain math, no AI models. A minimum of settings: the program picks the stitch type by the size and kind
 of the area. Analysis and a small test on 2-3 Kagu SVGs first, judged by eye, then the full code.
 
-## 3. Open from the task queue
+## 3. Bugs found during the refactoring (2026-12-07, fixed the same day)
+
+- [x] The same file can give a slightly different route from run to run: the outline graph has nodes
+      `('s', x, y)` (split points) whose hash changes with every Python start, and some steps visit sets of
+      nodes in hash order. Seen on the test drawing with `--format dst` (1 run in 6). Fix: sort those sets
+      or use numeric node keys. Fixed: split nodes are `(-1.0, x, y)`; a unit test runs two hash seeds.
+- [x] `--fill auto` (and charts in `--chart-style satin` / `stem`) stop with "'MultiPolygon' object has no attribute
+      'exterior'" on some drawings: `fills.region_fill` -> `classify` -> `principal_angle` gets a MultiPolygon.
+      Fixed: an area that falls apart is filled piece by piece, each with its own angle and stitch type.
+- [x] `handfill.py` (hatch rows, `prev` undefined) and `outlines.py` build (`prev_pts` undefined): names that do
+      not exist, on rarely used paths; they raise NameError if reached. Fixed: an empty outlines layer
+      says "nothing to embroider"; hand-fill drops too-short runs before it starts a thread block.
+
+## 4. Open from the task queue
 
 - [x] Cross-stitch mode (done: PR #12 and #13, `--mode cross`, `--mode cross-outline`): first version in pull request #8 (branch `cross-stitch`, `crossstitch.py`); check whether
       it is fully in main, run it with the real libraries, sew it.
 - [x] Take apart the reference file (done: PR #7) with the filigree Christmas tree (stitch density, direction, how the pearls
       are built) and compare with svg2pes output. Needs the file from Elena.
 
-## 4. Large picture on the small hoop: multi-hooping (Elena 2026-12-03)
+## 5. Large picture on the small hoop: multi-hooping (Elena 2026-12-03)
 
 Copied from the task queue doc on 2026-12-05; it was missing here. A cross-stitch picture bigger than the
 4x4 inch hoop is split into blocks (for example 2 x 2), one PES file per block, and the program tells Elena in
@@ -125,3 +138,20 @@ Alternative (Elena 2026-12-06): separate squares, each on its own fabric, sewn t
 the last thread, assembly plan, ZIP on the website.
 
 - [ ] Elena sews a 2 x 2 test and says whether the 7 mm allowance and the guide in the darkest thread suit her.
+
+## 5. Paid launch (dictated 2026-12-07, prices are a draft)
+
+Goal: on sale before New Year 2027, sold separately from Line Art and Pattern Composer. Full plan with all three
+apps: https://claude.ai/artifact/HbcVm8wQpjEbRcd1N7RvUo
+
+- [ ] Prices to confirm with Elena: file packs (for example 50 files for $10), $6 per month, and a one-time
+      $39 lifetime option with a daily cap of about 100 files. Free trial: not decided.
+- [ ] The paid site computes on the server only. The free browser version on GitHub Pages
+      (https://elenaku.github.io/svg2pes/, Pyodide, described in DEPLOY.md) stays online for now: Elena is
+      still developing and testing there and calls the app very raw (decided 2026-12-07). She removes it
+      before the paid launch; until then the converter runs for everyone without payment.
+- [ ] Hosting: Elena thinks the decision was Hugging Face. To check: a free Space sleeps when idle, and the
+      Space must be private so the code is not public. No GPU is needed.
+- [ ] Stripe, preferably Managed Payments; own Stripe product and payment link. Elena applies for the account.
+- [ ] How the site recognises a paying user: license key by email or sign-in by email.
+- [ ] Server-side access check and usage counters (pack balance, daily cap for the lifetime option).

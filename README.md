@@ -351,6 +351,14 @@ In the browser: load an SVG, choose the hoop and settings, view the preview and 
 
 **Removing parts before embroidering:** the "✂ Remove parts…" button under the file picture opens an editor (it works on phones too). For an SVG: tap shapes to select them or drag a box around them, then delete them; "Select same colour" and the colour list pick every shape of a colour, "Show layer" works on one layer alone, "Tap to delete" deletes at once. The converter then gets the drawing without those shapes. For a cross-stitch chart: see `--chart-erase` above. Undo, redo, "Restore all" and "Use original" bring parts back; pinch or the mouse wheel zooms, two fingers or "Move" pan. Code: `web/static/editor.js`.
 
+**A stitch style for chosen areas (appliqué, satin, tatami):** on the website, after a conversion, press "✎ Stitch styles" above the preview. In place of the stitches it shows the drawing **in the thread colours**, as the design sews it: the fill colours merged into the threads (the same label map the colour modes sew from: k-means colours, gaps under the lines closed, specks merged), one flat block per area of one thread, the outlines on top (`areas.thread_svg`, sent with every conversion of an SVG). Tap blocks to select them (blue; tap again to unselect), "Same thread" adds every block of that thread, then "Appliqué", "Satin" or "Tatami"; "As the rest" takes the style off, "⬇ Thread SVG" downloads this drawing. The style is written into the thread SVG (`data-stitch` on the block), and from then on that thread SVG is converted instead of the original, so the blocks chosen are exactly the areas sewn; the rest of the design is sewn in the chosen mode, on top of them. "Use original" goes back to the original drawing. On the command line, by fill colour: `--area-style "#f12570=applique;#ffbb01=satin"` (styles `applique`, `satin`, `tatami`); shapes with a `data-stitch` attribute are styled too (a thread SVG saved from the site can be converted as it is).
+- appliqué: every piece of a colour gets its placement line, then the machine stops (lay the fabric), tack-down lines, a stop (trim the fabric), and a 2.2 mm satin border. Fragments of a colour less than 0.8 mm apart are cut as one piece of fabric and holes under 12 mm² are covered (the outlines and spots sewn on top go over them). Areas under `--applique-min` (25 mm²) get satin instead;
+- satin: across the narrow side of each area, with underlay; parts wider than `--satin-max` (7 mm) are sewn in tatami;
+- tatami: rows of short staggered stitches (`--density`, `--tatami-stitch`);
+- the areas are sewn first, appliqué first, light colours before dark, then the design; both are placed in the frame of the whole drawing, so they register. Pieces of one colour further than 1.5 mm apart are joined by a jump with trim, so styling many small scattered shapes adds trims;
+- taps are turned into SVG units through the frame every conversion reports (`stats.frame`: the SVG point at the centre and mm per SVG unit, set by `rasterize` and `handfill.label_map`; the page also gets the preview offset);
+- outlines and background shapes keep their place (only coloured areas take a style); in lace mode the pearl border goes round the styled areas too; one hooping only (not with `--hoopings` or `--tiles`). Code: `areas.py`.
+
 - **Online:** https://elenaku.github.io/svg2pes/ — the converter runs right in the browser (Pyodide), nothing is uploaded. Republished automatically on every push to `main`.
 - **On your own computer** (server version):
 
@@ -360,6 +368,36 @@ py -m uvicorn web.app:app --port 8000
 ```
 
 then open http://localhost:8000. Hosting options: [DEPLOY.md](DEPLOY.md).
+
+## Code layout and tests
+
+Plain Python modules in the repository root, loaded the same way by the command line, the server (`web/app.py`) and the browser version (Pyodide, `web/static/worker.js`):
+
+| File | What it does |
+|---|---|
+| `svg2pes.py` | command line and `convert()`, the library entry point; picks the module of each `--mode` (`mode_module`, `MODE_SUFFIX`) |
+| `raster.py` | reads the shapes of an SVG layer and rasterises them; the design frame |
+| `outlines.py` | the default mode: skeleton, line graph, route without jumps, running stitch, preview |
+| `pesio.py` | tie stitches, writing PES and the other formats, statistics of a finished file |
+| `common.py` | small shared helpers: colours, SVG tags, resampling |
+| `fills.py`, `styles.py` | fills (`--fill`) and line styles (`--line`) of the outline mode |
+| `handfill.py`, `crossstitch.py`, `crewel.py`, `lace.py` | the colour modes |
+| `chart.py`, `xsdpattern.py`, `chartstyles.py` | Pattern Maker charts: reading, region / erase / colours, other styles |
+| `hooping.py`, `tiles.py` | designs bigger than the hoop |
+| `areas.py`, `layers.py`, `threads.py` | per-area stitch styles, missing SVG layers, thread brands |
+| `web/core.py` | what the website calls (server and browser alike); `web/build_pages.py` builds the GitHub Pages site and lists the Python files it loads |
+
+Tests:
+
+```
+py -m pip install pytest
+py -m pytest tests                       # fast checks
+py tests/golden.py check                 # every mode on the test drawings: the files must not change
+py tests/golden.py record --extra DIR    # the same for your own .svg / .xsd files (kept out of git)
+py tests/golden.py check  --extra DIR
+```
+
+`tests/golden.py` keeps a fingerprint of every file the program makes (PES, other formats, website data, command-line files) for the synthetic drawings in `tests/fixtures`. A change that should not alter the embroidery (a clean-up) must leave all of them the same. On every pull request GitHub runs the fast checks and lists the cases whose output differs from `main`.
 
 ## Command line
 

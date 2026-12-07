@@ -34,6 +34,7 @@ import argparse
 import io
 import math
 import os
+import sys
 import tempfile
 import zipfile
 
@@ -41,6 +42,10 @@ import numpy as np
 
 import pyembroidery as pe
 
+import common
+import outlines
+import pesio
+import raster
 import svg2pes
 
 OPTION_DESTS = ('hoopings', 'hoop', 'hoop_margin', 'hoop_overlap', 'tiles', 'tile_seam')
@@ -95,14 +100,6 @@ def parse_hoop(text):
 # ----------------------------------------------------------------------------
 # PES helpers
 # ----------------------------------------------------------------------------
-def _rgb_int(rgb):
-    return (int(rgb[0]) << 16) | (int(rgb[1]) << 8) | int(rgb[2])
-
-
-def _hex(rgb):
-    return '#%02x%02x%02x' % tuple(int(v) for v in rgb[:3])
-
-
 def _body(pat):
     return [list(s) for s in pat.stitches if (s[2] & pe.COMMAND_MASK) != pe.END]
 
@@ -128,7 +125,7 @@ def finish_part(pat, centre, prelude=(), marks_after=()):
     for ci, (rgb, runs) in enumerate(prelude):
         if ci:
             out.add_command(pe.COLOR_CHANGE)
-        out.add_thread({'color': _rgb_int(rgb), 'name': f'Check {ci + 1}', 'hex': _hex(rgb)})
+        out.add_thread({'color': common.rgb_int(rgb), 'name': f'Check {ci + 1}', 'hex': common.hex_color(rgb)})
         n_pre += 1
         for run in runs:
             put(pe.JUMP, *run[0])
@@ -175,10 +172,10 @@ def append_pattern(dst, src, dx, dy):
 def pattern_info(pat, brand='design'):
     """stitches, trims, colours, size (mm), threads (--threads brand) of a finished pattern"""
     buf = io.BytesIO()
-    threads = svg2pes.write_pes(pat, buf, brand)
+    threads = pesio.write_pes(pat, buf, brand)
     data = buf.getvalue()
     back = pe.read_pes(io.BytesIO(data))
-    st = svg2pes.stitch_stats(back)
+    st = pesio.stitch_stats(back)
     trims = sum(1 for s in back.stitches if (s[2] & pe.COMMAND_MASK) == pe.TRIM)
     colours = 1 + sum(1 for s in back.stitches if (s[2] & pe.COMMAND_MASK) == pe.COLOR_CHANGE)
     return data, dict(stitches=st['stitches'], trims=trims, colors=colours, bbox_mm=st['bbox_mm'],
@@ -477,8 +474,7 @@ def split_cross(args, cells, palette, cell, lines=(), knots=(), outline=None):
 
 
 def _lab(palette):
-    import handfill
-    return handfill._lab(np.array([tuple(int(v) for v in p) for p in palette], float))
+    return common.rgb_to_lab(np.array([tuple(int(v) for v in p) for p in palette], float))
 
 
 def _sew_routes(pat, routes, palette, centre):
@@ -486,7 +482,7 @@ def _sew_routes(pat, routes, palette, centre):
     for ti, (c, pieces) in enumerate(routes):
         if ti:
             pat.add_command(pe.COLOR_CHANGE)
-        pat.add_thread({'color': _rgb_int(palette[c]), 'name': f'Thread {ti + 1}', 'hex': _hex(palette[c])})
+        pat.add_thread({'color': common.rgb_int(palette[c]), 'name': f'Thread {ti + 1}', 'hex': common.hex_color(palette[c])})
         for pts in pieces:
             pat.add_stitch_absolute(pe.JUMP, (pts[0][0] - cx) * U, (pts[0][1] - cy) * U)
             for x, y in pts:
@@ -522,14 +518,14 @@ def _svg_cross(args, src):
     ppmm = min(float(args.ppmm), 12.0)
     if args.mode == 'cross-lines':
         # only the outlines layer, as lines of crosses in --outline-color
-        mask, w_mm, h_mm = svg2pes.rasterize(src, args.layer, args.size, ppmm)
+        mask, w_mm, h_mm = raster.rasterize(src, args.layer, args.size, ppmm)
         on, _, _ = crossstitch.line_cells(mask, ppmm, cell, w_mm, h_mm, args)
         if not on.any():
             raise SystemExit('nothing to embroider in the outlines layer (try a smaller --cross)')
-        return np.where(on, 0, -1).astype(np.int32), [tuple(handfill._hexrgb(args.outline_color))], cell, None
+        return np.where(on, 0, -1).astype(np.int32), [tuple(common.parse_hex(args.outline_color))], cell, None
     groups = handfill.fill_groups(src, args.fills_layer)
     try:
-        opolys, _ = svg2pes.outline_polygons(src, args.layer)
+        opolys, _ = raster.outline_polygons(src, args.layer)
         opolys = list(opolys) or None
     except SystemExit:
         opolys = None
@@ -585,7 +581,7 @@ def _outline_part(o, opolys, r_svg, scale, centre):
         o.size = max(r_svg[2] - r_svg[0], r_svg[3] - r_svg[1]) * scale
         o.fill = 'none'
         o.pearl = 0.0
-        pat, _, _, _ = svg2pes.build(o)
+        pat, _, _, _ = outlines.build(o)
     except SystemExit:
         return None
     finally:
@@ -651,7 +647,7 @@ def _write_svg(rect, fill_groups, outline_polys, fills_layer, outline_layer):
     if fill_groups:
         parts.append(f'<g id="{fills_layer}">')
         for rgb, polys in fill_groups:
-            parts.append(f'<path fill="{_hex(rgb)}" d="{" ".join(_d(p) for p in polys)}"/>')
+            parts.append(f'<path fill="{common.hex_color(rgb)}" d="{" ".join(_d(p) for p in polys)}"/>')
         parts.append('</g>')
     if outline_polys:
         parts.append(f'<g id="{outline_layer}"><path fill="#000000" d="{" ".join(_d(p) for p in outline_polys)}"/></g>')
@@ -673,19 +669,19 @@ def _global_palette(groups, bbox, size, k, seed):
     w = int(round((x1 - x0) * s)) + 2; h = int(round((y1 - y0) * s)) + 2
     lab = np.full((h, w), -1, np.int32)
     for gi, (_, polys) in enumerate(groups):
-        lab[svg2pes.fill_nonzero(polys, x0, y0, s, w, h)] = gi
+        lab[raster.fill_nonzero(polys, x0, y0, s, w, h)] = gi
     gid, area = np.unique(lab[lab >= 0], return_counts=True)
     if not len(gid):
         return groups
     assign, palette = handfill.reduce_palette([groups[g][0] for g in gid], area, k, seed)
-    pal_lab = handfill._lab(palette)
+    pal_lab = common.rgb_to_lab(palette)
     out = []
     for gi, (rgb, polys) in enumerate(groups):
         hit = np.flatnonzero(gid == gi)
         if len(hit):
             c = palette[assign[hit[0]]]
         else:
-            d = ((pal_lab - handfill._lab([rgb])) ** 2).sum(1)
+            d = ((pal_lab - common.rgb_to_lab([rgb])) ** 2).sum(1)
             c = palette[int(np.argmin(d))]
         out.append((tuple(int(v) for v in c), polys))
     return out
@@ -705,7 +701,7 @@ def split_svg(args, src):
     opolys = []
     if wants_outline:
         try:
-            opolys = list(svg2pes.outline_polygons(src, args.layer)[0])
+            opolys = list(raster.outline_polygons(src, args.layer)[0])
         except SystemExit:
             if args.mode == 'outlines':
                 raise
@@ -815,12 +811,12 @@ def split_svg(args, src):
 def split(args):
     """Cut the design in args.input into hoopings.
     Returns dict(parts=[dict(name, pes, centre, rect, info, ...)], info, plan_lines)."""
-    import crossstitch
+    import chart
     import layers
     tmp = None
-    if crossstitch.is_chart(args.input):
+    if chart.is_chart(args.input):
         args.mode = 'cross'
-        d = crossstitch.chart_data(args)
+        d = chart.chart_data(args)
         parts, info = split_cross(args, d['cells'], d['palette'], float(args.cross), d['lines'], d['knots'])
         info['chart'] = [int(d['chart']['width']), int(d['chart']['height'])]
     else:
@@ -842,7 +838,7 @@ def split(args):
         p['number'] = n
         p['pes'], p['info'] = pattern_info(p['pattern'], getattr(args, 'threads', 'design'))
         p['ext'] = getattr(args, 'format', None) or 'pes'
-        p['data'] = svg2pes.export(p['pes'], p['ext'])    # the file in the chosen format
+        p['data'] = pesio.export(p['pes'], p['ext'])    # the file in the chosen format
     info['mode'] = args.mode
     W, H = info['field']
     for p in parts:
@@ -1037,48 +1033,65 @@ def plan_png(result, base, lines=None, px_per_mm=None):
     return buf.getvalue()
 
 
-def zip_bytes(result, base, lines, png):
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
-        for p, nm in zip(result['parts'], part_names(base, result['parts'])):
-            z.writestr(nm, p.get('data', p['pes']))
-        z.writestr(f'{base}_hoopings.png', png)
-        z.writestr(f'{base}_hoopings.txt', '\r\n'.join(lines) + '\r\n')
-    return buf.getvalue()
-
-
 # ----------------------------------------------------------------------------
 # CLI and library entry points
 # ----------------------------------------------------------------------------
-def run_cli(args):
+
+
+KIND = 'hoopings'      # file names: <base>_hoopings.png / .txt
+
+
+def zip_bytes(result, base, lines, png, mod=None):
+    """all parts, the plan picture and the plan text in one ZIP (mod: hooping or tiles)"""
+    mod = mod or sys.modules[__name__]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+        for p, nm in zip(result['parts'], mod.part_names(base, result['parts'])):
+            z.writestr(nm, p.get('data', p['pes']))
+        z.writestr(f'{base}_{mod.KIND}.png', png)
+        z.writestr(f'{base}_{mod.KIND}.txt', '\r\n'.join(lines) + '\r\n')
+    return buf.getvalue()
+
+
+def run_parts_cli(mod, args):
+    """command line for hooping and tiles: the part files next to the output, the plan
+    picture and text, and the plan printed"""
     out = args.output or os.path.splitext(args.input)[0] + '.pes'
     base_path = os.path.splitext(out)[0]
     base = os.path.basename(base_path)
-    res = split(args)
-    lines = plan_lines(res, base)
-    for p, nm in zip(res['parts'], part_names(base, res['parts'])):
-        with open(os.path.join(os.path.dirname(base_path), nm), 'wb') as f:
+    folder = os.path.dirname(base_path)
+    res = mod.split(args)
+    lines = mod.plan_lines(res, base)
+    for p, nm in zip(res['parts'], mod.part_names(base, res['parts'])):
+        with open(os.path.join(folder, nm), 'wb') as f:
             f.write(p.get('data', p['pes']))
-        print(f'wrote {os.path.join(os.path.dirname(base_path), nm)}')
-    png = plan_png(res, base, lines)
-    with open(base_path + '_hoopings.png', 'wb') as f:
+        print(f'wrote {os.path.join(folder, nm)}')
+    png = mod.plan_png(res, base, lines)
+    with open(f'{base_path}_{mod.KIND}.png', 'wb') as f:
         f.write(png)
-    with open(base_path + '_hoopings.txt', 'w', encoding='utf-8') as f:
+    with open(f'{base_path}_{mod.KIND}.txt', 'w', encoding='utf-8') as f:
         f.write('\n'.join(lines) + '\n')
-    print(f'plan {base_path}_hoopings.png, {base_path}_hoopings.txt')
+    print(f'plan {base_path}_{mod.KIND}.png, {base_path}_{mod.KIND}.txt')
     print()
     for ln in lines:
         print(ln)
 
 
+def convert_parts(mod, path, base, options):
+    """library entry point for hooping and tiles, everything in memory:
+    dict(result=split() result, lines=plan text, png=plan picture, zip)"""
+    opts, args = svg2pes.mode_args(path, options)
+    res = mod.split(args)
+    lines = mod.plan_lines(res, base)
+    png = mod.plan_png(res, base, lines)
+    return dict(result=res, lines=lines, png=png, zip=zip_bytes(res, base, lines, png, mod))
+
+
+def run_cli(args):
+    return run_parts_cli(sys.modules[__name__], args)
+
+
 def convert(path, base='design', **options):
     """library entry point for the website: everything in memory.
-    Returns dict(parts=[dict(name, pes, centre, info)], plan_png, plan_text, zip, path
-    (all parts' stitches in design mm for the preview), canvas_mm, info)"""
-    opts = svg2pes.default_options()
-    opts.update(options)
-    args = argparse.Namespace(input=path, output=None, preview=None, no_preview=True, **opts)
-    res = split(args)
-    lines = plan_lines(res, base)
-    png = plan_png(res, base, lines)
-    return dict(result=res, lines=lines, png=png, zip=zip_bytes(res, base, lines, png))
+    Returns dict(result=dict(parts=[dict(name, pes, centre, info, ...)], info), lines, png, zip)"""
+    return convert_parts(sys.modules[__name__], path, base, options)

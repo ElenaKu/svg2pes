@@ -26,13 +26,16 @@ import argparse
 import io
 import math
 import os
-import zipfile
+import sys
 
 import numpy as np
 
 import pyembroidery as pe
 
+import common
 import hooping
+import pesio
+import raster
 import svg2pes
 
 EDGE = 1.0          # mm left free between the cut line and the edge of the hoop field
@@ -164,13 +167,13 @@ def with_guide(pat, run, centre, grey=(110, 110, 110)):
         for th in pat.threadlist:
             out.add_thread(th)
     else:
-        out.add_thread({'color': hooping._rgb_int(grey), 'name': 'Guide', 'hex': hooping._hex(grey)})
+        out.add_thread({'color': common.rgb_int(grey), 'name': 'Guide', 'hex': common.hex_color(grey)})
     out.stitches.extend(body)
     if body and (body[-1][2] & pe.COMMAND_MASK) != pe.TRIM:
         out.add_command(pe.TRIM)
     P = np.array(run, float)
     out.add_stitch_absolute(pe.JUMP, (P[0][0] - cx) * U, (P[0][1] - cy) * U)
-    seq = [P[0]] + svg2pes.lock(P, True) + list(P[1:]) + svg2pes.lock(P, False)
+    seq = [P[0]] + pesio.lock(P, True) + list(P[1:]) + pesio.lock(P, False)
     for x, y in seq:
         out.add_stitch_absolute(pe.STITCH, (x - cx) * U, (y - cy) * U)
     out.add_command(pe.TRIM)
@@ -320,7 +323,7 @@ def split_svg(args, src):
     opolys = []
     if wants_outline:
         try:
-            opolys = list(svg2pes.outline_polygons(src, args.layer)[0])
+            opolys = list(raster.outline_polygons(src, args.layer)[0])
         except SystemExit:
             if args.mode == 'outlines':
                 raise
@@ -335,9 +338,9 @@ def split_svg(args, src):
     # where the design sits in the tile grid: seams where they show least (1 mm raster)
     lab = np.full((int(math.ceil(H_mm)) + 1, int(math.ceil(W_mm)) + 1), -1, np.int32)
     for gi, (_, polys) in enumerate(groups):
-        lab[svg2pes.fill_nonzero(polys, bbox[0], bbox[1], scale, lab.shape[1], lab.shape[0])] = gi
+        lab[raster.fill_nonzero(polys, bbox[0], bbox[1], scale, lab.shape[1], lab.shape[0])] = gi
     if opolys:
-        lab[svg2pes.fill_nonzero(opolys, bbox[0], bbox[1], scale, lab.shape[1], lab.shape[0])] = len(groups)
+        lab[raster.fill_nonzero(opolys, bbox[0], bbox[1], scale, lab.shape[1], lab.shape[0])] = len(groups)
     ox = _best_offset(lab, int(nbx * side - W_mm), side, nbx)
     oy = _best_offset(lab.T, int(nby * side - H_mm), side, nby)
     parts = []
@@ -382,13 +385,13 @@ def split_svg(args, src):
 
 def split(args):
     """Cut the design in args.input into tiles. Returns dict(parts, info) like hooping.split."""
-    import crossstitch
+    import chart
     import layers
     tmp = None
-    if crossstitch.is_chart(args.input):
+    if chart.is_chart(args.input):
         args.mode = 'cross'
-        d = crossstitch.chart_data(args)
-        blends = crossstitch.blend_threads(d['chart']['palette']) if getattr(args, 'chart_blends', 'split') == 'split' else {}
+        d = chart.chart_data(args)
+        blends = chart.blend_threads(d['chart']['palette']) if getattr(args, 'chart_blends', 'split') == 'split' else {}
         parts, info = split_cross(args, d['cells'], d['palette'], float(args.cross), d['lines'], d['knots'],
                                   blends=blends)
         info['chart'] = [int(d['chart']['width']), int(d['chart']['height'])]
@@ -413,7 +416,7 @@ def split(args):
         p['number'] = n
         p['pes'], p['info'] = hooping.pattern_info(p['pattern'], getattr(args, 'threads', 'design'))
         p['ext'] = getattr(args, 'format', None) or 'pes'
-        p['data'] = svg2pes.export(p['pes'], p['ext'])    # the file in the chosen format
+        p['data'] = pesio.export(p['pes'], p['ext'])    # the file in the chosen format
     info['mode'] = args.mode
     info['tiles'] = True
     W, H = info['field']
@@ -526,44 +529,13 @@ def plan_png(result, base, lines=None):
     return buf.getvalue()
 
 
-def zip_bytes(result, base, lines, png):
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
-        for p, nm in zip(result['parts'], part_names(base, result['parts'])):
-            z.writestr(nm, p.get('data', p['pes']))
-        z.writestr(f'{base}_tiles.png', png)
-        z.writestr(f'{base}_tiles.txt', '\r\n'.join(lines) + '\r\n')
-    return buf.getvalue()
+KIND = 'tiles'         # file names: <base>_tiles.png / .txt
 
 
 def run_cli(args):
-    out = args.output or os.path.splitext(args.input)[0] + '.pes'
-    base_path = os.path.splitext(out)[0]
-    base = os.path.basename(base_path)
-    folder = os.path.dirname(base_path)
-    res = split(args)
-    lines = plan_lines(res, base)
-    for p, nm in zip(res['parts'], part_names(base, res['parts'])):
-        with open(os.path.join(folder, nm), 'wb') as f:
-            f.write(p.get('data', p['pes']))
-        print(f'wrote {os.path.join(folder, nm)}')
-    png = plan_png(res, base, lines)
-    with open(base_path + '_tiles.png', 'wb') as f:
-        f.write(png)
-    with open(base_path + '_tiles.txt', 'w', encoding='utf-8') as f:
-        f.write('\n'.join(lines) + '\n')
-    print(f'plan {base_path}_tiles.png, {base_path}_tiles.txt')
-    print()
-    for ln in lines:
-        print(ln)
+    return hooping.run_parts_cli(sys.modules[__name__], args)
 
 
 def convert(path, base='design', **options):
     """library entry point for the website, like hooping.convert"""
-    opts = svg2pes.default_options()
-    opts.update(options)
-    args = argparse.Namespace(input=path, output=None, preview=None, no_preview=True, **opts)
-    res = split(args)
-    lines = plan_lines(res, base)
-    png = plan_png(res, base, lines)
-    return dict(result=res, lines=lines, png=png, zip=zip_bytes(res, base, lines, png))
+    return hooping.convert_parts(sys.modules[__name__], path, base, options)
