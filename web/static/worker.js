@@ -17,7 +17,7 @@ const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`
 const PACKAGES = ['numpy', 'scipy', 'scikit-image', 'networkx', 'shapely', 'pillow',
                   'opencv-python', 'micropip'];
 const PYPI = ['pyembroidery==1.5.1', 'svgelements==1.9.6'];
-const SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'crossstitch.py', 'crewel.py', 'lace.py', 'layers.py', 'xsdpattern.py', 'hooping.py', 'tiles.py', 'threads.py', 'web/core.py'];
+const SOURCES = ['svg2pes.py', 'fills.py', 'styles.py', 'handfill.py', 'crossstitch.py', 'crewel.py', 'lace.py', 'layers.py', 'xsdpattern.py', 'hooping.py', 'tiles.py', 'threads.py', 'chartstyles.py', 'web/core.py'];
 
 let py = null, loading = null;
 
