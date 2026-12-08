@@ -12,8 +12,9 @@ embroidery or to fur and feathers:
   splits    stitches longer than a set length are split into shorter ones,
             with the split points at random places, so wide satin gets a
             soft brushed texture instead of a row of long shiny floats;
-            this also lets wider areas stay satin (up to 9 / 12 / 14 mm for
-            light / medium / strong, when --satin-max is smaller)
+            this also lets wider areas stay satin (light: up to 12 mm;
+            medium and strong: any width, a wide area becomes a soft
+            split satin like fur instead of tatami)
 
 The idea follows the random satin parameters of Ink/Stitch (random width
 increase / decrease, random zig-zag spacing, random-phase split stitches);
@@ -37,9 +38,9 @@ import numpy as np
 #            stay satin (if --satin-max is smaller) instead of turning into tatami
 LEVELS = {
     'off': None,
-    'light': dict(inc=0.20, dec=0.10, spacing=0.10, split=4.0, jitter=0.3, satin_max=9.0),
-    'medium': dict(inc=0.45, dec=0.20, spacing=0.20, split=3.5, jitter=0.5, satin_max=12.0),
-    'strong': dict(inc=0.90, dec=0.25, spacing=0.30, split=3.0, jitter=0.6, satin_max=14.0),
+    'light': dict(inc=0.20, dec=0.10, spacing=0.10, split=4.0, jitter=0.3, satin_max=12.0),
+    'medium': dict(inc=0.45, dec=0.20, spacing=0.20, split=3.5, jitter=0.5, satin_max=1000.0),
+    'strong': dict(inc=0.90, dec=0.25, spacing=0.30, split=3.0, jitter=0.6, satin_max=1000.0),
 }
 MAX_SHIFT = 2.5      # mm: no stitch end moves further than this from the edge
 MIN_PIECE = 1.0      # mm: a split never leaves a stitch shorter than this

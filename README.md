@@ -103,7 +103,7 @@ Limitation: satin is laid at one angle for the whole area. That suits blobs. A l
 
 - **ragged edges**: each stitch ends a random distance outside or inside the edge of the satin;
 - **uneven spacing**: the distance between neighbouring stitches varies;
-- **split stitches**: stitches longer than 4 / 3.5 / 3 mm (light / medium / strong) are split at random places, so wide satin gets a soft brushed texture instead of long loose floats. That is why, with random satin, areas up to 9 / 12 / 14 mm wide stay satin even when `--satin-max` is smaller.
+- **split stitches**: stitches longer than 4 / 3.5 / 3 mm (light / medium / strong) are split at random places, so wide satin gets a soft brushed texture instead of long loose floats. That is why, with random satin, wide areas stay satin even when `--satin-max` is smaller: up to 12 mm with light, any width with medium and strong (a wide area becomes a soft split satin, like fur, instead of tatami).
 
 It works on every satin: satin line styles (`satin`, `satin-var`, `filigree`), satin fills, satin areas (`--area-style`, "Stitch styles" on the website), charts in `--chart-style satin` and the satin border of lace. Underlay and the appliqué cover satin stay even (the cover must hide the raw fabric edge). The result is repeatable; `--random-satin-seed N` gives another variant of the irregularities.
 
