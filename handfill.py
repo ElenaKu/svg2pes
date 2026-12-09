@@ -393,14 +393,24 @@ def _drop_close(run):
     return clean
 
 
-def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None):
+def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluffy=False, reach=None):
     """route one colour. mask: bool image (y,x). Returns list of runs; each run is a
     list of (x_mm, y_mm, kind) with kind in run/conn/travel; runs are separated by
     jump+trim.
     tcost: optional travel cost per pixel (y,x) outside this colour (np.inf = never):
     travel may then pass under areas sewn later or over narrow gaps, so separate
-    pieces of one colour are joined without a trim."""
+    pieces of one colour are joined without a trim.
+    fluffy: random satin (--random-satin) is on: the row ends reach a random way out
+    over the edge (or stop short of it) and the rows are unevenly spaced, so the edges
+    are ragged and interlock with the neighbour colour like fur or feathers; the route
+    is still planned on the even row ends inside the area. reach: bool image (y,x) the
+    row ends may reach into (the whole design, a little grown), so the design keeps its
+    size and the fur stays on the inner borders between colours."""
     from skimage.graph import MCP_Geometric
+    import randsatin
+    rs = randsatin.params() if fluffy else None
+    if rs:
+        jitter = max(jitter, 0.5 * rs['jitter'])
     R = fr.rotate(mask.astype(np.int8)) == 1
     h = fr.h
     inset = 0.15
@@ -409,9 +419,10 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None):
     step = spacing / h
     nrows = int(fr.nv / step)
     off = rng.uniform(0, step)
+    vshift = randsatin.spacing_shift(spacing, nrows) / h if rs else np.zeros(nrows)
     segs = []               # (row, j, ua, ub)
     for r in range(nrows):
-        j = int(round(off + r * step))
+        j = int(round(off + r * step + vshift[r]))
         if j >= fr.nv:
             break
         for i0, i1 in _runs(R[j]):
@@ -422,6 +433,26 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None):
                 segs.append((r, j, ua, ub))
     if not segs:
         return []
+    # random satin: how far each row end reaches past (+) or stops short of (-) its end
+    ext = np.zeros((len(segs), 2))
+    if rs:
+        RR = fr.rotate(reach.astype(np.int8)) == 1 if reach is not None else None
+        for si, (_, j, ua, ub) in enumerate(segs):
+            half = (ub - ua) / 2
+            ext[si] = [randsatin.width_shift(half), randsatin.width_shift(half)]
+            ext[si] = np.maximum(ext[si], -0.4 * half)       # a row never shrinks to nothing
+            if RR is not None:
+                # no further out than the design reaches along this row
+                row = RR[j]
+                ia = int(round((ua - fr.u0) / h)); ib = int(round((ub - fr.u0) / h))
+                k = ia
+                while k > 0 and row[k - 1]:
+                    k -= 1
+                ext[si, 0] = min(ext[si, 0], (ia - k) * h)
+                k = ib
+                while k < len(row) - 1 and row[k + 1]:
+                    k += 1
+                ext[si, 1] = min(ext[si, 1], (k - ib) * h)
     byrow = {}
     for si, s in enumerate(segs):
         byrow.setdefault(s[0], []).append(si)
@@ -473,11 +504,19 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None):
     runs = []
     cur = []                 # current run: list of (u, v, kind)
 
+    def ext_end(si, left_end):
+        r, j, ua, ub = segs[si]
+        return (ua - ext[si, 0], vpos(j)) if left_end else (ub + ext[si, 1], vpos(j))
+
     def emit_seg(si, from_left):
         r, j, ua, ub = segs[si]
         a, b = (ua, ub) if from_left else (ub, ua)
-        us = row_stitches(a, b, L, jitter, rng)
         v = vpos(j)
+        if rs:
+            a = ext_end(si, from_left)[0]; b = ext_end(si, not from_left)[0]
+            if math.hypot(cur[-1][0] - a, cur[-1][1] - v) >= 0.3:
+                cur.append((a, v, 'run'))     # arrived at the inside end: reach out first
+        us = row_stitches(a, b, L, jitter, rng)
         for u in us[1:]:
             cur.append((u, v, 'run'))
         done[si] = True
@@ -527,6 +566,9 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None):
     direction = 1
     while True:
         pos, left_next = emit_seg(si, left)
+        pos_out = pos
+        if rs:          # plan from the even row end inside the area
+            pos = ends(si)[0 if left_next else 1]
         r = segs[si][0]
         ua, ub = segs[si][2], segs[si][3]
         nxt = None
@@ -544,11 +586,16 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None):
                 nxt = best; direction = d
                 break
         if nxt:
-            add_line(pos, nxt[2], 'conn', L)
+            if rs:      # edge to edge, like the zig-zag of a satin
+                add_line(pos_out, ext_end(nxt[1], left_next), 'conn', L)
+            else:
+                add_line(pos, nxt[2], 'conn', L)
             si = nxt[1]; left = left_next
             continue
         if done.all():
             break
+        if rs and math.hypot(pos_out[0] - pos[0], pos_out[1] - pos[1]) >= 0.3:
+            add_line(pos_out, pos, 'conn', L)     # back along the row just sewn
         # no direct continuation: travel along the inside to the nearest open row end
         here = lbl[snap_inside(uv_idx(*pos))]
         targets = {}; tdir = {}
@@ -781,6 +828,9 @@ def build(args):
         state['pos'] = tuple(prev[-1])
         state['first_block'] = False
 
+    # random satin: the row ends may reach over the borders between colours, but only
+    # a little past the design's outer edge (it keeps its size)
+    reach = ndi.binary_dilation(cl >= 0, iterations=max(1, int(round(0.4 * ppmm))))
     for ti, c in enumerate(order):
         m = cl == c
         if not m.any():
@@ -815,7 +865,7 @@ def build(args):
                 base_runs = hatch_color(bm, fr_base, b_spacing, bst['stitch'], 0.12, args.max_connect, rng,
                                         btc)
                 base_runs = [[(x, y, 'base' if k == 'run' else k) for x, y, k in r] for r in base_runs if len(r) >= 2]
-        runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng, tcost)
+        runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng, tcost, fluffy=True, reach=reach)
         runs = [r for r in runs if len(r) >= 2]
         if not runs and not base_runs:
             continue

@@ -252,7 +252,8 @@ LABELS = {
     'pearl_color': ('Outer pearl colour', 'As #rrggbb'),
     'random_satin': ('Random satin', 'Makes every satin look organic, like hand embroidery or fur: ragged '
                      'edges, uneven spacing, long stitches split at random places. Affects satin lines, satin '
-                     'fills, satin areas, charts in satin style and the lace satin border; underlay and the '
+                     'fills, satin areas, charts in satin style, the lace satin border and the colour hand-style fill '
+                     '(its stitches reach unevenly over the borders between colours); underlay, base and the '
                      'appliqu\u00e9 cover stay even. Off: smooth machine satin'),
     'random_satin_seed': ('Random satin variant', 'Another number gives another pattern of irregularities'),
     'seed': ('Random pattern variant', 'A different number gives a different pattern of irregularities'),
