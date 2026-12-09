@@ -744,6 +744,22 @@ def view_pes(path):
     """read a PES embroidery file for the viewer: stitch path, threads and statistics"""
     return run(_view_pes, path)
 
+def recolour(req):
+    """change thread colours of a finished design without converting it again:
+    req {pes (base64), colours {thread index: '#rrggbb'}, threads (brand)}.
+    Returns {pes (base64), threads (stats thread list, as the PES now has them)}"""
+    brand = str(req.get('threads') or 'design')
+    if brand != 'design':
+        import threads as thr
+        if brand not in thr.BRANDS:
+            raise UserError(400, f'Unknown thread brand {brand}')
+    try:
+        data, th = pesio.recolour(base64.b64decode(req['pes']), dict(req.get('colours') or {}), brand)
+    except (KeyError, TypeError, ValueError) as e:
+        raise UserError(400, f'Could not change the colours: {e}')
+    return {'pes': base64.b64encode(data).decode(), 'threads': _jsonable(th)}
+
+
 def export(req):
     """the downloaded file in another format (pesio.FORMATS), made from the PES the
     page already has, so changing the format needs no new conversion.

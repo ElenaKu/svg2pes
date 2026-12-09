@@ -67,6 +67,7 @@ const api = BROWSER ? {
   },
   async view(f) { return wcall('view', { pes: new Uint8Array(await f.arrayBuffer()) }); },
   async export(req) { return wcall('export', { req }); },
+  async recolour(req) { return wcall('recolour', { req }); },
 } : {
   async options() { return (await fetch('api/options')).json(); },
   async inspect(f, layer, fills_layer, mode) {
@@ -79,17 +80,19 @@ const api = BROWSER ? {
     return post('api/convert', fd);
   },
   async view(f) { const fd = new FormData(); fd.append('file', f); return post('api/view', fd); },
-  async export(req) {
-    const r = await fetch('api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req) });
-    const j = await r.json().catch(() => ({ detail: r.statusText }));
-    if (!r.ok) throw new Error(j.detail || r.statusText);
-    return j;
-  },
+  async export(req) { return postJson('api/export', req); },
+  async recolour(req) { return postJson('api/recolour', req); },
 };
 // cross-stitch charts (.xsd) are binary: sent to the worker as bytes, SVGs as text
 // a chart is recognised by its first bytes (phones may hand over files without the .xsd ending)
 const isChart = f => f._chart !== undefined ? f._chart : /\.xsd$/i.test(f.name);
 async function fileData(f) { return isChart(f) ? new Uint8Array(await f.arrayBuffer()) : f.text(); }
+async function postJson(url, req) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req) });
+  const j = await r.json().catch(() => ({ detail: r.statusText }));
+  if (!r.ok) throw new Error(j.detail || r.statusText);
+  return j;
+}
 async function post(url, fd) {
   const r = await fetch(url, { method: 'POST', body: fd });
   const j = await r.json().catch(() => ({ detail: r.statusText }));
@@ -340,7 +343,7 @@ async function pick(f) {
     setMsgs([['err', `“${esc(f.name)}” is not an SVG drawing, an XSD cross-stitch chart or a PES embroidery file. Choose an .svg, .xsd or .pes file.`]]);
     return;
   }
-  file = f; result = null;
+  file = f; result = null; showColours();
   $('go').style.display = f._pes ? 'none' : '';
   editReset(f);
   $('fname').textContent = f.name;
@@ -447,7 +450,7 @@ async function inspect(fresh) {
 // and colour count are worked out again from what is left.
 let origFile = null, svgText = null, svgGone = null, svgStyle = null, chartData = null, chartState = null, chartErase = '';
 function editReset(f) {
-  origFile = f; svgText = null; svgGone = null; svgStyle = null; tapEnd(); if (tapShapes) tapShapes.host.remove(); tapShapes = null; tapText = null; tapImg = null; chartData = null; chartState = null; chartErase = '';
+  origFile = f; colourSwaps = {}; svgText = null; svgGone = null; svgStyle = null; tapEnd(); if (tapShapes) tapShapes.host.remove(); tapShapes = null; tapText = null; tapImg = null; chartData = null; chartState = null; chartErase = '';
   editShown(false);
 }
 function editShown(on) {
@@ -714,6 +717,7 @@ function showResult(j) {
   maskImg = null;
   if (j.mask) { maskImg = new Image(); maskImg.onload = draw; maskImg.src = j.mask; }
   showStats(); resetView(); draw();
+  colourStart();
   // on a phone the preview is below the settings: bring it into view
   if (window.matchMedia("(max-width: 900px)").matches) $("stage").scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -909,6 +913,94 @@ function showStats() {
   setMsgs(msgs);
 }
 
+// ------------------------------------------------------------------ thread colours of the result
+// Tap a colour above the result to pick another one: the preview changes at once, then the PES
+// is rewritten with the new thread (web/core.recolour: same stitches, other colours; with a
+// thread brand the nearest thread of that brand). The choices are remembered for the file, so a
+// new conversion with other settings gets the same colours (colour as converted -> chosen colour).
+let colourSwaps = {}, colourQueue = Promise.resolve();
+const lc = h => String(h || '').toLowerCase();
+function colourUsable() { return !!(result && !result.hoopings && result.pes && result.stats.threads && result.stats.threads.length); }
+function colourBrand() { return result.viewed ? 'design' : (result.options && result.options.threads) || 'design'; }
+function colourStart() {
+  if (!colourUsable()) { showColours(); return; }
+  result.origHex = result.stats.threads.map(t => lc(t.hex));
+  const want = {};
+  if (!result.viewed) result.origHex.forEach((h, i) => { if (colourSwaps[h] && colourSwaps[h] !== h) want[i] = colourSwaps[h]; });
+  showColours();
+  if (Object.keys(want).length) setColours(want, true);
+}
+function previewColours(idx, hex) {          // the preview only, while the picker is open
+  const P = result.path;
+  if (P.palette && P.palette.length === result.stats.threads.length) for (const i of idx) P.palette[i] = hex;
+  else if (P.palette) { const old = new Set(idx.map(i => lc(result.stats.threads[i].hex))); P.palette = P.palette.map(h => old.has(lc(h)) ? hex : h); }
+  else P.ink = hex;
+  draw();
+}
+function setColours(want, quiet) {           // want: {thread index: '#rrggbb'}
+  const r = result;
+  colourQueue = colourQueue.then(async () => {
+    if (result !== r) return;
+    $('colourNote').textContent = 'Changing the colours in the file…';
+    try {
+      const out = await api.recolour({ pes: r.pes, colours: want, threads: colourBrand() });
+      if (result !== r) return;
+      r.pes = out.pes;
+      out.threads.forEach((t, i) => {
+        if (!r.viewed) r.stats.threads[i] = Object.assign({}, r.stats.threads[i], t);
+        // a viewed PES keeps its own thread names; a changed thread has a colour only
+        else if (i in want) Object.assign(r.stats.threads[i], { hex: t.hex, name: t.name, number: '', brand: '' });
+      });
+      const P = r.path, hx = r.stats.threads.map(t => t.hex);
+      if (P.palette && P.palette.length === hx.length) P.palette = hx.slice();
+      else if (P.palette) P.palette = P.palette.map(h => { const i = (r.origHex || []).indexOf(lc(h)); return i >= 0 ? hx[i] : h; });
+      else if (new Set(hx.map(lc)).size === 1) P.ink = hx[0];
+      for (const i in want) if (r.origHex) colourSwaps[r.origHex[i]] = lc(want[i]);
+      showStats(); showColours(); draw();
+      if (!quiet) $('colourNote').textContent = colourBrand() !== 'design'
+        ? 'Done: the nearest thread of the chosen brand is used, see the list below.' : 'Done: the file to download has the new colours.';
+      else $('colourNote').textContent = 'Your colour choices for this drawing were applied again.';
+    } catch (e) {
+      if (result === r) { $('colourNote').textContent = ''; setMsgs([['err', 'Could not change the colours: ' + esc(e.message)]]); }
+    }
+  });
+  return colourQueue;
+}
+function showColours() {
+  const box = $('colours');
+  if (!colourUsable()) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  const th = result.stats.threads, groups = new Map();
+  th.forEach((t, i) => { const h = lc(t.hex); if (!groups.has(h)) groups.set(h, []); groups.get(h).push(i); });
+  box.style.display = '';
+  box.innerHTML = `<div class="colhead"><b>Thread colours</b><span class="hint">Tap a colour to change it.</span></div><div class="colrow"></div>`
+    + `<div class="hint" id="colourNote"></div>`;
+  const row = box.querySelector('.colrow');
+  for (const [h, idx] of groups) {
+    const t = th[idx[0]];
+    const lab = document.createElement('label');
+    lab.className = 'colsw'; lab.style.background = h;
+    lab.title = `Thread ${idx.map(i => i + 1).join(', ')}${t.number ? ': ' + t.number : ''}${t.name ? ' ' + t.name : ''} (${h}). Tap to change.`;
+    const inp = document.createElement('input');
+    inp.type = 'color'; inp.value = h; inp.setAttribute('aria-label', lab.title);
+    inp.oninput = () => { if (!result) return; lab.style.background = inp.value; previewColours(idx, inp.value); };
+    inp.onchange = () => { if (result && lc(inp.value) !== h) setColours(Object.fromEntries(idx.map(i => [i, inp.value]))); };
+    lab.appendChild(inp);
+    row.appendChild(lab);
+  }
+  const changed = (result.origHex || []).some((h, i) => lc(th[i].hex) !== h);
+  if (changed) {
+    const b = document.createElement('button');
+    b.className = 'small'; b.type = 'button'; b.textContent = 'Original colours';
+    b.title = 'Put back the colours of the conversion';
+    b.onclick = () => {
+      const want = {};
+      result.origHex.forEach((h, i) => { if (lc(th[i].hex) !== h) want[i] = h; colourSwaps[h] = h; });
+      setColours(want);
+    };
+    row.appendChild(b);
+  }
+}
+
 function download(blob, name) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
@@ -1078,7 +1170,7 @@ function draw() {
     }
     if (cur >= 0) ctx.stroke();
   } else if (view === 'thread') {
-    ctx.strokeStyle = '#1e1e1e'; ctx.lineWidth = 0.4;
+    ctx.strokeStyle = P.ink || '#1e1e1e'; ctx.lineWidth = 0.4;
     ctx.beginPath();
     for (let i = 1; i < n; i++) {
       if (P.k[i] === KJ || P.k[i] === KSTOP) { ctx.moveTo(P.x[i], P.y[i]); continue; }

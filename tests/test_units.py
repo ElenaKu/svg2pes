@@ -186,3 +186,27 @@ def test_chain_stitch_line():
     assert np.abs(out[:, 1] - np.interp(out[:, 0], p[:, 0], p[:, 1])).max() > 0.4   # loops stand out
     short = styles.chain(np.array([[0.0, 0.0], [0.8, 0.0]]), width=1.2)
     assert len(short) == 1                                   # too short for a loop: one stitch
+
+
+def test_recolour_keeps_stitches():
+    import base64
+    import io
+    import core
+    import pyembroidery as pe
+    path = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
+    for brand in ('design', 'madeira-polyneon'):
+        r = core.convert(path, core.clean_options({'mode': 'cross', 'threads': brand}))
+        out = core.recolour({'pes': r['pes'], 'colours': {'0': '#8e24aa'}, 'threads': brand})
+        a = pe.read_pes(io.BytesIO(base64.b64decode(r['pes'])))
+        b = pe.read_pes(io.BytesIO(base64.b64decode(out['pes'])))
+        assert a.stitches == b.stitches
+        assert [t['hex'] for t in out['threads']][1:] == [t.hex_color() for t in a.threadlist][1:]
+        if brand == 'design':
+            assert b.threadlist[0].hex_color() == '#8e24aa'
+        else:
+            assert out['threads'][0]['number'] and out['threads'][0]['brand']
+    try:
+        core.recolour({'pes': r['pes'], 'colours': {'9': '#000000'}})
+        assert False, 'thread 10 does not exist'
+    except core.UserError:
+        pass
