@@ -22,7 +22,9 @@ this is an independent implementation.
 
 It changes every satin of a design: satin line styles (satin, satin-var,
 filigree), satin fills (--fill auto / satin), satin areas (--area-style),
-.xsd charts in --chart-style satin and the satin border of lace. Underlay
+.xsd charts in --chart-style satin, the satin border of lace and the
+hand-style colour fill (--mode handfill / both: row ends reach a random way
+over the borders between colours, rows unevenly spaced). Underlay, the base
 and the cover satin of applique stay even (the cover must hide the raw
 fabric edge). The randomness is repeatable: the same --random-satin-seed
 gives the same stitches; another number gives another variant.
