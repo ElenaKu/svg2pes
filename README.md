@@ -61,6 +61,7 @@ py handfill.py flower.svg                                # the same, directly
 | `--base` | `none` | Base layer sewn first under the hand stitches of each colour, so the fabric does not show between them (painterly look: smooth base, textured stitches on top). `light`: rows 0.55 mm, `dense`: rows 0.35 mm, like tatami. Rows follow the stitch angle, stitch 3 mm with a random stagger |
 | `--base-tone` | `same` | `same`: the base is sewn in the same thread right before the hand stitches, joined by hidden travel (no extra thread change, no extra trim). `lighter` / `darker`: the base gets its own shade, one more thread change per colour |
 | `--base-angle`, `--base-spacing`, `--base-inset` | angle, by base, 0.3 mm | Direction and row spacing of the base; the base stays this far inside each colour so the hand stitches cover its edge. Pieces under 4 mm² get no base |
+| `--under-lines` | `empty` | `--mode handfill` only: the black lines and spots of the outlines layer (`--layer`) are not sewn and leave bare fabric. `fill`: the colours around them grow in (up to 1.5 mm, and every enclosed spot fully), so the whole shape is stitched; the design keeps the size of the full drawing |
 
 The same `--base`, `--base-tone`, `--base-spacing` and `--base-inset` work in `--mode crewel`: the base rows follow the crewel direction field (no angle), even 2.5–3.5 mm stitches, no ragged overshoot; knots and open fillings get no base.
 
