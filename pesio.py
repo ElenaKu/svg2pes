@@ -5,6 +5,7 @@ the other machine formats, and the statistics of a finished design.
 import io
 import math
 import os
+import re
 
 import numpy as np
 import pyembroidery as pe
@@ -43,6 +44,29 @@ def write_pes(pat, out, brand='design'):
     th = threads.apply(pat, brand)
     pe.write_pes(pat, out, pes_settings())
     return th
+
+
+def recolour(pes, colours, brand='design'):
+    """the PES bytes with some threads changed: colours = {thread index (0 = first
+    colour block): '#rrggbb'}. With a thread brand the new colour is matched to the
+    nearest thread of that brand (the other threads keep theirs). The stitches are
+    not touched. Returns (PES bytes, thread list as threads.apply gives it)."""
+    pat = pe.read_pes(io.BytesIO(pes))
+    for i, hexc in colours.items():
+        i = int(i)
+        if not 0 <= i < len(pat.threadlist):
+            raise ValueError(f'no thread {i + 1} in the design')
+        hexc = str(hexc).strip().lower()
+        if not re.fullmatch(r'#[0-9a-f]{6}', hexc):
+            raise ValueError(f'{hexc!r} is not a colour like #rrggbb')
+        th = pat.threadlist[i]
+        th.color = int(hexc[1:], 16)
+        th.design_hex = hexc                     # the brand thread is matched to the new colour
+        th.catalog_number = th.brand = th.chart = None
+        th.description = f'Thread {i + 1}'
+    buf = io.BytesIO()
+    th = write_pes(pat, buf, brand)
+    return buf.getvalue(), th
 
 
 # Output formats besides PES. Every mode builds a PES; export() rewrites it in the

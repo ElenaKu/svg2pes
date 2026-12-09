@@ -15,6 +15,8 @@ Endpoints
                          stitch path for the preview
   POST /api/export       JSON {format, pes} or {format, base, hoopings}: the result as
                          DST, JEF, EXP, VP3, XXX or PEC (base64)
+  POST /api/recolour     JSON {pes, colours {index: '#rrggbb'}, threads}: the same PES with
+                         other thread colours (base64) and its thread list
   GET  /healthz          liveness probe for hosting platforms
 
 Nothing is stored on the server: every upload lives in a temp file only for the
@@ -132,6 +134,12 @@ async def api_export(req: dict = Body(...)):
     """the PES of a finished conversion in another format: {format, pes} or
     {format, base, hoopings}; returns {name, data (base64)}"""
     return await _call(core.export, req)
+
+
+@app.post('/api/recolour')
+async def api_recolour(req: dict = Body(...)):
+    """the PES of a finished design with other thread colours: {pes, colours, threads}"""
+    return await _call(core.recolour, req)
 
 
 @app.get('/')

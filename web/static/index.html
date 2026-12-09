@@ -163,6 +163,12 @@ button.small { padding: 4px 9px; font-size: 13px; }
 .msgs .warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
 .msgs .err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
 .msgs .ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+#colours { margin: 0 0 12px; }
+#colours .colhead { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
+#colours .colrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#colours .colsw { position: relative; width: 38px; height: 38px; border-radius: 8px; border: 1px solid rgba(0,0,0,.3); cursor: pointer; box-shadow: inset 0 0 0 2px rgba(255,255,255,.5); }
+#colours .colsw:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
+#colours .colsw input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .dl { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
 .dl label.fmt { display: flex; gap: 6px; align-items: center; font-size: 14px; white-space: nowrap; }
 .dl .hint { flex-basis: 100%; }
@@ -298,6 +304,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
     <div class="panel">
       <h2>3. Result</h2>
       <ul class="msgs" id="msgs"></ul>
+      <div id="colours" style="display:none"></div>
       <div class="stats" id="stats"><div class="hint">Nothing converted yet.</div></div>
       <div class="dl">
         <label class="fmt">File format
