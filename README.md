@@ -149,6 +149,8 @@ Example: `py svg2pes.py drawing.svg --passes 2`
 |---|---|
 | `run` (default) | running stitch |
 | `triple` | triple (bean) stitch: each stitch forward-back-forward, a thick crisp line |
+| `stem` | stem stitch: 2 steps forward, 1 back, like a twisted cord |
+| `chain` | chain stitch: a row of small oval loops `--line-width` wide (1–1.2 mm looks best), each loop starting inside the one before, like hand chain stitch. A bold, textured outline that does not get lost next to a hand-style fill |
 | `filigree` | filigree: sparse satin (stitches every 0.45 mm, no underlay); the width follows the line thickness, about 2.5 × `--line-width`, with tapered ends. Best with `--passes 2`: the first running-stitch pass hides under the satin |
 | `satin` | narrow satin `--line-width` wide (1 mm by default), tapered ends |
 | `satin-var` | variable-width satin, like the source drawing: thick parts thicker, thin parts thinner, free ends tapered (calligraphy) |

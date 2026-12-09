@@ -173,3 +173,16 @@ def test_jacobean_fillings_and_neighbours():
     assert jacobean.parse_stitches('satin, knots') == ['satin', 'knots']
     with pytest.raises(ValueError):
         jacobean.parse_stitches('satin,nope')
+
+
+def test_chain_stitch_line():
+    import numpy as np
+    import styles
+    p = np.array([[0.0, 0.0], [6.0, 0.0], [10.0, 3.0]])
+    out = np.array(styles.chain(p, width=1.2))
+    assert np.allclose(out[-1], p[-1])                       # ends where the line ends
+    seg = np.hypot(*np.diff(np.vstack([p[:1], out]), axis=0).T)
+    assert seg.max() < 1.5 and seg.min() > 0.05              # no long or zero stitches
+    assert np.abs(out[:, 1] - np.interp(out[:, 0], p[:, 0], p[:, 1])).max() > 0.4   # loops stand out
+    short = styles.chain(np.array([[0.0, 0.0], [0.8, 0.0]]), width=1.2)
+    assert len(short) == 1                                   # too short for a loop: one stitch
