@@ -1,6 +1,6 @@
 # SVG to PES embroidery converter (free, online)
 
-Convert SVG line art into a PES embroidery file for Brother and Baby Lock machines: running-stitch outlines with no jumps, plus line styles, fills, hand-style colour fill, machine cross-stitch, crewel and lace with pearl borders. Hand cross-stitch charts from Pattern Maker (`.xsd`) are turned into machine cross-stitch too, or into satin and tatami, or stem stitch with a light fill. The website also opens ready PES files to look at them: embroidery and route preview, size, stitches, threads with their names, colour changes, trims and jumps.
+Convert SVG line art into a PES embroidery file for Brother and Baby Lock machines: running-stitch outlines with no jumps, plus line styles, fills, hand-style colour fill, machine cross-stitch, crewel, à la Jacobean (every part of the drawing in its own filling stitch) and lace with pearl borders. Hand cross-stitch charts from Pattern Maker (`.xsd`) are turned into machine cross-stitch too, or into satin and tatami, or stem stitch with a light fill. The website also opens ready PES files to look at them: embroidery and route preview, size, stitches, threads with their names, colour changes, trims and jumps.
 
 **Use it online, no install:** https://elenaku.github.io/svg2pes/ (free, runs entirely in your browser, works on a phone too; your files are never uploaded).
 
@@ -62,6 +62,24 @@ py handfill.py flower.svg                                # the same, directly
 | `--base-tone` | `same` | `same`: the base is sewn in the same thread right before the hand stitches, joined by hidden travel (no extra thread change, no extra trim). `lighter` / `darker`: the base gets its own shade, one more thread change per colour |
 | `--base-angle`, `--base-spacing`, `--base-inset` | angle, by base, 0.3 mm | Direction and row spacing of the base; the base stays this far inside each colour so the hand stitches cover its edge. Pieces under 4 mm² get no base |
 | `--under-lines` | `empty` | `--mode handfill` only: the black lines and spots of the outlines layer (`--layer`) are not sewn and leave bare fabric. `fill`: the colours around them grow in (up to 1.5 mm, and every enclosed spot fully), so the whole shape is stitched; the design keeps the size of the full drawing |
+
+### À la Jacobean (`--mode jacobean`)
+
+Like Jacobean crewel work: every part of the drawing is sewn in its own filling, and parts that touch (also across an outline) never get the same one. The parts are the areas the outlines enclose (outline lines that stop short are drawn on until they meet another line; big areas are also split by colour; spots inside a part do not divide it). Each part gets a filling that suits its size and shape, the one used least so far, so the whole catalogue shows up: long-and-short, satin, stem-rows, knots, dots, seeding, brick, trellis, lattice, triangles, laid (laid and couched), fishbone, chevron, waves, contour. Colours are sewn light to dark, the outlines on top; travel hides under the outlines and under parts covered later.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--jacobean-colors` | 6 | Fill thread colours (similar shades merged) |
+| `--jacobean-stitches` | `all` | Fillings to use, comma separated, e.g. `satin,knots,trellis,brick,fishbone` |
+| `--jacobean-outline` | `satin` | Outlines layer on top: `satin` (bold lines filled with satin), `stem`, `none` |
+| `--seed` | 1 | Another number gives another choice of fillings |
+
+The command line also writes `<out>_stitches.png`, a map of which filling went where. One hooping only.
+
+```
+py svg2pes.py flower.svg --mode jacobean
+py svg2pes.py flower.svg --mode jacobean --seed 4 --jacobean-outline stem
+```
 
 The same `--base`, `--base-tone`, `--base-spacing` and `--base-inset` work in `--mode crewel`: the base rows follow the crewel direction field (no angle), even 2.5–3.5 mm stitches, no ragged overshoot; knots and open fillings get no base.
 
@@ -403,7 +421,7 @@ Plain Python modules in the repository root, loaded the same way by the command 
 | `pesio.py` | tie stitches, writing PES and the other formats, statistics of a finished file |
 | `common.py` | small shared helpers: colours, SVG tags, resampling |
 | `fills.py`, `styles.py` | fills (`--fill`) and line styles (`--line`) of the outline mode |
-| `handfill.py`, `crossstitch.py`, `crewel.py`, `lace.py` | the colour modes |
+| `handfill.py`, `crossstitch.py`, `crewel.py`, `jacobean.py`, `lace.py` | the colour modes |
 | `chart.py`, `xsdpattern.py`, `chartstyles.py` | Pattern Maker charts: reading, region / erase / colours, other styles |
 | `hooping.py`, `tiles.py` | designs bigger than the hoop |
 | `areas.py`, `layers.py`, `threads.py` | per-area stitch styles, missing SVG layers, thread brands |

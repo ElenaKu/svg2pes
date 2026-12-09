@@ -58,7 +58,7 @@ def build_parser():
     ap.add_argument('--format', choices=list(pesio.FORMATS), default=None,
                     help='output file format: ' + '; '.join(pesio.FORMATS.values()) +
                          '. Default: the extension of the output file, else pes')
-    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'cross-lines', 'crewel', 'lace'], default='outlines',
+    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'cross-lines', 'crewel', 'jacobean', 'lace'], default='outlines',
                     help='outlines: running stitch along the outlines layer (default); '
                          'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py); '
                          'both: the colour areas first, then the outlines on top in --outline-color; '
@@ -67,6 +67,8 @@ def build_parser():
                          'cross-lines: only the outlines layer, as lines of crosses one cross wide in --outline-color; '
                          'crewel: Jacobean crewel look, long-and-short stitches along the form, knots, '
                          'stem-stitch outlines (see crewel.py); '
+                         'jacobean: a la Jacobean, every part of the drawing in its own filling stitch, '
+                         'neighbouring parts always different (see jacobean.py); '
                          'lace: open diamond lattice net in the colour areas, satin border, rows of '
                          'star-stitch pearls along the outer edge (see lace.py)')
     ap.add_argument('--layer', default='outlines', help='SVG layer id (default outlines)')
@@ -117,6 +119,8 @@ def build_parser():
     crossstitch.add_arguments(ap)
     import crewel
     crewel.add_arguments(ap)
+    import jacobean
+    jacobean.add_arguments(ap)
     import lace
     lace.add_arguments(ap)
     import hooping
@@ -140,7 +144,7 @@ def default_options():
 # output file suffix of each --mode (command line, when no output name is given)
 MODE_SUFFIX = {'outlines': '.pes', 'handfill': '_hand.pes', 'both': '_both.pes', 'cross': '_cross.pes',
                'cross-outline': '_cross_outline.pes', 'cross-lines': '_cross_lines.pes',
-               'crewel': '_crewel.pes', 'lace': '_lace.pes'}
+               'crewel': '_crewel.pes', 'jacobean': '_jacobean.pes', 'lace': '_lace.pes'}
 
 
 def mode_module(mode):
@@ -148,6 +152,9 @@ def mode_module(mode):
     if mode == 'crewel':
         import crewel
         return crewel
+    if mode == 'jacobean':
+        import jacobean
+        return jacobean
     if mode == 'lace':
         import lace
         return lace
@@ -275,6 +282,8 @@ def main():
 def _main(args):
     import randsatin
     randsatin.configure_from(args)
+    if (args.hoopings or args.tiles) and args.mode == 'jacobean':
+        raise SystemExit('a la Jacobean is sewn in one hooping: leave out --hoopings / --tiles')
     if args.hoopings and args.mode == 'lace':
         raise SystemExit('lace mode is sewn in one hooping: leave out --hoopings')
     if args.tiles and args.mode == 'lace':
