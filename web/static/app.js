@@ -435,7 +435,7 @@ async function inspect(fresh) {
       fsel.value = j.fills_layer;
     }
     if (!sizeTouched) fitSize();
-    const lname = ['handfill', 'cross', 'crewel'].includes(mode()) ? j.fills_layer : ['both', 'cross-outline', 'lace'].includes(mode()) ? `${j.fills_layer}" or "${j.layer}` : j.layer;
+    const lname = ['handfill', 'cross', 'crewel'].includes(mode()) ? j.fills_layer : ['both', 'cross-outline', 'lace', 'jacobean'].includes(mode()) ? `${j.fills_layer}" or "${j.layer}` : j.layer;
     const notes = (j.notes || []).map(n => ['ok', 'Layers: ' + esc(n)]);
     if (j.chart) setMsgs((j.notes || []).map(n => ['ok', esc(n)]));
     else if (aspect === null) setMsgs([['warn', `Nothing found in layer "${lname}". Choose another layer.`], ...notes]);
@@ -889,6 +889,7 @@ function showStats() {
     [`≈ ${Math.max(1, Math.round(minutes))} min`, 'sewing time (600 st/min)'],
   ];
   if (s.stops) tiles.push([int(s.stops), 'machine stops (appliqué)']);
+  if (s.fillings) tiles.push([int(s.parts), 'parts: ' + Object.entries(s.fillings).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} ${v}`).join(', ')]);
   $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('')
     + threadTable(s.threads);
   const msgs = [];

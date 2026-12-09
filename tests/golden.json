@@ -96,6 +96,12 @@
   "flower_layers_hoopings.txt": "ec5dee25f28ab2b2",
   "stdout": "e780c1f8b8fc93e1"
  },
+ "cli-jacobean": {
+  "flower_layers_jacobean.pes": "8dd9077eea05b3c2",
+  "flower_layers_jacobean_preview.png": "7703ed171115ec19",
+  "flower_layers_jacobean_stitches.png": "86909fc8f3053828",
+  "stdout": "09ba8e19a6a9bce5"
+ },
  "cli-lace": {
   "flower_layers_lace.pes": "efa88a49048fa259",
   "flower_layers_lace_preview.png": "ca6aa3db8944cab3",
@@ -325,6 +331,23 @@
  },
  "inspect-flower_plain.svg": {
   "json": "c4a6edc3f6c035c1"
+ },
+ "jacobean": {
+  "dst": "73872a304883929a",
+  "exp": "cbbdcd488370288e",
+  "jef": "31a8c8b4b83449df",
+  "json": "35b04cdebb61d925",
+  "pec": "5302139996d22f09",
+  "pes": "8dd9077eea05b3c2",
+  "summary": {
+   "colors": 5,
+   "jumps": 1,
+   "stitches": 5262,
+   "trims": 1
+  },
+  "view": "c3b5e07a4fa98067",
+  "vp3": "6315dc9c2b6c3499",
+  "xxx": "156e03fbe5455b4e"
  },
  "lace": {
   "dst": "4b8b040c11d8a7bb",
