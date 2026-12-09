@@ -663,14 +663,14 @@ def route(lines, cost, ppmm_c, start, max_hop=1.0, step=2.0, own=None, sewn_cost
         for q in l[1:]:
             cur.append((q[0], q[1], 'stitch'))
         pos = np.array(l[-1], float)
-        if own is not None:          # own colour now sewn here: travel on it would show a bit
-            P = np.asarray(l, float)
+        if own is not None and len(l) > 1:     # own colour now sewn here: travel on it would show a bit
+            P = np.asarray(l, float)[:, :2]
             t = np.linspace(0, 1, max(2, int(np.hypot(*np.diff(P, axis=0).T).sum() * ppmm_c * 2)))
-            for a, b in zip(P[:-1], P[1:]):
-                for u in t:
-                    c = cell(a + (b - a) * u)
-                    if own[c]:
-                        cost[c] = sewn_cost
+            Q = (P[:-1, None, :] + (P[1:] - P[:-1])[:, None, :] * t[None, :, None]).reshape(-1, 2)
+            qi = np.clip((Q[:, 1] * ppmm_c).astype(int), 0, H - 1); qj = np.clip((Q[:, 0] * ppmm_c).astype(int), 0, W - 1)
+            ci, cj = NI[qi, qj], NJ[qi, qj]
+            hit = own[ci, cj]
+            cost[ci[hit], cj[hit]] = sewn_cost
     runs.append(cur)
     return (runs, tuple(pos), bool(joined)) if join else (runs, tuple(pos))
 

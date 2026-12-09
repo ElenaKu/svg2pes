@@ -20,6 +20,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import chart  # noqa: E402
 import crewel  # noqa: E402
+import jacobean  # noqa: E402
 import crossstitch  # noqa: E402
 import handfill  # noqa: E402
 import lace  # noqa: E402
@@ -46,7 +47,7 @@ HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview'
           'hoop'}   # the hoop comes from the page's hoop picker
 # shown at the top of the form, in this order; everything else goes to "advanced"
 PRIMARY = ['mode', 'chart_style', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'random_satin', 'colors', 'hand_style', 'base', 'under_lines', 'angle',
-           'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'pearl_rows', 'lace_border',
+           'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'jacobean_colors', 'jacobean_outline', 'pearl_rows', 'lace_border',
            'lace_spacing', 'bridge', 'stitch', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
@@ -68,6 +69,7 @@ CHOICE_LABELS = {
              'cross-outline': 'cross-stitch and outline: crosses first, then outlines on top',
              'cross-lines': 'outlines only, as lines of crosses',
              'crewel': 'crewel: long-and-short along the form, knots, stem-stitch outlines',
+             'jacobean': 'à la Jacobean: every part in its own stitch (trellis, seeding, brick, fishbone, knots...)',
              'lace': 'lace: tied diamond net, cord border, big and small pearls along the edge'},
     'lace_border': {'auto': 'auto: triple-stitch cord for a simple frame, running stitch for detailed drawings',
                     'triple': 'triple-stitch cord', 'satin': 'narrow satin cord', 'run': 'running stitch',
@@ -81,6 +83,8 @@ CHOICE_LABELS = {
                        'lattice': 'lattice tied with French knots everywhere it fits',
                        'brick': 'brick (small satin blocks) everywhere it fits',
                        'seeding': 'seeding everywhere it fits', 'none': 'none: long-and-short everywhere'},
+    'jacobean_outline': {'satin': 'bold lines filled with satin, thin lines as running stitch',
+                         'stem': 'stem stitch along the lines', 'none': 'not sewn'},
     'cross_passes': {4: 'bold: each arm sewn 3 times, like floss', 2: 'light: each arm once'},
     'under_lines': {'empty': 'not sewn: bare fabric shows there',
                     'fill': 'covered by the colour around them'},
@@ -117,6 +121,8 @@ LABELS = {
              '"outlines only, as lines of crosses" sews just the drawing\'s lines, one cross wide, in the outline colour. '
              'Crewel lays long-and-short stitches along the shapes (petals towards the centre, leaves '
              'lengthwise), knots in round centres, outlines in stem stitch. Crewel takes a minute or two. '
+             'À la Jacobean sews every part of the drawing in its own filling (trellis, lattice, seeding, brick, '
+             'fishbone, chevron, French knots, long-and-short, satin...), neighbouring parts always different. '
              'Lace fills the colour areas with a light see-through diamond net tied at every other crossing, '
              'sews the outlines as a cord and frames the design with big and small star-stitch pearls'),
     'layer': ('SVG layer', 'Which layer to take the outlines from'),
@@ -237,6 +243,12 @@ LABELS = {
                        'middle-sized ones seeding (fillings from Jacobean crewel work)'),
     'crewel_outline': ('Sew the outlines in stem stitch', 'Only when the SVG has an "outlines" layer; '
                        'without one the dark lines are sewn as a fill colour'),
+    # a la Jacobean mode (jacobean.py)
+    'jacobean_colors': ('Thread colours', 'Similar shades are merged into this many fill colours'),
+    'jacobean_stitches': ('Fillings to use', 'Comma separated, from: ' + ', '.join(jacobean.STITCHES) + '. '
+                          '"all": every one. Each part of the drawing gets one of them, neighbouring parts always '
+                          'different ones. Change "Random pattern variant" for another choice'),
+    'jacobean_outline': ('Outlines on top', 'How the outlines layer is sewn over the fillings'),
     # lace mode (lace.py)
     'lace_spacing': ('Net spacing, mm', 'Distance between the lines of the diamond net'),
     'lace_angle': ('Net angle, °', 'The net lines run at plus and minus this angle from horizontal. '
@@ -274,16 +286,19 @@ def _jsonable(v):
 def _modes(dest):
     """modes in which the form shows an option (None = all)"""
     if dest in ('hoopings', 'hoop_margin', 'tiles', 'tile_seam'):
-        return [m for m in svg2pes.build_parser()._option_string_actions['--mode'].choices if m != 'lace']
+        return [m for m in svg2pes.build_parser()._option_string_actions['--mode'].choices if m not in ('lace', 'jacobean')]
     if dest in SHARED:
         return None
     if dest == 'hoop_overlap':
         return ['outlines', 'handfill', 'both', 'crewel', 'cross-outline']
     if dest in crewel.OPTION_DESTS:
         return ['crewel']
+    if dest in jacobean.OPTION_DESTS:
+        return ['jacobean']
     if dest in lace.OPTION_DESTS:
         return ['lace']
-    extra = (['crewel'] if dest in crewel.SHARED_DESTS else []) + (['lace'] if dest in lace.SHARED_DESTS else [])
+    extra = ((['crewel'] if dest in crewel.SHARED_DESTS else []) + (['jacobean'] if dest in jacobean.SHARED_DESTS else [])
+             + (['lace'] if dest in lace.SHARED_DESTS else []))
     if dest == 'outline_color':
         return ['both', 'cross-outline', 'cross-lines'] + extra
     if dest == 'under_lines':

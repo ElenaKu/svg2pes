@@ -204,7 +204,7 @@ def thread_svg(svg_path, opts, ppmm=8.0):
     try:
         fl = opts['fills_layer']
         groups = handfill.fill_groups(src, fl)
-        k = opts['crewel_colors'] if opts.get('mode') == 'crewel' else opts['colors']
+        k = {'crewel': opts['crewel_colors'], 'jacobean': opts.get('jacobean_colors', 6)}.get(opts.get('mode'), opts['colors'])
         cl, palette, _, _, _ = handfill.label_map(groups, float(opts['size']), ppmm, max(1, int(k)),
                                                   opts['min_area'], opts['grow'], opts['seed'])
         allp = np.vstack([p for _, ps in groups for p in ps])

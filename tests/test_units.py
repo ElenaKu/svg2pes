@@ -134,3 +134,42 @@ def test_random_satin():
     sat = np.array([(x, y) for x, y, k in out if k == 'satin'])
     assert np.hypot(*np.diff(sat, axis=0).T).max() < 12
     randsatin.configure('off')
+
+
+def test_jacobean_fillings_and_neighbours():
+    """every filling sews something inside a plain part; touching parts never share a filling"""
+    import numpy as np
+    import pytest
+    import crewel
+    import jacobean
+    ppmm = jacobean.PPMM
+    yy, xx = np.mgrid[0:30 * ppmm, 0:40 * ppmm] / ppmm
+    leaf = ((xx - 20) / 17) ** 2 + ((yy - 15) / 10) ** 2 <= 1
+    rng = np.random.default_rng(1)
+    T = crewel.flow_field(np.where(leaf, 0, -1), ppmm)
+    ctx = dict(F=crewel.Field(T, ppmm), ppmm=ppmm, rng=rng, ink=np.zeros(leaf.shape, bool))
+    from scipy import ndimage as ndi
+    near = ndi.binary_dilation(leaf, iterations=ppmm // 2)      # satin edges sit on the border
+    for name, fn in jacobean.FILLERS.items():
+        lines, tops = fn(leaf, ctx)
+        pts = np.array([q[:2] for l in lines + tops for q in l])
+        assert len(pts) > 10, name
+        i = np.clip((pts[:, 1] * ppmm).astype(int), 0, leaf.shape[0] - 1)
+        j = np.clip((pts[:, 0] * ppmm).astype(int), 0, leaf.shape[1] - 1)
+        assert near[i, j].mean() > 0.97, name
+        steps = [np.hypot(*np.diff(np.array([q[:2] for q in l]), axis=0).T) for l in lines + tops if len(l) > 1]
+        assert max(s.max() for s in steps) <= 6.5, name       # no long floats
+    # a row of five touching squares, divided by ink lines: neighbours differ
+    cl = np.full((20 * ppmm, 100 * ppmm), 0, np.int32)
+    ink = np.zeros(cl.shape, bool)
+    for k in range(1, 5):
+        ink[:, k * 20 * ppmm - 8:k * 20 * ppmm + 8] = True
+    sec = jacobean.sectors(cl, ink, ppmm)
+    assert sec.max() == 5
+    nb = jacobean.neighbours(sec, ppmm)
+    choice, _ = jacobean.assign(sec, nb, jacobean.parse_stitches('all'), np.random.default_rng(0), ppmm)
+    assert all(choice[a] != choice[b] for a in nb for b in nb[a])
+    assert len(set(choice.values())) == 5
+    assert jacobean.parse_stitches('satin, knots') == ['satin', 'knots']
+    with pytest.raises(ValueError):
+        jacobean.parse_stitches('satin,nope')
