@@ -45,7 +45,7 @@ class UserError(Exception):
 HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
           'hoop'}   # the hoop comes from the page's hoop picker
 # shown at the top of the form, in this order; everything else goes to "advanced"
-PRIMARY = ['mode', 'chart_style', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'random_satin', 'colors', 'hand_style', 'base', 'angle',
+PRIMARY = ['mode', 'chart_style', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'random_satin', 'colors', 'hand_style', 'base', 'under_lines', 'angle',
            'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'pearl_rows', 'lace_border',
            'lace_spacing', 'bridge', 'stitch', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
@@ -82,6 +82,8 @@ CHOICE_LABELS = {
                        'brick': 'brick (small satin blocks) everywhere it fits',
                        'seeding': 'seeding everywhere it fits', 'none': 'none: long-and-short everywhere'},
     'cross_passes': {4: 'bold: each arm sewn 3 times, like floss', 2: 'light: each arm once'},
+    'under_lines': {'empty': 'not sewn: bare fabric shows there',
+                    'fill': 'covered by the colour around them'},
     'base': {'none': 'none: only the hand stitches (fabric shows between them)',
              'light': 'light base: rows 0.55 mm under the hand stitches',
              'dense': 'dense base: rows 0.35 mm, like tatami, fabric fully covered'},
@@ -176,6 +178,9 @@ LABELS = {
     'spacing': ('Row spacing, mm', 'Empty: by stitch style (1 / 0.6 / 0.45)'),
     'hand_stitch': ('Stitch length, mm', 'Empty: by stitch style (3 / 4.5 / 6)'),
     'jitter': ('Stitch irregularity', 'From 0 to 0.6. Empty: by stitch style'),
+    'under_lines': ('Black lines and spots of the drawing', 'This mode sews only the coloured areas, so the black '
+                    'lines and spots of the outlines layer (leopard spots, thick lines) leave holes and gaps. '
+                    '"Covered" lets the colours around them grow in, so the whole shape is stitched'),
     'base': ('Base layer under the stitches', 'A smooth fill in the same direction is sewn first under '
              'each colour, so the fabric does not show between the hand-style or crewel stitches; the stitches '
              'on top give the texture. Crewel: the base follows the same curved direction as the long-and-short'),
@@ -280,6 +285,8 @@ def _modes(dest):
     extra = (['crewel'] if dest in crewel.SHARED_DESTS else []) + (['lace'] if dest in lace.SHARED_DESTS else [])
     if dest == 'outline_color':
         return ['both', 'cross-outline', 'cross-lines'] + extra
+    if dest == 'under_lines':
+        return ['handfill']                             # 'both' sews the outlines on top anyway
     if dest == 'chart_style':
         return ['cross']                                # the page shows it only for charts
     if dest in crossstitch.OPTION_DESTS:

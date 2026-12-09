@@ -61,7 +61,7 @@ MAX_VISIBLE_TRAVEL = 3.0   # mm of travel on top of sewn colours / bare fabric b
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('fills_layer', 'colors', 'hand_style', 'angle', 'spacing', 'hand_stitch',
                 'jitter', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed', 'outline_color',
-                'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset')
+                'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset', 'under_lines')
 
 
 def add_arguments(ap):
@@ -90,6 +90,10 @@ def add_arguments(ap):
     g.add_argument('--outline-color', default='#000000',
                    help='thread colour of the outlines in --mode both (default #000000)')
     g.add_argument('--seed', type=int, default=1, help='random seed for the hand-made irregularity')
+    g.add_argument('--under-lines', choices=['empty', 'fill'], default='empty',
+                   help='--mode handfill: the black lines and spots of the outlines layer are not sewn, so they '
+                        'leave bare fabric (holes, thin gaps). fill: the colours around them grow in and cover '
+                        'them (default empty)')
     g.add_argument('--base', choices=['none'] + list(BASES), default='none',
                    help='base layer sewn first under the hand stitches so the fabric does not show through: '
                         'none, light (rows 0.55 mm) or dense (rows 0.35 mm, like tatami) (default none)')
@@ -211,9 +215,12 @@ def reduce_palette(rgbs, weights, k, seed=1):
 # ----------------------------------------------------------------------------
 # 3. raster label map
 # ----------------------------------------------------------------------------
-def label_map(groups, size_mm, ppmm, k, min_area, grow, seed, bbox=None, under_polys=None, colour_map=None):
+def label_map(groups, size_mm, ppmm, k, min_area, grow, seed, bbox=None, under_polys=None, colour_map=None,
+              close_under=False):
     """bbox: (x0, y0, x1, y1) in SVG units to share the frame with another layer;
     under_polys: outline polygons sewn on top - the fills are grown under them;
+    close_under: also fill every enclosed hole that lies mostly under under_polys
+    (black spots wider than the 1.5 mm reach) with the colour around it;
     colour_map: a dict that gets {SVG colour hex: thread colour hex} (areas.thread_map)"""
     if bbox is None:
         allp = np.vstack([p for _, ps in groups for p in ps])
@@ -251,6 +258,22 @@ def label_map(groups, size_mm, ppmm, k, min_area, grow, seed, bbox=None, under_p
         dist, (iy, ix) = ndi.distance_transform_edt(empty, return_indices=True)
         fill = empty & reach & (dist <= 1.5 * ppmm)
         cl[fill] = cl[iy[fill], ix[fill]]
+        if close_under:
+            # wide ink spots: enclosed holes (not open to the outside) that are
+            # mostly ink are filled with the nearest colour
+            empty = cl < 0
+            ec, n = ndi.label(empty)
+            if n:
+                edge = set(np.unique(np.concatenate([ec[0], ec[-1], ec[:, 0], ec[:, -1]])).tolist())
+                tot = np.bincount(ec.ravel(), minlength=n + 1)
+                ink = np.bincount(ec[under].ravel(), minlength=n + 1)
+                ok = (ink >= 0.5 * tot); ok[0] = False
+                for i in edge:
+                    ok[i] = False
+                hole = ok[ec]
+                if hole.any():
+                    dist, (iy, ix) = ndi.distance_transform_edt(cl < 0, return_indices=True)
+                    cl[hole] = cl[iy[hole], ix[hole]]
     # close thin gaps (under the old outlines) by growing the neighbours
     if grow > 0:
         empty = cl < 0
@@ -651,10 +674,26 @@ def build(args):
     if spacing < 0.2 or L < 0.8:
         raise SystemExit('spacing must be >= 0.2 mm and stitch >= 0.8 mm')
     groups = getattr(args, 'groups', None) or fill_groups(args.input, args.fills_layer)
+    under_polys = getattr(args, 'under_polys', None)
+    bbox = getattr(args, 'bbox', None)
+    hidden_under = False
+    if under_polys is None and getattr(args, 'under_lines', 'empty') == 'fill':
+        # fills only: the outline layer is not sewn, but its lines and spots are
+        # covered by the colours around them instead of leaving bare fabric
+        try:
+            under_polys, _ = raster.outline_polygons(args.input, args.layer)
+        except SystemExit:
+            under_polys = None
+        if under_polys:
+            hidden_under = True
+            if bbox is None:
+                allp = np.vstack([p for _, ps in groups for p in ps] + list(under_polys))
+                bbox = (*allp.min(0), *allp.max(0))
     cl, palette, w_mm, h_mm, under = label_map(groups, args.size, ppmm, max(1, args.colors),
                                                args.min_area, args.grow, args.seed,
-                                               getattr(args, 'bbox', None),
-                                               getattr(args, 'under_polys', None))
+                                               bbox, under_polys, close_under=hidden_under)
+    if hidden_under:
+        under = None        # nothing is sewn on top: no seam handling for an outline layer
     rng = np.random.default_rng(args.seed)
     fr = Frame(args.angle, cl.shape, ppmm)
     # light to dark (CIELAB L), so dark details end up on top
