@@ -9,6 +9,8 @@ the last one, so the jump-free route is unchanged.
   triple   bean / triple stitch: every stitch is sewn forward, back, forward
   stem     stem (crewel) stitch: every stitch 2 steps forward, 1 step back, the
            ends a little to alternate sides, so the line looks like a twisted cord
+  chain    chain stitch: a row of small oval loops (--line-width wide), each loop
+           starting inside the one before it, like hand chain stitch
   satin    narrow satin column of fixed width (--line-width)
   satin-var satin whose width follows the thickness of the original line
            (scaled so the median line gets --line-width), tapered at free ends
@@ -27,7 +29,7 @@ import numpy as np
 
 import randsatin
 
-LINE_STYLES = ('run', 'triple', 'stem', 'satin', 'satin-var', 'filigree', 'zigzag', 'feather', 'blanket', 'wave')
+LINE_STYLES = ('run', 'triple', 'stem', 'chain', 'satin', 'satin-var', 'filigree', 'zigzag', 'feather', 'blanket', 'wave')
 
 FILIGREE_SCALE = 2.5     # filigree is this many times --line-width wide
 
@@ -132,6 +134,62 @@ def stem(p, step=1.5, twist=0.18):
     return out
 
 
+CHAIN_LENGTH = 1.7      # a chain loop is this many times its width long
+CHAIN_OVERLAP = 0.25    # share of a loop covered by the start of the next one
+
+
+def chain(p, width=1.0, stitch=0.7):
+    """chain stitch along polyline p: oval loops `width` wide.  Each loop is
+    sewn tail -> left side -> tip -> right side -> tail, then the right side is
+    sewn again up to where the next loop starts (inside this loop, near its
+    tip), so the loops hang together like a hand chain.  The last loop ends at
+    its tip, which is p[-1].  Needle points without p[0]."""
+    p = np.asarray(p, float)
+    seg = np.hypot(*np.diff(p, axis=0).T)
+    L = float(seg.sum())
+    width = max(0.5, float(width))
+    want = width * CHAIN_LENGTH
+    if L < want * 0.6:
+        return list(p[1:])
+    adv = 1.0 - CHAIN_OVERLAP
+    n = max(1, int(round((L / want - CHAIN_OVERLAP) / adv)))
+    ll = L / (n * adv + CHAIN_OVERLAP)              # loop length that fits exactly
+    a, b = ll / 2, width / 2
+    # dense samples of the line with their normals, to place points by arc length
+    q, s, _ = _resample(p, 0.1)
+    nrm = _normals(q, 5)
+
+    def pt(sc, th):
+        sa = float(np.clip(sc + a * math.cos(th), 0, L))
+        i = min(int(round(sa / L * (len(q) - 1))), len(q) - 1)
+        return q[i] + nrm[i] * (b * math.sin(th))
+    # points per half oval, so that stitches are about `stitch` long
+    k = max(3, int(math.ceil(math.pi * (a + b) / 2 / stitch)))
+    left = [math.pi - math.pi * j / k for j in range(1, k + 1)]        # tail -> tip over the left side
+    right = [-math.pi * j / k for j in range(1, k + 1)]                # tip -> tail over the right side
+    out = []
+    for i in range(n):
+        sc = a + i * ll * adv                       # centre of this loop
+        out += [pt(sc, th) for th in left + right]
+        last = i == n - 1
+        # sew the right side again, tail -> next loop's start (tip for the last loop)
+        stop = 0.0 if last else -math.pi / 4
+        back = [th for th in reversed(right[:-1]) if th <= stop + 1e-9] + ([0.0] if last else [stop])
+        out += [pt(sc, th) for th in back]
+        if not last:
+            out.append(pt(sc + ll * adv, math.pi))  # tail of the next loop
+    out[-1] = p[-1]
+    # drop zero-length stitches
+    clean = []
+    prev = p[0]
+    for o in out:
+        if math.hypot(*(o - prev)) > 0.05:
+            clean.append(o); prev = o
+    if not clean or math.hypot(*(clean[-1] - p[-1])) > 1e-6:
+        clean.append(p[-1])
+    return clean
+
+
 def decorate(p, style, width=1.5, step=1.5, width_at=None, width_scale=1.0,
              free0=False, free1=False):
     """needle points (without p[0]) for one traversal of line piece p"""
@@ -148,6 +206,8 @@ def decorate(p, style, width=1.5, step=1.5, width_at=None, width_scale=1.0,
         return out
     if style == 'stem':
         return stem(p, step)
+    if style == 'chain':
+        return chain(p, width)
     if style == 'satin':
         return satin_column(p, width, free0=free0, free1=free1, taper=True)
     if style == 'satin-var':
