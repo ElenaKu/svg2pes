@@ -31,6 +31,7 @@ import layers as layerfix  # noqa: E402
 import common  # noqa: E402
 import hooping  # noqa: E402
 import tiles  # noqa: E402
+import presets  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'size_mm_hoopings': 600.0, 'ppmm': 30.0}
 
@@ -44,11 +45,12 @@ class UserError(Exception):
 
 # options that are internal to the CLI and never shown in the form
 HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
-          'hoop'}   # the hoop comes from the page's hoop picker
-# shown at the top of the form, in this order; everything else goes to "advanced"
-PRIMARY = ['mode', 'chart_style', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'random_satin', 'colors', 'hand_style', 'base', 'under_lines', 'angle',
-           'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'jacobean_colors', 'jacobean_outline', 'pearl_rows', 'lace_border',
-           'lace_spacing', 'bridge', 'stitch', 'threads']
+          'hoop',   # the hoop comes from the page's hoop picker
+          'style'}  # the page sets a style's options itself (style cards, presets.py)
+# shown at the top of the form under the style cards, in this order: what every style needs
+# (the size, the hoop, how many threads). Everything else, the mode included, is fine-tuning
+# under "advanced": a ready-made style (presets.py) sets it.
+PRIMARY = ['size', 'hoopings', 'tiles', 'colors', 'crewel_colors', 'jacobean_colors', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
 SHARED = {'mode', 'size', 'ppmm', 'threads', 'random_satin', 'random_satin_seed'}
@@ -273,6 +275,12 @@ LABELS = {
     'seed': ('Random pattern variant', 'A different number gives a different pattern of irregularities'),
 }
 
+def options_payload():
+    """what the page needs to build its form: the options and the ready-made styles"""
+    return {'options': option_schema(), 'styles': presets.web_list(), 'style_keep': sorted(presets.KEEP),
+            'style_default': presets.DEFAULT}
+
+
 def _jsonable(v):
     if isinstance(v, (np.floating, np.integer)):
         return v.item()
@@ -339,8 +347,9 @@ def option_schema():
                         integer=a.type is int, label=label, hint=hint or (a.help or ''),
                         flag=a.option_strings[-1], primary=a.dest in PRIMARY,
                         modes=_modes(a.dest)))
+    # advanced: the mode first (styles set it; changing it by hand makes a style of one's own)
     out.sort(key=lambda o: (not o['primary'],
-                            PRIMARY.index(o['name']) if o['primary'] else 0))
+                            PRIMARY.index(o['name']) if o['primary'] else o['name'] != 'mode'))
     return out
 
 

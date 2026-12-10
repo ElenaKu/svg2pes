@@ -125,7 +125,7 @@ def main(out):
     sys.path.insert(0, os.path.join(ROOT, 'web'))
     import core
     with open(os.path.join(static, 'options.json'), 'w', encoding='utf-8') as f:
-        json.dump({'options': core.option_schema()}, f, ensure_ascii=False)
+        json.dump(core.options_payload(), f, ensure_ascii=False)
     write_samples(static)
     open(os.path.join(out, '.nojekyll'), 'w').close()
     print('built', out)
