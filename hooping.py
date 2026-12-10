@@ -353,7 +353,7 @@ def split_cross(args, cells, palette, cell, lines=(), knots=(), outline=None):
     else:
         block, nbx, nby = res
     first = shared_cells(cells, block)
-    passes = int(args.cross_passes)
+    passes = common.cross_passes(args, cell)
     ppmm = min(float(args.ppmm), 12.0)
     a = argparse.Namespace(**vars(args))
     a.cross_min_piece = 1        # small pieces were merged before the split: the same in every part

@@ -261,7 +261,7 @@ def split_cross(args, cells, palette, cell, lines=(), knots=(), outline=None, bl
     big[oy:oy + rows, ox:ox + cols] = cells
     lines = [(x1 + ox, y1 + oy, x2 + ox, y2 + oy, c) for x1, y1, x2, y2, c in lines]
     knots = [(x + ox, y + oy, c) for x, y, c in knots]
-    passes = int(args.cross_passes)
+    passes = common.cross_passes(args, cell)
     ppmm = min(float(args.ppmm), 12.0)
     a = argparse.Namespace(**vars(args))
     a.cross_min_piece = 1

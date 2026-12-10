@@ -52,3 +52,18 @@ def resample_segment(a, b, step):
     L = math.hypot(*(b - a))
     n = max(1, math.ceil(L / step))
     return [a + (b - a) * t for t in np.linspace(0, 1, n + 1)[1:]]
+
+
+# Crosses at least this big get bold legs (each arm sewn 3 times); smaller crosses get
+# one pass per arm, so a small hole is not punched again and again (the fabric tears there).
+BOLD_CROSS_FROM_MM = 2.5
+
+
+def cross_passes(args, cell):
+    """Passes per cross arm for a cross of `cell` mm: --cross-passes, or by size when 'auto'."""
+    v = str(getattr(args, 'cross_passes', 'auto') or 'auto')
+    if v == 'auto':
+        return 4 if cell >= BOLD_CROSS_FROM_MM else 2
+    if v not in ('2', '4'):
+        raise SystemExit('--cross-passes must be auto, 2 or 4')
+    return int(v)
