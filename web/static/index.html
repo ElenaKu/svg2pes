@@ -132,6 +132,14 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 #styles button.pic[aria-checked=true] { border-color: var(--accent); }
 #styles button.pic[aria-checked=true] span { background: var(--accent); color: var(--accent-ink); }
 #styles button[aria-checked=true] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+#allGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 8px; }
+#allGrid button { padding: 0; overflow: hidden; text-align: center; background: #fff; color: #1d1b19; border-width: 2px; }
+#allGrid button img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--canvas); }
+#allGrid button b { display: block; padding: 4px 4px 0; font-size: 13px; }
+#allGrid button small { display: block; padding: 0 4px 6px; font-size: 11.5px; color: #6b665f; }
+#allGrid button.on { border-color: var(--accent); }
+#allGrid button.wait { opacity: .45; cursor: default; }
+#allGrid button.fail small { color: var(--err); }
 #styleAbout { margin-top: 8px; font-size: 13px; }
 #styleNote { display: none; margin-top: 8px; font-size: 13px; padding: 7px 9px; border-radius: 8px;
   background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--ink); }
@@ -265,6 +273,8 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
       <div id="styles" role="radiogroup" aria-label="Embroidery style"></div>
       <div class="hint" id="styleAbout"></div>
       <div id="styleNote" role="status"></div>
+      <button class="small" type="button" id="tryAll" disabled style="margin-top:8px"
+        title="Convert the loaded drawing in every style, one after another, and show them side by side">▦ Try every style on my drawing</button>
       <div class="field">
         <label for="hoop">Hoop</label>
         <select id="hoop">
@@ -319,6 +329,11 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <span class="num" id="progNum"></span>
       </div>
       <div class="legend" id="legend"></div>
+    </div>
+    <div class="panel" id="allPanel" hidden>
+      <h2>Your drawing in every style</h2>
+      <div class="hint" id="allState" role="status"></div>
+      <div id="allGrid"></div>
     </div>
     <div class="panel">
       <h2>3. Result</h2>

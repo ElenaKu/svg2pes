@@ -425,7 +425,7 @@ async function pick(f) {
     setMsgs([['err', `“${esc(f.name)}” is not an SVG drawing, an XSD cross-stitch chart or a PES embroidery file. Choose an .svg, .xsd or .pes file.`]]);
     return;
   }
-  file = f; result = null; showColours();
+  file = f; result = null; showColours(); allButton();
   $('go').style.display = f._pes ? 'none' : '';
   editReset(f);
   $('fname').textContent = f.name;
@@ -760,31 +760,110 @@ function setCross(c, anchor) {     // anchor: keep this chart point (cells) unde
 })();
 
 // ------------------------------------------------------------------ convert
-$('go').onclick = async () => {
-  if (!file) return;
+// one conversion with the options on the form; the busy veil shows `what` and the seconds
+async function convertNow(what = 'Converting…') {
   if (chart) chartLayout();               // writes the chosen part into the options
   const opts = collect();
   opts.chart_erase = chart ? chartErase : '';
   store('opts', Object.assign({}, opts, { chart_region: '', chart_erase: '', _style: styleId }, chart && svgColors !== null ? { colors: Number(svgColors) || null, chart_colors: 0 } : {}));
   if (chart && partMode()) opts.cross = partCross();   // the part fills the hoop with the frame's cross size
-  $('go').disabled = true; $('busy').classList.add('on');
+  $('busy').classList.add('on');
   const t0 = Date.now();
   let t1 = BROWSER && !pyReady ? 0 : t0;     // conversion time excludes loading the program
   const tick = setInterval(() => {
     if (!t1 && pyReady) t1 = Date.now();
     $('busyText').textContent = !t1 ? (pyLoad || 'Loading the program…')
-      : `Converting… ${Math.round((Date.now() - t1) / 1000)} s`;
+      : `${what.replace(/…$/, '')}… ${Math.round((Date.now() - t1) / 1000)} s`;
   }, 500);
   try {
     const j = await api.convert(file, opts);
     j.secs = (Date.now() - (t1 || t0)) / 1000;
-    showResult(j);
-  } catch (e) {
-    setMsgs([['err', e.message]]);
+    return j;
   } finally {
     clearInterval(tick); $('busyText').textContent = 'Converting…';
-    $('busy').classList.remove('on'); $('go').disabled = false;
+    $('busy').classList.remove('on');
   }
+}
+$('go').onclick = async () => {
+  if (!file) return;
+  $('go').disabled = true;
+  try { showResult(await convertNow()); }
+  catch (e) { setMsgs([['err', e.message]]); }
+  finally { $('go').disabled = false; }
+};
+
+// ------------------------------------------------------------------ every style at once
+// The loaded drawing is converted in every drawing style, one after another; each result is shown
+// as it comes and kept with a small picture. A tap on a picture chooses that style and its result
+// (ready to download); nothing is converted again.
+let allRun = null;                        // {stop, results: {style id: result}}
+function allUsable() { return !!(file && !file._pes && !isChart(file)); }
+function allButton() {
+  $('tryAll').disabled = !allUsable() && !allRun;
+  $('tryAll').textContent = allRun ? '■ Stop trying styles' : '▦ Try every style on my drawing';
+}
+function snapshot() {                     // the embroidery preview as a small picture
+  const cv = $('cv'), k = 240 / Math.max(cv.width, cv.height), c = document.createElement('canvas');
+  c.width = Math.round(cv.width * k); c.height = Math.round(cv.height * k);
+  c.getContext('2d').drawImage(cv, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', .85);
+}
+function allCard(st) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'wait'; b.dataset.style = st.id; b.title = st.about;
+  b.innerHTML = `<img alt=""><b>${esc(st.name)}</b><small>waiting</small>`;
+  b.onclick = () => {
+    const j = allRun ? null : (allResults[st.id] || null);
+    if (!j) return;
+    applyStyle(st.id);
+    showResult(j);
+    $('allGrid').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  };
+  return b;
+}
+let allResults = {};
+$('tryAll').onclick = async () => {
+  if (allRun) { allRun.stop = true; $('allState').textContent = 'Stopping after this style…'; return; }
+  if (!allUsable()) return;
+  const list = styles.filter(s => s.kind === 'svg'), keep = styleId, want = file;
+  allRun = { stop: false }; allResults = {}; allButton();
+  if (view !== 'thread') setView('thread');   // the pictures show the embroidery, not the route
+  $('go').disabled = true;
+  $('allPanel').hidden = false;
+  const grid = $('allGrid'); grid.innerHTML = '';
+  const cards = {};
+  for (const st of list) grid.appendChild(cards[st.id] = allCard(st));
+  $('allPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  let n = 0;
+  for (const st of list) {
+    if (allRun.stop || file !== want) break;
+    n++;
+    $('allState').textContent = `${n} of ${list.length}: ${st.name}… Crewel and à la Jacobean take longest.`;
+    const card = cards[st.id];
+    card.querySelector('small').textContent = 'converting…';
+    applyStyle(st.id);
+    try {
+      const j = await convertNow(`${st.name} (${n} of ${list.length})…`);
+      if (file !== want) break;
+      allResults[st.id] = j;
+      showResult(j);
+      card.querySelector('img').src = snapshot();
+      const s = j.stats || {};
+      card.querySelector('small').textContent = [s.stitches != null ? int(s.stitches) + ' stitches' : '',
+        s.jumps != null ? s.jumps + (s.jumps === 1 ? ' trim' : ' trims') : ''].filter(Boolean).join(' · ');
+    } catch (e) {
+      card.classList.add('fail'); card.querySelector('small').textContent = 'failed: ' + e.message.slice(0, 60);
+    }
+    card.classList.remove('wait');
+  }
+  const stopped = allRun.stop, done = Object.keys(allResults).length;
+  allRun = null; allButton(); $('go').disabled = false;
+  for (const c of grid.querySelectorAll('button.wait')) c.querySelector('small').textContent = 'not converted';
+  // back to the style chosen before, with its result when there is one
+  applyStyle(keep);
+  if (allResults[keep]) { showResult(allResults[keep]); cards[keep].classList.add('on'); }
+  $('allState').textContent = (stopped ? 'Stopped. ' : '') + `${done} style(s) converted. Tap a picture to choose that style: ` +
+    'its embroidery opens above, ready to download.';
 };
 
 function showResult(j) {

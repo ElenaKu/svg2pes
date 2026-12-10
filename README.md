@@ -6,7 +6,7 @@ Convert SVG line art into a PES embroidery file for Brother and Baby Lock machin
 
 ## Ready-made styles (`--style`)
 
-The easiest way: pick a style, a tested set of options that work well together. On the website these are the picture buttons under "2. Style" (each shows the style on a test flower, made at every build); everything else is under "Fine-tune the style (advanced)". On the command line:
+The easiest way: pick a style, a tested set of options that work well together. On the website these are the picture buttons under "2. Style" (each shows the style on a test flower, made at every build), and "Try every style on my drawing" converts the loaded SVG in all of them and shows the results side by side; everything else is under "Fine-tune the style (advanced)". On the command line:
 
 ```
 py svg2pes.py flower.svg --style fluffy                  # fluffy fill with chain outline
@@ -26,6 +26,7 @@ py presets.py                                            # list the styles and t
 | `crewel` | Crewel: Long-and-short stitches following the shapes, French knots in round centres, stem-stitch outlines. Takes a minute or two. |
 | `jacobean` | À la Jacobean: Every part of the drawing in its own filling (trellis, seeding, brick, fishbone, knots...), neighbouring parts always different, satin outlines. |
 | `cross` | Cross-stitch: The colours as a grid of bold machine crosses, 2 mm each. |
+| `cross-big` | Big crosses: Machine cross-stitch with 3 mm crosses: bold and simple, quick to sew. |
 | `cross-small` | Small crosses: Machine cross-stitch with 1.5 mm crosses: more detail, lighter crosses. |
 | `cross-outline` | Cross-stitch with outline: Crosses first, then the black lines in running stitch on top. |
 | `cross-lines` | Lines of crosses: Only the lines of the drawing, one cross wide. |
