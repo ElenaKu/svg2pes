@@ -85,11 +85,6 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 #fileCap button { margin-left: 6px; }
 #file { display: none; }
 #thumbWrap { display: none; margin-top: 10px; }
-.looks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 10px; }
-.look { border: 2px solid transparent; border-radius: 10px; padding: 0; background: #fff; cursor: pointer; overflow: hidden; text-align: center; font: inherit; }
-.look img { width: 100%; display: block; aspect-ratio: 1; object-fit: cover; }
-.look span { display: block; padding: 5px 4px 7px; font-size: 13px; }
-.look.on { border-color: currentColor; }
 #thumbWrap.on { display: block; }
 #thumb { display: block; width: 100%; max-height: 240px; object-fit: contain; background: #fff;
   border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
@@ -130,6 +125,12 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 .radios input { flex: none; }
 #styles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 #styles button { text-align: left; padding: 7px 9px; font-size: 13.5px; line-height: 1.25; }
+#styles:has(.pic) { grid-template-columns: repeat(3, 1fr); }
+#styles button.pic { padding: 0; overflow: hidden; text-align: center; background: #fff; color: #1d1b19; border-width: 2px; }
+#styles button.pic img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+#styles button.pic span { display: block; padding: 4px 3px 6px; font-size: 12px; }
+#styles button.pic[aria-checked=true] { border-color: var(--accent); }
+#styles button.pic[aria-checked=true] span { background: var(--accent); color: var(--accent-ink); }
 #styles button[aria-checked=true] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 #styleAbout { margin-top: 8px; font-size: 13px; }
 #styleNote { display: none; margin-top: 8px; font-size: 13px; padding: 7px 9px; border-radius: 8px;
@@ -255,10 +256,6 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <button class="small" type="button" id="editBtn" title="Remove what should not be embroidered, or give chosen areas a stitch style of their own (appliqué, satin, tatami)">✂ Remove parts or set style…</button>
         <span class="hint" id="editNote"></span>
         <button class="small" type="button" id="editUndo" style="display:none" title="Go back to the file as it was uploaded">Use original</button>
-      </div>
-      <div id="looks" hidden>
-        <div class="hint" style="margin:10px 0 6px">Choose a look (shown on a sample flower)</div>
-        <div class="looks" id="looksGrid"></div>
       </div>
       <button class="primary" id="go" disabled>Convert</button>
       <div class="hint" id="loadState" style="display:none" role="status"></div>

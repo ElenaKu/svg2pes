@@ -246,6 +246,7 @@ function hoopings() {
 // the style, a note says so and offers to bring the style's settings back.
 let styles = [], styleKeep = new Set(), styleDefault = { svg: 'lines', chart: 'chart-cross' };
 let styleId = null, styleKind = 'svg';
+let styleSamples = {};   // style id -> a picture of it on the test flower (made at build time, web/build_pages.py)
 const COLOUR_FIELDS = new Set(['colors', 'crewel_colors', 'jacobean_colors', 'chart_colors']);
 function styleOf(id) { return styles.find(s => s.id === id); }
 function styleValues(id) {
@@ -258,7 +259,9 @@ function renderStyles() {
   box.innerHTML = '';
   for (const s of styles.filter(s => s.kind === styleKind)) {
     const b = document.createElement('button');
-    b.type = 'button'; b.dataset.style = s.id; b.textContent = s.name; b.title = s.about;
+    b.type = 'button'; b.dataset.style = s.id; b.title = s.about;
+    if (styleSamples[s.id]) { b.className = 'pic'; b.innerHTML = `<img src="${CFG.static + styleSamples[s.id]}" alt="" loading="lazy"><span>${esc(s.name)}</span>`; }
+    else b.textContent = s.name;
     b.setAttribute('role', 'radio');
     b.onclick = () => { const was = hoopings(); applyStyle(s.id); if (was && !hoopings()) fitSize(); if (!chart) inspect(); };
     box.appendChild(b);
@@ -309,6 +312,8 @@ function setStyleKind(kind) {
 async function initOptions() {
   const got = await api.options();
   schema = got.options;
+  try { const r = await fetch(CFG.static + 'samples.json', { cache: 'no-cache' }); if (r.ok) styleSamples = await r.json(); } catch (e) { /* no pictures: text buttons */ }
+  if (Array.isArray(styleSamples)) styleSamples = {};
   styles = got.styles || []; styleKeep = new Set(got.style_keep || []); Object.assign(styleDefault, got.style_default || {});
   for (const o of schema) (o.primary ? $('primary') : $('advanced')).appendChild(inputFor(o));
   // the style comes first, then what was changed by hand on the last visit. Settings saved before
@@ -1513,27 +1518,4 @@ function drawThreads() {                     // the thread SVG in place of the s
 }
 $('tapBtn').onclick = () => { if (tapOn) { tapEnd(); draw(); } else tapStart(); };
 
-// "Choose a look": samples made at build time (web/build_pages.py); a tap sets the options.
-// The local server has no samples.json: then the block stays hidden.
-async function initLooks() {
-  let looks;
-  try { looks = await (await fetch(CFG.static + 'samples.json', { cache: 'no-cache' })).json(); } catch (e) { return; }
-  if (!Array.isArray(looks) || !looks.length) return;
-  const grid = $('looksGrid');
-  grid.innerHTML = looks.map((l, i) => `<button type="button" class="look" data-i="${i}"><img src="${CFG.static + l.img}" alt="${esc(l.label)}" loading="lazy"><span>${esc(l.label)}</span></button>`).join('');
-  grid.addEventListener('click', e => {
-    const b = e.target.closest('.look'); if (!b) return;
-    const l = looks[+b.dataset.i];
-    // a look is a ready-made style plus a few changes: start from the style with its mode
-    const st = styles.find(x => x.kind === styleKind && x.options.mode === l.options.mode);
-    if (st) applyStyle(st.id);
-    for (const [k, v] of Object.entries(l.options)) { const o = schema.find(x => x.name === k); if (o) setValue(o, v); }
-    if ($('opt_cross_passes')) setValue(schema.find(x => x.name === 'cross_passes'), 'auto');
-    if ($('opt_mode')) $('opt_mode').dispatchEvent(new Event('change'));
-    if ($('opt_cross')) $('opt_cross').dispatchEvent(new Event('input'));
-    grid.querySelectorAll('.look').forEach(x => x.classList.toggle('on', x === b));
-  });
-  $('looks').hidden = false;
-}
-
-initOptions().then(initLooks).catch(e => setMsgs([['err', (BROWSER ? 'Could not load the program: ' : 'Server unavailable: ') + e.message]]));
+initOptions().catch(e => setMsgs([['err', (BROWSER ? 'Could not load the program: ' : 'Server unavailable: ') + e.message]]));
