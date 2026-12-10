@@ -681,7 +681,8 @@ def build(args):
             under = None
     cl, palette, w_mm, h_mm, _ = handfill.label_map(groups, args.size, ppmm, max(1, args.colors),
                                                     args.min_area, args.grow, args.seed,
-                                                    getattr(args, 'bbox', None), under)
+                                                    getattr(args, 'bbox', None), under,
+                                                    white_inside=handfill.white_inside(args))
     grid, gx, gy = cell_grid(cl, len(palette), ppmm, cell, w_mm, h_mm, cover)
     grid = fill_small_holes(grid)
     if not (grid >= 0).any():

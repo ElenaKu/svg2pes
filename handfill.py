@@ -90,6 +90,10 @@ def add_arguments(ap):
     g.add_argument('--outline-color', default='#000000',
                    help='thread colour of the outlines in --mode both (default #000000)')
     g.add_argument('--seed', type=int, default=1, help='random seed for the hand-made irregularity')
+    g.add_argument('--white-inside', choices=['empty', 'sew'], default='empty',
+                   help='colour modes: white paper showing inside the design (between painterly strokes, '
+                        'white petals) is left as bare fabric (empty) or sewn in white thread so the '
+                        'stitching is even (sew) (default empty)')
     g.add_argument('--under-lines', choices=['empty', 'fill'], default='empty',
                    help='--mode handfill: the black lines and spots of the outlines layer are not sewn, so they '
                         'leave bare fabric (holes, thin gaps). fill: the colours around them grow in and cover '
@@ -216,12 +220,14 @@ def reduce_palette(rgbs, weights, k, seed=1):
 # 3. raster label map
 # ----------------------------------------------------------------------------
 def label_map(groups, size_mm, ppmm, k, min_area, grow, seed, bbox=None, under_polys=None, colour_map=None,
-              close_under=False):
+              close_under=False, white_inside=False):
     """bbox: (x0, y0, x1, y1) in SVG units to share the frame with another layer;
     under_polys: outline polygons sewn on top - the fills are grown under them;
     close_under: also fill every enclosed hole that lies mostly under under_polys
     (black spots wider than the 1.5 mm reach) with the colour around it;
-    colour_map: a dict that gets {SVG colour hex: thread colour hex} (areas.thread_map)"""
+    colour_map: a dict that gets {SVG colour hex: thread colour hex} (areas.thread_map);
+    white_inside: the bare paper inside the design (white between painterly strokes,
+    a white petal) is sewn in white thread instead of being left as holes"""
     if bbox is None:
         allp = np.vstack([p for _, ps in groups for p in ps])
         x0, y0 = allp.min(0); x1, y1 = allp.max(0)
@@ -274,6 +280,8 @@ def label_map(groups, size_mm, ppmm, k, min_area, grow, seed, bbox=None, under_p
                 if hole.any():
                     dist, (iy, ix) = ndi.distance_transform_edt(cl < 0, return_indices=True)
                     cl[hole] = cl[iy[hole], ix[hole]]
+    if white_inside:
+        cl, palette = fill_white_inside(cl, palette, under, ppmm, min_area)
     # close thin gaps (under the old outlines) by growing the neighbours
     if grow > 0:
         empty = cl < 0
@@ -712,6 +720,56 @@ def _link(a, b, mask, tcost, ppmm):
 
 
 
+WHITE = (255, 255, 255)
+WHITE_SMALL = 25.0     # mm2: enclosed white smaller than this is always sewn
+WHITE_SPECKS = 0.03    # bigger white is sewn when strokes / spots cover this share of it
+
+
+def white_inside(args):
+    return getattr(args, 'white_inside', 'empty') == 'sew'
+
+
+def fill_white_inside(cl, palette, under, ppmm, min_area):
+    """Bare areas enclosed by the design (the paper between painterly strokes,
+    white petals) become a white thread colour, so the stitching is even instead
+    of scattered specks with fabric between them. Areas open to the outside stay
+    empty. Returns (cl, palette)."""
+    occ = cl >= 0
+    if under is not None:
+        occ = occ | under
+    r = max(1, int(round(1.0 * ppmm)))
+    yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
+    disk = xx * xx + yy * yy <= r * r
+    closed = ndi.binary_erosion(ndi.binary_dilation(occ, disk), disk, border_value=0) | occ
+    hole = ndi.binary_fill_holes(closed) & ~occ
+    # sew small enclosed white, and big white with strokes or spots in it (a flower
+    # centre of dashes, a white petal with spots); big clean white enclosed by stems
+    # and leaves is background
+    hc, n = ndi.label(hole)
+    small = WHITE_SMALL * ppmm * ppmm
+    for i, sl in enumerate(ndi.find_objects(hc), 1):
+        comp = hc[sl] == i
+        a = comp.sum()
+        if a < small:
+            continue
+        inside = ndi.binary_fill_holes(comp)
+        if (inside & occ[sl]).sum() < WHITE_SPECKS * inside.sum():
+            hole[sl][comp] = False
+    if hole.sum() < min_area * ppmm * ppmm:
+        return cl, palette
+    lab = common.rgb_to_lab(palette)
+    white = common.rgb_to_lab([WHITE])[0]
+    d = np.sqrt(((lab - white) ** 2).sum(-1))
+    if d.min() < 8.0:
+        c = int(np.argmin(d))             # the palette already has a white
+    else:
+        palette = np.vstack([palette, np.array([WHITE], int)])
+        c = len(palette) - 1
+    cl = cl.copy()
+    cl[hole] = c
+    return cl, palette
+
+
 def build(args):
     st = STYLES[args.hand_style]
     spacing = args.spacing or st['spacing']
@@ -738,7 +796,8 @@ def build(args):
                 bbox = (*allp.min(0), *allp.max(0))
     cl, palette, w_mm, h_mm, under = label_map(groups, args.size, ppmm, max(1, args.colors),
                                                args.min_area, args.grow, args.seed,
-                                               bbox, under_polys, close_under=hidden_under)
+                                               bbox, under_polys, close_under=hidden_under,
+                                               white_inside=white_inside(args))
     if hidden_under:
         under = None        # nothing is sewn on top: no seam handling for an outline layer
     rng = np.random.default_rng(args.seed)

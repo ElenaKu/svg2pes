@@ -430,7 +430,8 @@ def build(args):
     bbox = (x0 - pad_u, y0 - pad_u, x1 + pad_u, y1 + pad_u)
     cl, palette, w_mm, h_mm, under = handfill.label_map(groups, size, ppmm, max(1, args.colors),
                                                         args.min_area, args.grow, args.seed, bbox,
-                                                        opolys or None)
+                                                        opolys or None,
+                                                        white_inside=handfill.white_inside(args))
     H, W = cl.shape
     # outlines on top (same frame)
     out_pat = None

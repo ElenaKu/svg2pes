@@ -89,6 +89,8 @@ CHOICE_LABELS = {
                          'stem': 'stem stitch along the lines', 'none': 'not sewn'},
     'cross_passes': {'auto': 'by cross size: bold from 2 mm, light below', '4': 'bold: each arm sewn 3 times, like floss',
                      '2': 'light: each arm once'},
+    'white_inside': {'empty': 'not sewn: bare fabric shows there',
+                     'sew': 'sewn in white thread'},
     'under_lines': {'empty': 'not sewn: bare fabric shows there',
                     'fill': 'covered by the colour around them'},
     'base': {'none': 'none: only the hand stitches (fabric shows between them)',
@@ -188,6 +190,10 @@ LABELS = {
     'spacing': ('Row spacing, mm', 'Empty: by stitch style (1 / 0.6 / 0.45)'),
     'hand_stitch': ('Stitch length, mm', 'Empty: by stitch style (3 / 4.5 / 6)'),
     'jitter': ('Stitch irregularity', 'From 0 to 0.6. Empty: by stitch style'),
+    'white_inside': ('White inside the drawing', 'Painterly drawings often leave white paper between the '
+                     'strokes (a flower centre of small dashes, a white petal). Not sewn, it shows as holes and '
+                     'scattered specks; sewn in white thread, the stitching is even. White open to the outside '
+                     'is never sewn. Tap the white swatch of the result to pick another thread'),
     'under_lines': ('Black lines and spots of the drawing', 'This mode sews only the coloured areas, so the black '
                     'lines and spots of the outlines layer (leopard spots, thick lines) leave holes and gaps. '
                     '"Covered" lets the colours around them grow in, so the whole shape is stitched'),
@@ -303,6 +309,8 @@ def _modes(dest):
         return [m for m in svg2pes.build_parser()._option_string_actions['--mode'].choices if m not in ('lace', 'jacobean')]
     if dest in SHARED:
         return None
+    if dest == 'white_inside':
+        return ['handfill', 'both', 'cross', 'cross-outline', 'lace']
     if dest == 'max_trims':
         return ['handfill', 'both', 'crewel', 'lace', 'cross-outline']
     if dest == 'hoop_overlap':

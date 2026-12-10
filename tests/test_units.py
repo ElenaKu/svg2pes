@@ -285,3 +285,22 @@ def test_bridge_cuts_turn_the_longest_bridges_into_jumps():
         G2.add_edge((0.0, x), (0.0, x + 1.0), pts=np.array([[0.0, x], [0.0, x + 1.0]]))
     nb, comps = outlines.add_bridges(G2, 1000, 1.0, cuts=5)
     assert nb == 1 and len(comps) == 2                  # the 9 mm bridge is cut, the 1.5 mm one stays
+
+
+def test_white_inside_sews_enclosed_paper_only():
+    """a red ring around white paper with pink dashes in it: the paper inside becomes white
+    thread, the outside stays bare; a clean white hole (background between stems) stays bare"""
+    import numpy as np
+    import handfill
+    sq = lambda a, b: np.array([[a, a], [b, a], [b, b], [a, b]], float)
+    ring = [sq(0, 100), sq(30, 70)[::-1]]          # outer square and its hole (opposite direction)
+    dashes = [sq(x, x + 3) + [0, 6] for x in range(34, 66, 8)] + [sq(x, x + 3) - [0, 6] for x in range(34, 66, 8)]
+    groups = [((200, 30, 30), ring), ((240, 150, 200), dashes)]
+    cl, pal, *_ = handfill.label_map(groups, 50, 4, 4, 0.5, 0.0, 1)
+    h, w = cl.shape
+    assert cl[h // 2, w // 2] == -1 and len(pal) == 2
+    cl, pal, *_ = handfill.label_map(groups, 50, 4, 4, 0.5, 0.0, 1, white_inside=True)
+    assert len(pal) == 3 and tuple(pal[cl[h // 2, w // 2]]) == (255, 255, 255)
+    assert cl[0, 0] == -1 and cl[h // 2, w // 2] != cl[h // 2, 6]
+    cl, pal, *_ = handfill.label_map(groups[:1], 50, 4, 4, 0.5, 0.0, 1, white_inside=True)
+    assert len(pal) == 1 and cl[h // 2, w // 2] == -1
