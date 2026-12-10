@@ -246,6 +246,7 @@ function hoopings() {
 // the style, a note says so and offers to bring the style's settings back.
 let styles = [], styleKeep = new Set(), styleDefault = { svg: 'lines', chart: 'chart-cross' };
 let styleId = null, styleKind = 'svg';
+let styleSamples = {};   // style id -> a picture of it on the test flower (made at build time, web/build_pages.py)
 const COLOUR_FIELDS = new Set(['colors', 'crewel_colors', 'jacobean_colors', 'chart_colors']);
 function styleOf(id) { return styles.find(s => s.id === id); }
 function styleValues(id) {
@@ -258,7 +259,9 @@ function renderStyles() {
   box.innerHTML = '';
   for (const s of styles.filter(s => s.kind === styleKind)) {
     const b = document.createElement('button');
-    b.type = 'button'; b.dataset.style = s.id; b.textContent = s.name; b.title = s.about;
+    b.type = 'button'; b.dataset.style = s.id; b.title = s.about;
+    if (styleSamples[s.id]) { b.className = 'pic'; b.innerHTML = `<img src="${CFG.static + styleSamples[s.id]}" alt="" loading="lazy"><span>${esc(s.name)}</span>`; }
+    else b.textContent = s.name;
     b.setAttribute('role', 'radio');
     b.onclick = () => { const was = hoopings(); applyStyle(s.id); if (was && !hoopings()) fitSize(); if (!chart) inspect(); };
     box.appendChild(b);
@@ -309,6 +312,8 @@ function setStyleKind(kind) {
 async function initOptions() {
   const got = await api.options();
   schema = got.options;
+  try { const r = await fetch(CFG.static + 'samples.json', { cache: 'no-cache' }); if (r.ok) styleSamples = await r.json(); } catch (e) { /* no pictures: text buttons */ }
+  if (Array.isArray(styleSamples)) styleSamples = {};
   styles = got.styles || []; styleKeep = new Set(got.style_keep || []); Object.assign(styleDefault, got.style_default || {});
   for (const o of schema) (o.primary ? $('primary') : $('advanced')).appendChild(inputFor(o));
   // the style comes first, then what was changed by hand on the last visit. Settings saved before
@@ -420,7 +425,7 @@ async function pick(f) {
     setMsgs([['err', `“${esc(f.name)}” is not an SVG drawing, an XSD cross-stitch chart or a PES embroidery file. Choose an .svg, .xsd or .pes file.`]]);
     return;
   }
-  file = f; result = null; showColours();
+  file = f; result = null; showColours(); allButton();
   $('go').style.display = f._pes ? 'none' : '';
   editReset(f);
   $('fname').textContent = f.name;
@@ -755,31 +760,110 @@ function setCross(c, anchor) {     // anchor: keep this chart point (cells) unde
 })();
 
 // ------------------------------------------------------------------ convert
-$('go').onclick = async () => {
-  if (!file) return;
+// one conversion with the options on the form; the busy veil shows `what` and the seconds
+async function convertNow(what = 'Converting…') {
   if (chart) chartLayout();               // writes the chosen part into the options
   const opts = collect();
   opts.chart_erase = chart ? chartErase : '';
   store('opts', Object.assign({}, opts, { chart_region: '', chart_erase: '', _style: styleId }, chart && svgColors !== null ? { colors: Number(svgColors) || null, chart_colors: 0 } : {}));
   if (chart && partMode()) opts.cross = partCross();   // the part fills the hoop with the frame's cross size
-  $('go').disabled = true; $('busy').classList.add('on');
+  $('busy').classList.add('on');
   const t0 = Date.now();
   let t1 = BROWSER && !pyReady ? 0 : t0;     // conversion time excludes loading the program
   const tick = setInterval(() => {
     if (!t1 && pyReady) t1 = Date.now();
     $('busyText').textContent = !t1 ? (pyLoad || 'Loading the program…')
-      : `Converting… ${Math.round((Date.now() - t1) / 1000)} s`;
+      : `${what.replace(/…$/, '')}… ${Math.round((Date.now() - t1) / 1000)} s`;
   }, 500);
   try {
     const j = await api.convert(file, opts);
     j.secs = (Date.now() - (t1 || t0)) / 1000;
-    showResult(j);
-  } catch (e) {
-    setMsgs([['err', e.message]]);
+    return j;
   } finally {
     clearInterval(tick); $('busyText').textContent = 'Converting…';
-    $('busy').classList.remove('on'); $('go').disabled = false;
+    $('busy').classList.remove('on');
   }
+}
+$('go').onclick = async () => {
+  if (!file) return;
+  $('go').disabled = true;
+  try { showResult(await convertNow()); }
+  catch (e) { setMsgs([['err', e.message]]); }
+  finally { $('go').disabled = false; }
+};
+
+// ------------------------------------------------------------------ every style at once
+// The loaded drawing is converted in every drawing style, one after another; each result is shown
+// as it comes and kept with a small picture. A tap on a picture chooses that style and its result
+// (ready to download); nothing is converted again.
+let allRun = null;                        // {stop, results: {style id: result}}
+function allUsable() { return !!(file && !file._pes && !isChart(file)); }
+function allButton() {
+  $('tryAll').disabled = !allUsable() && !allRun;
+  $('tryAll').textContent = allRun ? '■ Stop trying styles' : '▦ Try every style on my drawing';
+}
+function snapshot() {                     // the embroidery preview as a small picture
+  const cv = $('cv'), k = 240 / Math.max(cv.width, cv.height), c = document.createElement('canvas');
+  c.width = Math.round(cv.width * k); c.height = Math.round(cv.height * k);
+  c.getContext('2d').drawImage(cv, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', .85);
+}
+function allCard(st) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'wait'; b.dataset.style = st.id; b.title = st.about;
+  b.innerHTML = `<img alt=""><b>${esc(st.name)}</b><small>waiting</small>`;
+  b.onclick = () => {
+    const j = allRun ? null : (allResults[st.id] || null);
+    if (!j) return;
+    applyStyle(st.id);
+    showResult(j);
+    $('allGrid').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  };
+  return b;
+}
+let allResults = {};
+$('tryAll').onclick = async () => {
+  if (allRun) { allRun.stop = true; $('allState').textContent = 'Stopping after this style…'; return; }
+  if (!allUsable()) return;
+  const list = styles.filter(s => s.kind === 'svg'), keep = styleId, want = file;
+  allRun = { stop: false }; allResults = {}; allButton();
+  if (view !== 'thread') setView('thread');   // the pictures show the embroidery, not the route
+  $('go').disabled = true;
+  $('allPanel').hidden = false;
+  const grid = $('allGrid'); grid.innerHTML = '';
+  const cards = {};
+  for (const st of list) grid.appendChild(cards[st.id] = allCard(st));
+  $('allPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  let n = 0;
+  for (const st of list) {
+    if (allRun.stop || file !== want) break;
+    n++;
+    $('allState').textContent = `${n} of ${list.length}: ${st.name}… Crewel and à la Jacobean take longest.`;
+    const card = cards[st.id];
+    card.querySelector('small').textContent = 'converting…';
+    applyStyle(st.id);
+    try {
+      const j = await convertNow(`${st.name} (${n} of ${list.length})…`);
+      if (file !== want) break;
+      allResults[st.id] = j;
+      showResult(j);
+      card.querySelector('img').src = snapshot();
+      const s = j.stats || {};
+      card.querySelector('small').textContent = [s.stitches != null ? int(s.stitches) + ' stitches' : '',
+        s.jumps != null ? s.jumps + (s.jumps === 1 ? ' trim' : ' trims') : ''].filter(Boolean).join(' · ');
+    } catch (e) {
+      card.classList.add('fail'); card.querySelector('small').textContent = 'failed: ' + e.message.slice(0, 60);
+    }
+    card.classList.remove('wait');
+  }
+  const stopped = allRun.stop, done = Object.keys(allResults).length;
+  allRun = null; allButton(); $('go').disabled = false;
+  for (const c of grid.querySelectorAll('button.wait')) c.querySelector('small').textContent = 'not converted';
+  // back to the style chosen before, with its result when there is one
+  applyStyle(keep);
+  if (allResults[keep]) { showResult(allResults[keep]); cards[keep].classList.add('on'); }
+  $('allState').textContent = (stopped ? 'Stopped. ' : '') + `${done} style(s) converted. Tap a picture to choose that style: ` +
+    'its embroidery opens above, ready to download.';
 };
 
 function showResult(j) {
@@ -1513,27 +1597,4 @@ function drawThreads() {                     // the thread SVG in place of the s
 }
 $('tapBtn').onclick = () => { if (tapOn) { tapEnd(); draw(); } else tapStart(); };
 
-// "Choose a look": samples made at build time (web/build_pages.py); a tap sets the options.
-// The local server has no samples.json: then the block stays hidden.
-async function initLooks() {
-  let looks;
-  try { looks = await (await fetch(CFG.static + 'samples.json', { cache: 'no-cache' })).json(); } catch (e) { return; }
-  if (!Array.isArray(looks) || !looks.length) return;
-  const grid = $('looksGrid');
-  grid.innerHTML = looks.map((l, i) => `<button type="button" class="look" data-i="${i}"><img src="${CFG.static + l.img}" alt="${esc(l.label)}" loading="lazy"><span>${esc(l.label)}</span></button>`).join('');
-  grid.addEventListener('click', e => {
-    const b = e.target.closest('.look'); if (!b) return;
-    const l = looks[+b.dataset.i];
-    // a look is a ready-made style plus a few changes: start from the style with its mode
-    const st = styles.find(x => x.kind === styleKind && x.options.mode === l.options.mode);
-    if (st) applyStyle(st.id);
-    for (const [k, v] of Object.entries(l.options)) { const o = schema.find(x => x.name === k); if (o) setValue(o, v); }
-    if ($('opt_cross_passes')) setValue(schema.find(x => x.name === 'cross_passes'), 'auto');
-    if ($('opt_mode')) $('opt_mode').dispatchEvent(new Event('change'));
-    if ($('opt_cross')) $('opt_cross').dispatchEvent(new Event('input'));
-    grid.querySelectorAll('.look').forEach(x => x.classList.toggle('on', x === b));
-  });
-  $('looks').hidden = false;
-}
-
-initOptions().then(initLooks).catch(e => setMsgs([['err', (BROWSER ? 'Could not load the program: ' : 'Server unavailable: ') + e.message]]));
+initOptions().catch(e => setMsgs([['err', (BROWSER ? 'Could not load the program: ' : 'Server unavailable: ') + e.message]]));

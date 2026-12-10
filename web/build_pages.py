@@ -134,34 +134,41 @@ def main(out):
 # "Choose a look" samples: the test flower sewn in each look, made at every build so the
 # pictures always match the current stitching. Only looks that give a good file in one click.
 SAMPLE_SVG = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
-SAMPLES = [
-    ('cross-big', 'Big crosses', {'mode': 'cross', 'cross': 3}),
-    ('cross-small', 'Small crosses, more detail', {'mode': 'cross', 'cross': 1.5}),
-    ('cross-outline', 'Crosses with outlines', {'mode': 'cross-outline', 'cross': 2}),
-    ('cross-lines', 'Crosses along the lines', {'mode': 'cross-lines', 'cross': 2}),
-]
 
 
 def write_samples(static):
+    """a picture of every drawing style (presets.py) on the test flower, shown on the style buttons;
+    samples.json maps style id -> picture"""
     import subprocess
     import tempfile
+    from concurrent.futures import ThreadPoolExecutor
     from PIL import Image
+    import presets
     folder = os.path.join(static, 'samples')
     os.makedirs(folder, exist_ok=True)
-    made = []
+    made = {}
     with tempfile.TemporaryDirectory() as tmp:
-        for sid, label, opts in SAMPLES:
-            cli = [a for k, v in opts.items() for a in ('--' + k.replace('_', '-'), str(v))]
+        def one(sid):
             pes, png = os.path.join(tmp, sid + '.pes'), os.path.join(tmp, sid + '.png')
             r = subprocess.run([sys.executable, os.path.join(ROOT, 'svg2pes.py'), SAMPLE_SVG, pes,
-                                '--preview', png, '--size', '80'] + cli, capture_output=True, text=True)
+                                '--preview', png, '--size', '80', '--style', sid], capture_output=True, text=True)
+            if not os.path.exists(png):          # crewel and Jacobean name their preview after the PES
+                png = os.path.splitext(pes)[0] + '_preview.png'
             if r.returncode or not os.path.exists(png):
                 print('sample failed:', sid, (r.stderr.strip().splitlines() or [''])[-1])
-                continue
+                return
             im = Image.open(png).convert('RGB')
-            im.thumbnail((480, 480))
+            w, h = im.size
+            if w > 1.6 * h:                      # the outline mode preview: embroidery left, route right
+                im = im.crop((0, 0, w // 2, h))
+                w, h = im.size                   # without its frame and title line
+                im = im.crop((int(w * .04), int(h * .06), int(w * .96), int(h * .97)))
+            im.thumbnail((240, 240))
             im.save(os.path.join(folder, sid + '.jpg'), quality=85)
-            made.append(dict(id=sid, label=label, options=opts, img='samples/%s.jpg' % sid))
+            made[sid] = 'samples/%s.jpg' % sid
+        ids = [s['id'] for s in presets.STYLES if s['kind'] == 'svg']
+        with ThreadPoolExecutor(os.cpu_count() or 2) as ex:
+            list(ex.map(one, ids))
     with open(os.path.join(static, 'samples.json'), 'w', encoding='utf-8') as f:
         json.dump(made, f)
 
