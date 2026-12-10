@@ -1436,4 +1436,24 @@ function drawThreads() {                     // the thread SVG in place of the s
 }
 $('tapBtn').onclick = () => { if (tapOn) { tapEnd(); draw(); } else tapStart(); };
 
-initOptions().catch(e => setMsgs([['err', (BROWSER ? 'Could not load the program: ' : 'Server unavailable: ') + e.message]]));
+// "Choose a look": samples made at build time (web/build_pages.py); a tap sets the options.
+// The local server has no samples.json: then the block stays hidden.
+async function initLooks() {
+  let looks;
+  try { looks = await (await fetch(CFG.static + 'samples.json', { cache: 'no-cache' })).json(); } catch (e) { return; }
+  if (!Array.isArray(looks) || !looks.length) return;
+  const grid = $('looksGrid');
+  grid.innerHTML = looks.map((l, i) => `<button type="button" class="look" data-i="${i}"><img src="${CFG.static + l.img}" alt="${esc(l.label)}" loading="lazy"><span>${esc(l.label)}</span></button>`).join('');
+  grid.addEventListener('click', e => {
+    const b = e.target.closest('.look'); if (!b) return;
+    const l = looks[+b.dataset.i];
+    for (const [k, v] of Object.entries(l.options)) { const o = schema.find(x => x.name === k); if (o) setValue(o, v); }
+    if ($('opt_cross_passes')) setValue(schema.find(x => x.name === 'cross_passes'), 'auto');
+    if ($('opt_mode')) $('opt_mode').dispatchEvent(new Event('change'));
+    if ($('opt_cross')) $('opt_cross').dispatchEvent(new Event('input'));
+    grid.querySelectorAll('.look').forEach(x => x.classList.toggle('on', x === b));
+  });
+  $('looks').hidden = false;
+}
+
+initOptions().then(initLooks).catch(e => setMsgs([['err', (BROWSER ? 'Could not load the program: ' : 'Server unavailable: ') + e.message]]));

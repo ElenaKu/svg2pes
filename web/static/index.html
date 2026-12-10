@@ -85,6 +85,11 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 #fileCap button { margin-left: 6px; }
 #file { display: none; }
 #thumbWrap { display: none; margin-top: 10px; }
+.looks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 10px; }
+.look { border: 2px solid transparent; border-radius: 10px; padding: 0; background: #fff; cursor: pointer; overflow: hidden; text-align: center; font: inherit; }
+.look img { width: 100%; display: block; aspect-ratio: 1; object-fit: cover; }
+.look span { display: block; padding: 5px 4px 7px; font-size: 13px; }
+.look.on { border-color: currentColor; }
 #thumbWrap.on { display: block; }
 #thumb { display: block; width: 100%; max-height: 240px; object-fit: contain; background: #fff;
   border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
@@ -242,6 +247,10 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <button class="small" type="button" id="editBtn" title="Remove what should not be embroidered, or give chosen areas a stitch style of their own (appliqué, satin, tatami)">✂ Remove parts or set style…</button>
         <span class="hint" id="editNote"></span>
         <button class="small" type="button" id="editUndo" style="display:none" title="Go back to the file as it was uploaded">Use original</button>
+      </div>
+      <div id="looks" hidden>
+        <div class="hint" style="margin:10px 0 6px">Choose a look (shown on a sample flower)</div>
+        <div class="looks" id="looksGrid"></div>
       </div>
       <button class="primary" id="go" disabled>Convert</button>
       <div class="hint" id="loadState" style="display:none" role="status"></div>
