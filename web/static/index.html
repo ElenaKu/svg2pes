@@ -123,6 +123,14 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 .row > * { flex: 1; }
 .radios label { display: flex; gap: 8px; align-items: baseline; font-weight: 400; margin: 4px 0; cursor: pointer; }
 .radios input { flex: none; }
+#styles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#styles button { text-align: left; padding: 7px 9px; font-size: 13.5px; line-height: 1.25; }
+#styles button[aria-checked=true] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+#styleAbout { margin-top: 8px; font-size: 13px; }
+#styleNote { display: none; margin-top: 8px; font-size: 13px; padding: 7px 9px; border-radius: 8px;
+  background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--ink); }
+#styleNote.on { display: block; }
+#styleNote button { margin-left: 6px; }
 details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
 summary { cursor: pointer; font-weight: 550; }
 button { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--field); color: var(--ink);
@@ -247,7 +255,10 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
       <div class="hint" id="loadState" style="display:none" role="status"></div>
     </div>
     <div class="panel">
-      <h2>2. Settings</h2>
+      <h2>2. Style</h2>
+      <div id="styles" role="radiogroup" aria-label="Embroidery style"></div>
+      <div class="hint" id="styleAbout"></div>
+      <div id="styleNote" role="status"></div>
       <div class="field">
         <label for="hoop">Hoop</label>
         <select id="hoop">
@@ -267,9 +278,11 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
       </div>
       <div id="primary"></div>
       <details>
-        <summary>Advanced</summary>
+        <summary>Fine-tune the style (advanced)</summary>
+        <div class="hint">Every style already sets these. Change them only to adjust a style; the style
+          button above brings its own settings back.</div>
         <div id="advanced"></div>
-        <button class="small" id="reset" type="button" style="margin-top:12px">Reset to defaults</button>
+        <button class="small" id="reset" type="button" style="margin-top:12px">Back to the style's settings</button>
       </details>
     </div>
   </section>

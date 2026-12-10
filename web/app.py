@@ -92,7 +92,7 @@ def healthz():
 
 @app.get('/api/options')
 def api_options():
-    return {'options': core.option_schema()}
+    return core.options_payload()
 
 
 @app.post('/api/inspect')

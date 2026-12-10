@@ -193,6 +193,7 @@ function applyMode() {
   if (chartColors && $('opt_chart_colors')) $('opt_chart_colors').closest('.field').style.display = 'none';
   if ($('opt_chart_erase')) $('opt_chart_erase').closest('.field').style.display = 'none';   // set by the chart editor
   chartStyleFields();
+  styleNote();
 }
 // "Stitch style for the chart" is shown only for charts; in a style other than cross-stitch the
 // cross-only fields are hidden, and the chart is sewn in one hooping (part or whole)
@@ -203,6 +204,7 @@ function chartStyleFields() {
   if (!el) return;
   if (!chart) { el.closest('.field').style.display = 'none'; return; }
   el.closest('.field').style.display = '';
+  if ($('opt_mode')) $('opt_mode').closest('.field').style.display = 'none';   // a chart is always sewn from its cells
   const other = chartStyle() !== 'cross';
   if (other) for (const n of CROSS_ONLY) if ($('opt_' + n)) $('opt_' + n).closest('.field').style.display = 'none';
   for (const v of ['hoop', 'tiles']) {
@@ -237,11 +239,84 @@ function hoopings() {
   return boxOn('opt_hoopings') || boxOn('opt_tiles');
 }
 
+// ------------------------------------------------------------------ ready-made styles
+// A style (presets.py) is a tested set of options. Choosing one puts every option back to its
+// default and then sets the style's own; only what belongs to the file and the hoop (layers,
+// size, hoopings, thread brand...) is kept. "Fine-tune" shows the options; when some differ from
+// the style, a note says so and offers to bring the style's settings back.
+let styles = [], styleKeep = new Set(), styleDefault = { svg: 'lines', chart: 'chart-cross' };
+let styleId = null, styleKind = 'svg';
+const COLOUR_FIELDS = new Set(['colors', 'crewel_colors', 'jacobean_colors', 'chart_colors']);
+function styleOf(id) { return styles.find(s => s.id === id); }
+function styleValues(id) {
+  const v = {};
+  for (const o of schema) if (!styleKeep.has(o.name)) v[o.name] = o.default;
+  return Object.assign(v, (styleOf(id) || {}).options || {});
+}
+function renderStyles() {
+  const box = $('styles');
+  box.innerHTML = '';
+  for (const s of styles.filter(s => s.kind === styleKind)) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.style = s.id; b.textContent = s.name; b.title = s.about;
+    b.setAttribute('role', 'radio');
+    b.onclick = () => { const was = hoopings(); applyStyle(s.id); if (was && !hoopings()) fitSize(); if (!chart) inspect(); };
+    box.appendChild(b);
+  }
+  markStyle();
+}
+function markStyle() {
+  for (const b of $('styles').children) b.setAttribute('aria-checked', String(b.dataset.style === styleId));
+  const s = styleOf(styleId);
+  $('styleAbout').textContent = s ? s.about : '';
+  styleNote();
+}
+function applyStyle(id) {
+  if (!styleOf(id)) id = styleDefault[styleKind];
+  styleId = id;
+  const v = styleValues(id);
+  for (const o of schema) if (!styleKeep.has(o.name)) setValue(o, v[o.name]);
+  if (chart) setChartColors();
+  store('style_' + styleKind, id);
+  applyMode();
+  markStyle();
+}
+// options shown under "Fine-tune" that differ from the chosen style
+function styleChanges() {
+  if (!styleOf(styleId)) return [];
+  const v = styleValues(styleId), norm = x => (x === null || x === undefined ? '' : String(x));
+  return schema.filter(o => !styleKeep.has(o.name) && !o.primary && !COLOUR_FIELDS.has(o.name) && o.name !== 'chart_erase'
+    && (() => { const el = o.name === 'bridge' ? document.querySelector('input[name=bridgeMode]') : $('opt_' + o.name);
+                const f = el && el.closest('.field'); return f && f.style.display !== 'none'; })()
+    && norm(getValue(o)) !== norm(v[o.name]));
+}
+function styleNote() {
+  const ch = styleChanges(), el = $('styleNote');
+  el.classList.toggle('on', ch.length > 0);
+  if (!ch.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `Changed by hand: ${ch.map(o => esc(o.label)).join(', ')}. ` +
+    `<button class="small" type="button">Back to “${esc(styleOf(styleId).name)}”</button>`;
+  el.querySelector('button').onclick = () => applyStyle(styleId);
+}
+// a chart takes the chart styles, an SVG the drawing styles; each kind remembers its last style
+function setStyleKind(kind) {
+  if (kind === styleKind && styleId) return;
+  styleKind = kind;
+  renderStyles();
+  applyStyle(load('style_' + kind) || styleDefault[kind]);
+}
+
 async function initOptions() {
-  schema = (await api.options()).options;
+  const got = await api.options();
+  schema = got.options;
+  styles = got.styles || []; styleKeep = new Set(got.style_keep || []); Object.assign(styleDefault, got.style_default || {});
   for (const o of schema) (o.primary ? $('primary') : $('advanced')).appendChild(inputFor(o));
-  const saved = load('opts') || {};
-  for (const o of schema) if (o.name !== 'layer' && o.name !== 'fills_layer' && o.name !== 'size' && saved[o.name] !== undefined) setValue(o, saved[o.name]);
+  // the style comes first, then what was changed by hand on the last visit. Settings saved before
+  // there were styles are not brought back: mixed leftovers from other modes gave odd results.
+  const saved = load('opts') || {}, sameStyle = saved._style && saved._style === load('style_svg');
+  styleKind = 'svg'; renderStyles(); applyStyle(load('style_svg') || styleDefault.svg);
+  for (const o of schema) if (o.name !== 'layer' && o.name !== 'fills_layer' && o.name !== 'size' && saved[o.name] !== undefined
+                              && (sameStyle || styleKeep.has(o.name))) setValue(o, saved[o.name]);
   const hoop = load('hoop'); if (hoop) { $('hoop').value = hoop.sel; $('hoopW').value = hoop.w; $('hoopH').value = hoop.h; }
   $('hoopCustom').style.display = $('hoop').value === 'custom' ? 'flex' : 'none';
   $('opt_size').addEventListener('input', () => { sizeTouched = true; chartLayout(); });
@@ -256,7 +331,9 @@ async function initOptions() {
   if ($('opt_fills_layer')) $('opt_fills_layer').addEventListener('change', () => inspect());
   if ($('opt_mode')) $('opt_mode').addEventListener('change', () => { const was = hoopings(); applyMode(); if (was && !hoopings()) fitSize(); inspect(); });
   if ($('opt_chart_style')) $('opt_chart_style').addEventListener('change', applyMode);
+  for (const ev of ['input', 'change']) $('advanced').addEventListener(ev, styleNote);
   applyMode();
+  styleNote();
   fitSize();
 }
 
@@ -280,7 +357,7 @@ function fitSize() {
   store('hoop', { sel: $('hoop').value, w: $('hoopW').value, h: $('hoopH').value });
   fitSize(); if (result && result.viewed) showStats(); draw();
 }));
-$('reset').onclick = () => { for (const o of schema) if (o.name !== 'layer' && o.name !== 'fills_layer') setValue(o, o.default); setChartColors(); applyMode(); fitSize(); store('opts', {}); };
+$('reset').onclick = () => { const was = hoopings(); applyStyle(styleId); if (was && !hoopings()) fitSize(); inspect(); };
 
 // ------------------------------------------------------------------ file
 const drop = $('drop');
@@ -326,7 +403,7 @@ document.querySelectorAll('#shapes button').forEach(b => b.addEventListener('cli
   const [vb, el] = SHAPES[b.dataset.shape];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="${vb}">` +
               `<g inkscape:groupmode="layer" id="fills" fill="#ece6d6">${el}</g></svg>`;
-  if ($('opt_mode')) { const was = hoopings(); $('opt_mode').value = 'lace'; applyMode(); if (was) fitSize(); }
+  { const was = hoopings(); setStyleKind('svg'); applyStyle('lace'); if (was) fitSize(); }
   // a black cord looks harsh on a cream net: a soft beige unless the colour was changed
   const oc = $('opt_outline_color');
   if (oc && (!oc.value || oc.value.toLowerCase() === '#000000')) oc.value = '#c9bda4';
@@ -364,8 +441,8 @@ async function pick(f) {
     $('fsub').textContent = (f.size / 1024).toFixed(0) + ' KB · PES embroidery · tap to choose another';
     return viewPes(f);
   }
-  if (isChart(f)) {                         // a cross-stitch chart is always sewn as machine cross-stitch
-    if ($('opt_mode')) { $('opt_mode').value = 'cross'; applyMode(); }
+  setStyleKind(isChart(f) ? 'chart' : 'svg');   // charts: the chart styles (cross-stitch, satin, stem)
+  if (isChart(f)) {
     $('thumbWrap').classList.remove('on'); $('thumbLayers').innerHTML = ''; thumbSvg = null;
   } else showThumb(f);
   inspect(true);
@@ -683,7 +760,7 @@ $('go').onclick = async () => {
   if (chart) chartLayout();               // writes the chosen part into the options
   const opts = collect();
   opts.chart_erase = chart ? chartErase : '';
-  store('opts', Object.assign({}, opts, { chart_region: '', chart_erase: '' }, chart && svgColors !== null ? { colors: Number(svgColors) || null, chart_colors: 0 } : {}));
+  store('opts', Object.assign({}, opts, { chart_region: '', chart_erase: '', _style: styleId }, chart && svgColors !== null ? { colors: Number(svgColors) || null, chart_colors: 0 } : {}));
   if (chart && partMode()) opts.cross = partCross();   // the part fills the hoop with the frame's cross size
   $('go').disabled = true; $('busy').classList.add('on');
   const t0 = Date.now();
@@ -834,11 +911,11 @@ function showHoopings() {
   });
   const msgs = [['ok', `Done in ${fmt(result.secs, 0)} s. ${parts.length} hoopings, one ${fmtExt().toUpperCase()} file each, sewn in the order of their numbers. Every part after the first starts with a check of its position and a stop.`]];
   for (const p of parts) if (!p.fits) msgs.push(['err', `Part ${p.number} is ${fmt(p.bbox_mm[0])}×${fmt(p.bbox_mm[1])} mm and does not fit the ${W}×${H} mm hoop. Make the margin smaller.`]);
-  for (const p of parts) if (p.design_trims > 10) msgs.push(['warn', `Part ${p.number} has ${p.design_trims} jumps with trims.` + (hp.cross_mm ? ' Fewer thread colours (Advanced) means fewer trims.' : '')]);
+  for (const p of parts) if (p.design_trims > 10) msgs.push(['warn', `Part ${p.number} has ${p.design_trims} jumps with trims.` + (hp.cross_mm ? ' Fewer thread colours means fewer trims.' : '')]);
   for (const n of result.stats.layer_notes || []) msgs.push(['ok', 'Layers: ' + esc(n)]);
   setMsgs(msgs);
 }
-// thread brand (Advanced: "Thread brand"): the threads in sewing order and the spools to buy
+// thread brand ("Thread brand"): the threads in sewing order and the spools to buy
 function threadTable(threads) {
   if (!threads || !threads.length || !threads[0].brand) return '';
   const buy = new Map();
@@ -902,12 +979,12 @@ function showStats() {
     if (s.chart_style && s.chart_style !== 'cross') msgs.push(['ok', `Chart ${s.chart[0]} × ${s.chart[1]} sewn in ${s.chart_style === 'satin' ? 'satin and tatami' : 'stem stitch with a light fill'}: one chart cell is ${fmt(s.chart_cell_mm, 2)} mm. Touching cells of one colour are merged into smooth areas; single cells are round dots.`]);
     else msgs.push(['ok', `Chart ${s.chart[0]} × ${s.chart[1]}: ${int(s.crosses)} crosses` + (s.back_stitches ? `, ${int(s.back_stitches)} back stitches sewn on top as running stitch` : '')
       + (s.knots ? `, ${int(s.knots)} french knots` : '') + '.']);
-    if (s.blends) msgs.push(['ok', `${s.blends} blend(s): every blended cross is sewn with both of its threads, one after the other (Advanced: “Blends in charts”).`]);
+    if (s.blends) msgs.push(['ok', `${s.blends} blend(s): every blended cross is sewn with both of its threads, one after the other (Fine-tune: “Blends in charts”).`]);
     if (s.chart_region) msgs.push(['ok', `Part of the chart: columns ${s.chart_region[0] + 1}–${s.chart_region[0] + s.chart_region[2]}, rows ${s.chart_region[1] + 1}–${s.chart_region[1] + s.chart_region[3]}.`]);
     if (s.cross_fitted) msgs.push(['warn', `Crosses were made ${fmt(s.cross_mm, 2)} mm so the chart fits the hoop. A bigger hoop gives bigger crosses (up to the “size of one cross” setting).`]);
     if (s.jumps > 10) msgs.push(['warn', s.chart_style && s.chart_style !== 'cross'
       ? `Many trims (${s.jumps}): every separate motif of a colour (a snowflake, a dot) is sewn on its own. Fewer thread colours means fewer trims; “Remove parts” can leave out small motifs.`
-      : `Many trims (${s.jumps}). Fewer thread colours (Advanced: “merge chart colours”) means fewer trims; 6 or fewer colours also gets the best sewing order.`]);
+      : `Many trims (${s.jumps}). Fewer thread colours means fewer trims; 6 or fewer colours also gets the best sewing order.`]);
   }
   if (s.stops) msgs.push(['warn', `Appliqué: the machine will stop ${s.stops} time(s) so you can place and trim the fabric. Stops are marked on the route with purple squares.`]);
   setMsgs(msgs);

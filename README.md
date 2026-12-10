@@ -4,6 +4,35 @@ Convert SVG line art into a PES embroidery file for Brother and Baby Lock machin
 
 **Use it online, no install:** https://elenaku.github.io/svg2pes/ (free, runs entirely in your browser, works on a phone too; your files are never uploaded).
 
+## Ready-made styles (`--style`)
+
+The easiest way: pick a style, a tested set of options that work well together. On the website these are the buttons under "2. Style"; everything else is under "Fine-tune the style (advanced)". On the command line:
+
+```
+py svg2pes.py flower.svg --style fluffy                  # fluffy fill with chain outline
+py svg2pes.py flower.svg --style fluffy --colors 6       # options given by hand win over the style
+py presets.py                                            # list the styles and their options
+```
+
+| Style | What it looks like |
+|---|---|
+| `lines` | Line drawing: Running stitch along the black lines, no jumps. Light and quick, like a pen drawing. |
+| `bold-lines` | Bold lines (redwork): Every line sewn exactly twice in the same holes, so all lines are equally bold. |
+| `lines-filled` | Lines and solid black: Running-stitch lines; wide black areas filled with satin or tatami. |
+| `filigree` | Filigree: Airy open satin along the lines, small dots as star pearls. For scrolls and thin line art. |
+| `painted` | Painted, with outline: Soft long-and-short colour over a light base, then the black lines in running stitch. |
+| `fluffy` | Fluffy fill, chain outline: Dense fluffy satin colour with ragged fur-like edges, outlined in chain stitch; black areas in fluffy black satin. |
+| `colour-only` | Colour only, no outline: Soft long-and-short colour over a light base; the black lines and spots are covered by the colour around them. |
+| `crewel` | Crewel: Long-and-short stitches following the shapes, French knots in round centres, stem-stitch outlines. Takes a minute or two. |
+| `jacobean` | À la Jacobean: Every part of the drawing in its own filling (trellis, seeding, brick, fishbone, knots...), neighbouring parts always different, satin outlines. |
+| `cross` | Cross-stitch: The colours as a grid of bold machine crosses, 2 mm each. |
+| `cross-outline` | Cross-stitch with outline: Crosses first, then the black lines in running stitch on top. |
+| `cross-lines` | Lines of crosses: Only the lines of the drawing, one cross wide. |
+| `lace` | Lace: See-through tied diamond net in the colour areas, cord along the lines, big and small pearls round the edge. Sew on water-soluble stabiliser. |
+| `chart-cross` | Cross-stitch (.xsd charts): One bold machine cross per chart cell. |
+| `chart-satin` | Satin and tatami (.xsd charts): Cells of one colour merged into smooth areas, sewn as a dense machine fill. |
+| `chart-stem` | Stem stitch, hand look (.xsd charts): Stem-stitch lines and a light sparse fill, like hand embroidery. |
+
 ## Quality criteria built into the program
 
 | Parameter | Industry norm | What the program does |

@@ -123,7 +123,7 @@ onmessage = async ({ data: m }) => {
       if (!loading) throw new Error('worker not initialised');
       await loading;
       if (m.cmd === 'options') {
-        result = { options: JSON.parse(py.runPython('json.dumps(core.option_schema())')) };
+        result = JSON.parse(py.runPython('json.dumps(core.options_payload())'));
       } else if (m.cmd === 'inspect') {
         result = call('_inspect', writeSvg(m.svg), m.layer || '', m.fills_layer || '', m.mode || 'outlines');
       } else if (m.cmd === 'view') {

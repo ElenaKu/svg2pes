@@ -228,3 +228,29 @@ def test_jacobean_dark_areas_are_parts_not_outlines():
     sec = jacobean.sectors(cl, ink & ~painted, ppmm, min_sector=jacobean.MIN_SECTOR_PAINTED, across=True)
     assert len(np.unique(sec[sec > 0])) >= 2 and (sec[:, 20 * ppmm] > 0).all()
     assert jacobean._borders(sec).any()
+
+
+def test_styles_name_real_options():
+    import presets
+    presets.check()
+    assert presets.DEFAULT['svg'] in presets.names() and presets.DEFAULT['chart'] in presets.names()
+
+
+def test_style_on_the_command_line_and_options_by_hand_win():
+    import svg2pes
+    a = svg2pes.parse_args(['x.svg', '--style', 'fluffy'])
+    assert (a.mode, a.line, a.random_satin, a.hand_style) == ('both', 'chain', 'strong', 'satin')
+    b = svg2pes.parse_args(['x.svg', '--style', 'fluffy', '--line', 'run', '--colors', '6'])
+    assert (b.mode, b.line, b.colors) == ('both', 'run', 6)
+    c = svg2pes.parse_args(['x.svg'])
+    assert c.style is None and c.mode == 'outlines'
+
+
+def test_web_payload_lists_styles():
+    import core
+    p = core.options_payload()
+    names = {o['name'] for o in p['options']}
+    assert 'style' not in names and 'mode' in names
+    assert {s['id'] for s in p['styles']} >= {'lines', 'fluffy', 'jacobean', 'chart-cross'}
+    for s in p['styles']:
+        assert set(s['options']) <= names

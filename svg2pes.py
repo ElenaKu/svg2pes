@@ -58,6 +58,8 @@ def build_parser():
     ap.add_argument('--format', choices=list(pesio.FORMATS), default=None,
                     help='output file format: ' + '; '.join(pesio.FORMATS.values()) +
                          '. Default: the extension of the output file, else pes')
+    import presets
+    ap.add_argument('--style', choices=presets.names(), default=None, help=presets.help_text())
     ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'cross-lines', 'crewel', 'jacobean', 'lace'], default='outlines',
                     help='outlines: running stitch along the outlines layer (default); '
                          'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py); '
@@ -138,7 +140,7 @@ def default_options():
     """{dest: default} for every converter option (no input/output)"""
     ap = build_parser()
     return {a.dest: a.default for a in ap._actions
-            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format')}
+            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format', 'style')}
 
 
 # output file suffix of each --mode (command line, when no output name is given)
@@ -187,8 +189,14 @@ def convert(svg_path, **options):
     """library entry point: convert an SVG file, nothing is written to disk.
     options: any build_parser() option by its dest name (size, bridge, stitch,
     layer, ...); unknown names raise ValueError.
+    style: a ready-made style (presets.py); its options are used unless given here.
     Returns dict(pes=bytes, stats=dict, stitch_pts=[(x_mm, y_mm, kind)], mask=ndarray)"""
     opts = default_options()
+    options = dict(options)
+    style = options.pop('style', None)
+    if style:
+        import presets
+        opts.update(presets.options(style))
     # bbox: (x0, y0, x1, y1) in SVG units, the frame of one hooping of a large design (hooping.py)
     opts['bbox'] = None
     # extra_silhouette: [(N,2) polygons in SVG units] that belong to the design's silhouette
@@ -256,8 +264,18 @@ def prepare_layers(args):
     return tmp
 
 
+def parse_args(argv=None):
+    """command line options; --style sets the defaults, options given by hand win over it"""
+    ap = build_parser()
+    pre, _ = ap.parse_known_args(argv)
+    if pre.style:
+        import presets
+        ap.set_defaults(**presets.options(pre.style))
+    return ap.parse_args(argv)
+
+
 def main():
-    args = build_parser().parse_args()
+    args = parse_args()
     import lace
     args.input, shape_tmp = lace.shape_file(args.input)
     if shape_tmp:
