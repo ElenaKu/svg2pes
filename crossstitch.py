@@ -8,7 +8,7 @@ stair-steps stay on purpose: the result should look like cross-stitch.
 How the thread runs (the structure of a classic machine cross-stitch file):
 
   * every half-arm of every cross (grid corner -> cell centre) is covered
-    exactly --cross-passes times (default 4). Within one cross the first leg
+    exactly --cross-passes times (by default 4 for crosses of 2 mm and more, 2 for smaller). Within one cross the first leg
     "/" is sewn as three full diagonal stitches and the top leg "\\" as three
     more, so every arm looks like a 3-strand floss; the fourth pass is the
     thread travelling on to the next cross;
@@ -67,9 +67,10 @@ def add_arguments(ap):
     g = ap.add_argument_group('machine cross-stitch mode (--mode cross)')
     g.add_argument('--cross', type=float, default=2.0,
                    help='size of one cross (grid step), mm (default 2.0: about 47 crosses across a 4x4" hoop)')
-    g.add_argument('--cross-passes', type=int, choices=[2, 4], default=4,
-                   help='times every arm of a cross is covered: 4 = each arm sewn 3x plus one pass of '
-                        'the travelling thread, bold like floss (default); 2 = light, each arm once')
+    g.add_argument('--cross-passes', choices=['auto', '2', '4'], default='auto',
+                   help='times every arm of a cross is covered: auto = by cross size (default): crosses of '
+                        '2 mm and more are bold, smaller ones light, so small holes are not punched over and over; '
+                        '4 = each arm sewn 3x plus one pass of the travelling thread, bold like floss; 2 = light, each arm once')
     g.add_argument('--cross-overlap', type=float, default=0.2,
                    help='every cross reaches this far, mm, past its grid cell on each side, so neighbouring '
                         'crosses overlap: the fabric pulls in under dense stitching and without overlap thin '
@@ -664,9 +665,7 @@ def build(args):
     cell = float(args.cross)
     if not 1.0 <= cell <= 5.0:
         raise SystemExit('--cross must be between 1 and 5 mm')
-    passes = int(args.cross_passes)
-    if passes not in (2, 4):
-        raise SystemExit('--cross-passes must be 2 or 4')
+    passes = common.cross_passes(args, cell)
     cover = min(1.0, max(0.05, float(args.cross_cover)))
     ppmm = min(float(args.ppmm), 12.0)
     groups = getattr(args, 'groups', None) or handfill.fill_groups(args.input, args.fills_layer)
@@ -969,9 +968,7 @@ def build_lines(args):
     cell = float(args.cross)
     if not 1.0 <= cell <= 5.0:
         raise SystemExit('--cross must be between 1 and 5 mm')
-    passes = int(args.cross_passes)
-    if passes not in (2, 4):
-        raise SystemExit('--cross-passes must be 2 or 4')
+    passes = common.cross_passes(args, cell)
     ppmm = min(float(args.ppmm), 12.0)
     mask, w_mm, h_mm = raster.rasterize(args.input, args.layer, args.size, ppmm, getattr(args, 'bbox', None))
     on, gx, gy = line_cells(mask, ppmm, cell, w_mm, h_mm, args)
@@ -1042,7 +1039,7 @@ def build_chart(args):
     if cell < 1.0:
         raise SystemExit(f'the chart is {cols} x {rows} crosses: in {args.size:g} mm one cross would be '
                          f'{cell:.2f} mm, too small to sew. Use a bigger --size (hoop) or split the chart')
-    passes = int(args.cross_passes)
+    passes = common.cross_passes(args, cell)
     ppmm = min(float(args.ppmm), 12.0)
     w_mm, h_mm = cols * cell, rows * cell
     shape = (int(math.ceil((h_mm + 2) * ppmm)), int(math.ceil((w_mm + 2) * ppmm)))
