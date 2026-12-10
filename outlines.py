@@ -299,6 +299,8 @@ def stitches_for(p, Lmax, Lmin, tol, corner_deg):
 # ----------------------------------------------------------------------------
 # 4. bridges between separate pieces
 # ----------------------------------------------------------------------------
+VISIBLE_BRIDGE = 3.0     # mm: shorter bridges hardly show; longer ones may become trims (bridge_cuts)
+
 def split_edge_at(G, u, v, k, idx):
     d = G.edges[u, v, k]
     p = d['pts']
@@ -325,7 +327,10 @@ def node_xy(n):
     return np.array(n[-2:], float) if len(n) == 3 else np.array(n, float)
 
 
-def add_bridges(G, max_mm, ppmm):
+def add_bridges(G, max_mm, ppmm, cuts=0, cut_min=VISIBLE_BRIDGE):
+    """join the pieces of G by the shortest straight bridges (minimum spanning tree), none
+    longer than max_mm. cuts: leave out up to this many of the longest bridges over cut_min
+    (each becomes a jump with trim instead of a visible straight line)"""
     comps = list(nx.connected_components(G))
     if len(comps) < 2:
         return 0, comps
@@ -364,6 +369,10 @@ def add_bridges(G, max_mm, ppmm):
         if ra != rb:
             parent[ra] = rb
             chosen.append((a, b))
+    if cuts > 0:
+        long_ = sorted((i for i, (a, b) in enumerate(chosen) if np.hypot(*(P[a] - P[b])) > cut_min * ppmm),
+                       key=lambda i: -np.hypot(*(P[chosen[i][0]] - P[chosen[i][1]])))[:cuts]
+        chosen = [c for i, c in enumerate(chosen) if i not in set(long_)]
     # apply: find current edge containing each sample point (edges get split)
     nb = 0
     for a, b in chosen:
@@ -673,7 +682,7 @@ def build(args):
         p[0] = d['pts'][0]; p[-1] = d['pts'][-1]
         d['pts'] = rdp(p, 0.04)
     n_pieces0 = nx.number_connected_components(G)
-    nbr, comps = add_bridges(G, args.bridge, 1.0)
+    nbr, comps = add_bridges(G, args.bridge, 1.0, getattr(args, 'bridge_cuts', 0))
     # running-stitch points per edge (shared by every pass -> same holes)
     for u, v, k, d in G.edges(keys=True, data=True):
         d['spts'] = stitches_for(d['pts'], args.stitch, args.min_stitch, args.tol, 40)

@@ -1000,7 +1000,11 @@ def build_with_outlines(args):
         bbox = (*allp.min(0), *allp.max(0))
     a1 = argparse.Namespace(**vars(args)); a1.bbox = bbox; a1.under_polys = opolys; a1.groups = groups
     pat, sp, ti, stats, mask_f, rgb = build(a1)
+    # long outline bridges would show as straight lines across the crosses: the longest become
+    # jumps with trims, as many as the trim budget leaves after the crosses
     a2 = argparse.Namespace(**vars(args)); a2.bbox = bbox
+    if getattr(args, 'max_trims', 0):
+        a2.bridge_cuts = max(0, args.max_trims - stats['jumps'])
     pat_o, sp_o, st_o, mask_o = outlines.build(a2)
     col = common.parse_hex(args.outline_color)
     while pat.stitches and (pat.stitches[-1][2] & pe.COMMAND_MASK) == pe.END:

@@ -133,6 +133,8 @@ def build_parser():
     areas.add_arguments(ap)
     import randsatin
     randsatin.add_arguments(ap)
+    import budget
+    budget.add_arguments(ap)
     return ap
 
 

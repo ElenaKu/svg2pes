@@ -945,19 +945,25 @@ def preview(stitch_pts, thread_idx, palette_hex, shape, ppmm, path, scale=14, ti
     im.save(path)
 
 
+def _both_bbox(groups, opolys):
+    allp = np.vstack([p for _, ps in groups for p in ps] + list(opolys))
+    return (*allp.min(0), *allp.max(0))
+
+
 def build_both(args):
     """colour areas (hand-stitch fill) first, then the outlines layer on top as the
     last thread colour; both layers share one frame so they register exactly"""
     import cv2
     groups = fill_groups(args.input, args.fills_layer)
     opolys, _ = raster.outline_polygons(args.input, args.layer)
-    bbox = getattr(args, 'bbox', None)      # set for one hooping of a large design (hooping.py)
-    if bbox is None:
-        allp = np.vstack([p for _, ps in groups for p in ps] + list(opolys))
-        bbox = (*allp.min(0), *allp.max(0))
+    bbox = getattr(args, 'bbox', None) or _both_bbox(groups, opolys)   # bbox: one hooping (hooping.py)
     a1 = argparse.Namespace(**vars(args)); a1.bbox = bbox; a1.under_polys = opolys; a1.groups = groups
     pat, sp, ti, stats, mask_f, rgb = build(a1)
     a2 = argparse.Namespace(**vars(args)); a2.bbox = bbox
+    # long bridges of the outline thread would show as straight black lines over the colours:
+    # the longest become jumps with trims, as many as the trim budget leaves
+    if getattr(args, 'max_trims', 0):
+        a2.bridge_cuts = max(0, args.max_trims - stats['jumps'])
     pat_o, sp_o, st_o, mask_o = outlines.build(a2)
     col = common.parse_hex(args.outline_color)
     ival = (col[0] << 16) | (col[1] << 8) | col[2]
@@ -992,7 +998,13 @@ def build_both(args):
 
 
 def _build_any(args):
-    return build_both(args) if getattr(args, 'mode', 'handfill') == 'both' else build(args)
+    import budget
+    if getattr(args, 'mode', 'handfill') == 'both':
+        # the colours first; the trims they leave go to cutting the outline's long bridges (build_both)
+        res, _ = budget.fit(build_both, args, lambda r: r[3]['fill_jumps'])
+    else:
+        res, _ = budget.fit(build, args, lambda r: r[3]['jumps'])
+    return res
 
 
 def convert(svg_path, **options):

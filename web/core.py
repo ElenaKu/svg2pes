@@ -221,6 +221,10 @@ LABELS = {
     'cross_travel': ('Hidden travel up to, mm', 'Separate pieces of one colour are joined under crosses of a colour '
                      'sewn later. Farther apart: jump with trim. 0: always trim. Outlines as crosses: gaps up to '
                      'this are closed with extra crosses when there would be more trims than allowed'),
+    'max_trims': ('Most trims', 'Painterly drawings break into many small pieces; each piece that hidden travel '
+                  'cannot reach costs a jump with trim. When a design needs more than this, small pieces (up '
+                  'to 30 mm²) are merged into the colour around them, never a whole colour; with an outline on '
+                  'top, the trims left over cut its long straight bridges, so they do not show as lines. 0: no limit'),
     'cross_max_trims': ('Most trims', 'When a design needs more jumps with trims, travel is hidden further '
                         'and then small pieces are merged until it fits. 0: no limit'),
     'chart_colors': ('Merge chart colours down to', 'Cross-stitch charts (.xsd) only: similar threads are '
@@ -299,6 +303,8 @@ def _modes(dest):
         return [m for m in svg2pes.build_parser()._option_string_actions['--mode'].choices if m not in ('lace', 'jacobean')]
     if dest in SHARED:
         return None
+    if dest == 'max_trims':
+        return ['handfill', 'both', 'crewel', 'lace', 'cross-outline']
     if dest == 'hoop_overlap':
         return ['outlines', 'handfill', 'both', 'crewel', 'cross-outline']
     if dest in crewel.OPTION_DESTS:
