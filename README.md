@@ -462,3 +462,11 @@ Useful options:
 - `--layer outlines`: which SVG layer to use
 - `--outline-source auto|strokes|ink|edges`: how to make the outlines when the SVG has no `outlines` layer
 - `--save-layers out.svg`: also save the reorganized SVG
+
+## Developer tools (not part of the site)
+
+- `python devtools/variants_ui.py` opens a local page: pick drawings (files or a folder), tick the variants,
+  add extra options, Run. Each result is a row with the preview on the left and every option used on the right.
+  Results are kept in `devtools/output/<run>/` with the input's folder structure.
+- `python devtools/variants.py drawing.svg` does the same from the command line and writes `index.html`.
+
