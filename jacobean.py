@@ -72,8 +72,9 @@ import svg2pes
 
 PPMM = 8                 # px per mm of the work rasters
 MIN_SECTOR = 20.0        # mm2: smaller pieces join the part around them
+MIN_SECTOR_PAINTED = 40.0   # the same for drawings without outlines (shading confetti)
 SPLIT_FROM = 150.0       # mm2: an enclosed area this large is split by colour ...
-SPLIT_PIECE = 30.0       # ... into its colour pieces of at least this many mm2
+SPLIT_PIECE = 60.0       # ... into its colour pieces of at least this many mm2
 TOUCH = 2.5              # mm: parts closer than this (an outline between them) are neighbours
 
 # name: (kind, min width mm, max width mm, min area mm2, max area mm2, min elongation, label)
@@ -151,6 +152,21 @@ def _split_concave(r, ppmm, min_area=250.0, max_solid=0.75, h=1.2, min_piece=MIN
     return ws
 
 
+def painted_ink(ink, cl, palette, ppmm, r=1.0, max_l=30.0):
+    """the wide parts of the ink (more than 2r mm across) where the fills layer has a dark
+    colour of its own: dark areas of the drawing, not outlines"""
+    if not ink.any():
+        return np.zeros(ink.shape, bool)
+    import cv2
+    k = max(1, int(round(r * ppmm)))
+    ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))
+    wide = cv2.morphologyEx(ink.astype(np.uint8), cv2.MORPH_OPEN, ker) > 0
+    dark = [c for c in range(len(palette)) if common.rgb_to_lab(np.array([palette[c]], float))[0][0] < max_l]
+    if not dark:
+        return np.zeros(ink.shape, bool)
+    return wide & np.isin(cl, dark)
+
+
 def spots(ink, ppmm, max_area=60.0, max_elong=3.0, min_solid=0.6):
     """the compact blobs of the ink (leopard spots, dots), not its lines"""
     from skimage.measure import regionprops
@@ -217,7 +233,7 @@ def extend_ends(ink, free, ppmm, reach=10.0, back=2.5):
     return walls
 
 
-def sectors(cl, ink, ppmm, min_sector=MIN_SECTOR, split_from=SPLIT_FROM, split_piece=SPLIT_PIECE):
+def sectors(cl, ink, ppmm, min_sector=MIN_SECTOR, split_from=SPLIT_FROM, split_piece=SPLIT_PIECE, across=False):
     """label map of the parts (0 = none). An area enclosed by the outlines is one part
     (small gaps in the outlines are closed first; a large concave area is cut at its
     necks); when it is large, its colour pieces of at least split_piece mm2 become parts
@@ -244,11 +260,20 @@ def sectors(cl, ink, ppmm, min_sector=MIN_SECTOR, split_from=SPLIT_FROM, split_p
             pm = parts == pi
             if not pm.any():
                 continue
+            big = np.zeros(pm.shape, np.int32)
             if pm.sum() / ppmm ** 2 >= split_from:
                 for col in np.unique(c[pm]):
                     lab, k = ndi.label(pm & (c == col))
-                    for j in range(1, k + 1):
-                        sub[lab == j] = nxt; nxt += 1
+                    if k == 0:
+                        continue
+                    sizes = np.bincount(lab.ravel())[1:] / ppmm ** 2
+                    for j in np.flatnonzero(sizes >= split_piece):
+                        big[lab == j + 1] = nxt; nxt += 1
+            if big.any():
+                # smaller colour pieces (shading, streaks) go to the nearest big piece
+                _, (iy, ix) = ndi.distance_transform_edt(big == 0, return_indices=True)
+                big = np.where(pm, big[iy, ix], 0)
+                sub[pm] = big[pm]
             else:
                 sub[pm] = nxt; nxt += 1
         sec[sl][r] = sub[r]
@@ -277,6 +302,34 @@ def sectors(cl, ink, ppmm, min_sector=MIN_SECTOR, split_from=SPLIT_FROM, split_p
         dist, (iy, ix) = ndi.distance_transform_edt(sec == 0, return_indices=True)
         take = left & (dist <= 1.5 * ppmm)
         sec[take] = sec[iy[take], ix[take]]
+    # still small (a piece boxed in by short dark strokes): joins the neighbour across the
+    # stroke it shares most border with, so the parts are shapes, not confetti
+    reach = max(2, int(round(1.8 * ppmm)))
+    for _ in range(3 if across else 0):
+        ids, cnt = np.unique(sec[sec > 0], return_counts=True)
+        small = sorted((c, i) for i, c in zip(ids, cnt) if c < min_sector * ppmm ** 2)
+        if not small:
+            break
+        objs = ndi.find_objects(sec)
+        changed = False
+        for _, i in small:
+            sl = objs[i - 1]
+            if sl is None:
+                continue
+            sl2 = tuple(slice(max(0, a.start - reach), a.stop + reach) for a in sl)
+            m = sec[sl2] == i
+            if not m.any():
+                continue
+            ring = ndi.binary_dilation(m, iterations=reach) & ~m
+            nb = sec[sl2][ring]
+            nb = nb[(nb > 0) & (nb != i)]
+            if len(nb):
+                tgt = np.bincount(nb).argmax()
+                sec[sl2][m] = tgt; changed = True
+                t = objs[tgt - 1]
+                objs[tgt - 1] = tuple(slice(min(a.start, b.start), max(a.stop, b.stop)) for a, b in zip(t, sl)) if t else sl
+        if not changed:
+            break
     # thin slivers along the outside of the outlines: not a part of the design
     outside = ndi.binary_dilation(cl < 0, iterations=2) & ~ndi.binary_dilation(ink, iterations=2)
     for i in np.unique(sec[sec > 0]):
@@ -575,16 +628,66 @@ FILLERS = {
 # ----------------------------------------------------------------------------
 # 3. build
 # ----------------------------------------------------------------------------
-def _outline_block(svg, args, bbox):
-    """the outlines layer as one thread block: (pattern of stitches, preview points, stats)"""
+def _outline_block(svg, args, bbox, fill_blobs=True, layer=None):
+    """the outlines layer as one thread block: (pattern of stitches, preview points, stats).
+    fill_blobs=False: wide dark areas are parts with fillings of their own, so they are
+    only outlined, never covered with satin"""
     o = svg2pes.default_options()
-    o.update(bbox=bbox, size=args.size, layer=args.layer, pearl=0)
-    if args.jacobean_outline == 'stem':
+    o.update(bbox=bbox, size=args.size, layer=layer or args.layer, pearl=0)
+    if not fill_blobs:     # thin borders made by border_svg: a cord along them
+        o.update(line='stem', deco_step=2.5) if args.jacobean_outline == 'stem' else \
+            o.update(line='satin', line_width=0.7, blob_width=2.0)
+    elif args.jacobean_outline == 'stem':
         o.update(line='stem', deco_step=2.5)
     else:
         o.update(fill='auto', no_underlay=False)
     a2 = argparse.Namespace(input=svg, output=None, preview=None, no_preview=True, **o)
     return outlines.build(a2)
+
+
+def _borders(sec):
+    """pixels on a border between two parts, or between a part and the fabric around the
+    design (not around holes inside it: bare spots there are left without a ring)"""
+    zero = sec == 0
+    lab, n = ndi.label(zero)
+    edge = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
+    outside = np.isin(lab, edge[edge > 0])
+    v = np.where(zero & ~outside, -1, sec)         # holes: not a border
+    B = np.zeros(sec.shape, bool)
+    for a, b, sa, sb in ((v[:, :-1], v[:, 1:], (slice(None), slice(None, -1)), (slice(None), slice(1, None))),
+                         (v[:-1, :], v[1:, :], (slice(None, -1), slice(None)), (slice(1, None), slice(None)))):
+        d = (a != b) & (a >= 0) & (b >= 0) & ((a > 0) | (b > 0))
+        B[sa] |= d; B[sb] |= d
+    return B
+
+
+def border_svg(sec, ppmm, bbox, size_mm, path, width_mm=0.45):
+    """an SVG whose "outlines" layer holds the borders between the parts (and around the
+    design) as thin filled shapes, in the frame of bbox: for drawings without outlines of
+    their own, so that every part gets a clean outline like in Jacobean work"""
+    import cv2
+    x0, y0, x1, y1 = bbox
+    scale = size_mm / max(x1 - x0, y1 - y0)
+    pad = 1.0 / scale
+    sp = scale * ppmm
+    B = _borders(sec)
+    # smooth the pixel steps a little, keep the line thin
+    B = ndi.gaussian_filter(B.astype(float), 0.6 * ppmm) > 0.12
+    k = max(1, int(round(width_mm / 2 * ppmm)))
+    from skimage.morphology import skeletonize
+    B = ndi.binary_dilation(skeletonize(B), iterations=k)
+    cs, hier = cv2.findContours(B.astype(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    out = []
+    for c in cs:
+        if len(c) < 3:
+            continue
+        q = (c[:, 0, :] + 0.5) / sp + np.array([x0 - pad, y0 - pad])
+        out.append('M' + ' L'.join(f'{x:.2f},{y:.2f}' for x, y in q) + ' Z')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0 - pad} {y0 - pad} '
+                f'{x1 - x0 + 2 * pad} {y1 - y0 + 2 * pad}"><g id="outlines">'
+                f'<path fill="#000" fill-rule="evenodd" d="{" ".join(out)}"/></g></svg>')
+    return bool(out)
 
 
 def build(args):
@@ -609,9 +712,46 @@ def build(args):
     cl, palette, w_mm, h_mm, under = handfill.label_map(groups, args.size, ppmm, max(1, args.jacobean_colors),
                                                         6.0, 0.3, args.seed, bbox, opolys)
     ink = under if under is not None else np.zeros(cl.shape, bool)
+    # wide dark areas that the fills paint too (drawings without an outlines layer: the
+    # outlines are made from the dark fill colours) are parts of the design with their own
+    # fillings, not outlines: only the thin dark lines divide the parts
+    painted = painted_ink(ink, cl, palette, ppmm)
+    own_borders = bool(painted.sum() > 0.05 * max(1, ink.sum()))
+    if own_borders:
+        # a drawing without real outlines (they were made from its dark colours): the dark
+        # areas and strokes are parts of the design, sewn with the fillings; the thin dark
+        # strokes only divide the parts, and the parts get outlines along their borders
+        walls = ink & ~painted
+        sec = sectors(cl, walls, ppmm, min_sector=MIN_SECTOR_PAINTED, across=True)
+        # the dark strokes and the bare spots inside the flower's silhouette go to the
+        # nearest part: the fillings cover the whole shape, each part keeps a clean border
+        import cv2
+        k_ = int(round(1.2 * ppmm))
+        ker_ = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k_ + 1, 2 * k_ + 1))
+        sil = cv2.morphologyEx(np.pad((cl >= 0).astype(np.uint8), k_), cv2.MORPH_CLOSE, ker_)[k_:-k_, k_:-k_] > 0
+        sil = ndi.binary_fill_holes(sil) & (ndi.binary_fill_holes(cl >= 0) | (cl >= 0) | sil)
+        left = sil & (sec == 0)
+        if left.any() and (sec > 0).any():
+            _, (iy, ix) = ndi.distance_transform_edt(sec == 0, return_indices=True)
+            sec[left] = sec[iy[left], ix[left]]
+        # one thread per part, its main colour, as in hand Jacobean work (the shading
+        # streaks of a painterly drawing would only scatter trims over the parts)
+        objs = ndi.find_objects(sec)
+        for i, sl in enumerate(objs, 1):
+            if sl is None:
+                continue
+            m = sec[sl] == i
+            v = cl[sl][m]; v = v[v >= 0]
+            if len(v):
+                cl[sl][m] = np.bincount(v).argmax()
+        ink = np.zeros(cl.shape, bool)
+        if outline != 'none':
+            ink = ndi.binary_dilation(_borders(sec), iterations=max(1, int(0.6 * ppmm)))
+    else:
+        ink = ink & ~painted
+        sec = sectors(cl, ink, ppmm)
     # the outlines go on top: travel under them hides
     sewn_ink = ink if outline != 'none' else np.zeros(cl.shape, bool)
-    sec = sectors(cl, ink, ppmm)
     nb = neighbours(sec, ppmm)
     rng = np.random.default_rng(args.seed)
     choice, feats = assign(sec, nb, allowed, rng, ppmm)
@@ -637,12 +777,10 @@ def build(args):
             choice[i] = 'satin'; kind_of[i] = 'cover'     # too thin for an open pattern after all
             continue
         ln, tp = FILLERS[choice[i]](m, ctx)
-        open_items[i] = ([(l, colour_of(l)) for l in ln if len(l) >= 2],
-                         [(t, colour_of(t)) for t in tp if len(t) >= 2])
-        cols = {k for _, k in open_items[i][0] + open_items[i][1]}
-        if -1 in cols:          # items over no colour (ink spots): the part's main colour
-            main = int(np.bincount(cl[m & (cl >= 0)]).argmax())
-            open_items[i] = tuple([(l, main if k < 0 else k) for l, k in lst] for lst in open_items[i])
+        # an open filling is one thread, the part's main colour, as in hand work: one
+        # colour per filling, and no trims for stray items of other shades
+        main = int(np.bincount(cl[m & (cl >= 0)]).argmax()) if (m & (cl >= 0)).any() else 0
+        open_items[i] = ([(l, main) for l in ln if len(l) >= 2], [(t, main) for t in tp if len(t) >= 2])
 
     open_all = np.isin(sec, [i for i, k in kind_of.items() if k == 'open'])
 
@@ -759,13 +897,33 @@ def build(args):
         raise SystemExit('nothing to embroider in the fills layer')
 
     stats['outline_trims'] = 0
-    if opolys and outline != 'none':
-        pat_o, sp_o, st_o, _ = _outline_block(svg, args, bbox)
+    outline_src, tmp_b = svg, None
+    if own_borders and outline != 'none':
+        import tempfile
+        fd, tmp_b = tempfile.mkstemp(suffix='.svg'); os.close(fd)
+        if not border_svg(sec, ppmm, bbox, args.size, tmp_b):
+            os.remove(tmp_b); tmp_b = None
+        outline_src = tmp_b
+    if opolys and outline != 'none' and outline_src:
+        try:
+            pat_o, sp_o, st_o, _ = _outline_block(outline_src, args, bbox, fill_blobs=not own_borders,
+                                                  layer='outlines' if own_borders else args.layer)
+        finally:
+            if tmp_b:
+                os.remove(tmp_b)
         col = common.parse_hex(args.outline_color)
-        pat.add_command(pe.COLOR_CHANGE)
-        pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'hex': common.hex_color(col),
-                        'name': 'Outline'})
-        pal_hex.append(common.hex_color(col)); k = len(pal_hex) - 1
+        last = common.parse_hex(pal_hex[-1])
+        lab2 = common.rgb_to_lab(np.array([col, last], float))
+        same = float(np.linalg.norm(lab2[0] - lab2[1])) < 8.0
+        if same:      # the last fill thread is the outline colour already: go on with it
+            pat.add_command(pe.TRIM)
+            k = len(pal_hex) - 1
+            stats['trims'] += 1
+        else:
+            pat.add_command(pe.COLOR_CHANGE)
+            pat.add_thread({'color': (col[0] << 16) | (col[1] << 8) | col[2], 'hex': common.hex_color(col),
+                            'name': 'Outline'})
+            pal_hex.append(common.hex_color(col)); k = len(pal_hex) - 1
         body = [s_ for s_ in pat_o.stitches if (s_[2] & pe.COMMAND_MASK) != pe.END]
         f0 = next(s_ for s_ in body if (s_[2] & pe.COMMAND_MASK) == pe.STITCH)
         pat.add_stitch_absolute(pe.JUMP, f0[0], f0[1])
@@ -774,9 +932,12 @@ def build(args):
         sp.append((sp_o[0][0], sp_o[0][1], 'jump')); ti_.append(k)
         sp.extend(sp_o); ti_.extend([k] * len(sp_o))
         stats['outline_trims'] = st_o['trims']
-        stats['palette'].append(dict(hex=common.hex_color(col), runs=st_o['runs'], outline=True))
         stats['trims'] += st_o['trims']
-        stats['blocks'] += 1
+        if same:
+            stats['palette'][-1]['outline'] = True
+        else:
+            stats['palette'].append(dict(hex=common.hex_color(col), runs=st_o['runs'], outline=True))
+            stats['blocks'] += 1
     pat.add_command(pe.END)
     stats['seconds'] = round(time.time() - t0, 1)
     stats['jumps'] = stats['trims']

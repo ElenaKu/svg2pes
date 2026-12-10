@@ -210,3 +210,21 @@ def test_recolour_keeps_stitches():
         assert False, 'thread 10 does not exist'
     except core.UserError:
         pass
+
+
+def test_jacobean_dark_areas_are_parts_not_outlines():
+    """a drawing without an outlines layer: its dark colour becomes the outlines; wide dark
+    areas are still parts with fillings, only the thin strokes count as outlines"""
+    import numpy as np
+    import jacobean
+    ppmm = jacobean.PPMM
+    cl = np.zeros((30 * ppmm, 30 * ppmm), np.int32)
+    cl[:, 15 * ppmm:] = 1                              # right half dark
+    palette = np.array([[250, 130, 40], [5, 3, 3]])
+    ink = cl == 1
+    ink[:, 7 * ppmm:7 * ppmm + 4] = True               # a thin dark stroke on the left
+    painted = jacobean.painted_ink(ink, cl, palette, ppmm)
+    assert painted[:, 16 * ppmm:].all() and not painted[:, 7 * ppmm].any()
+    sec = jacobean.sectors(cl, ink & ~painted, ppmm, min_sector=jacobean.MIN_SECTOR_PAINTED, across=True)
+    assert len(np.unique(sec[sec > 0])) >= 2 and (sec[:, 20 * ppmm] > 0).all()
+    assert jacobean._borders(sec).any()
