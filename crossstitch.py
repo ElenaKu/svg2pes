@@ -8,7 +8,7 @@ stair-steps stay on purpose: the result should look like cross-stitch.
 How the thread runs (the structure of a classic machine cross-stitch file):
 
   * every half-arm of every cross (grid corner -> cell centre) is covered
-    exactly --cross-passes times (by default 4 for crosses of 2.5 mm and more, 2 for smaller). Within one cross the first leg
+    exactly --cross-passes times (by default 4 for crosses of 2 mm and more, 2 for smaller). Within one cross the first leg
     "/" is sewn as three full diagonal stitches and the top leg "\\" as three
     more, so every arm looks like a 3-strand floss; the fourth pass is the
     thread travelling on to the next cross;
@@ -69,7 +69,7 @@ def add_arguments(ap):
                    help='size of one cross (grid step), mm (default 2.0: about 47 crosses across a 4x4" hoop)')
     g.add_argument('--cross-passes', choices=['auto', '2', '4'], default='auto',
                    help='times every arm of a cross is covered: auto = by cross size (default): crosses of '
-                        '2.5 mm and more are bold, smaller ones light, so small holes are not punched over and over; '
+                        '2 mm and more are bold, smaller ones light, so small holes are not punched over and over; '
                         '4 = each arm sewn 3x plus one pass of the travelling thread, bold like floss; 2 = light, each arm once')
     g.add_argument('--cross-overlap', type=float, default=0.2,
                    help='every cross reaches this far, mm, past its grid cell on each side, so neighbouring '

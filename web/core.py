@@ -85,7 +85,7 @@ CHOICE_LABELS = {
                        'seeding': 'seeding everywhere it fits', 'none': 'none: long-and-short everywhere'},
     'jacobean_outline': {'satin': 'bold lines filled with satin, thin lines as running stitch',
                          'stem': 'stem stitch along the lines', 'none': 'not sewn'},
-    'cross_passes': {'auto': 'by cross size: bold from 2.5 mm, light below', '4': 'bold: each arm sewn 3 times, like floss',
+    'cross_passes': {'auto': 'by cross size: bold from 2 mm, light below', '4': 'bold: each arm sewn 3 times, like floss',
                      '2': 'light: each arm once'},
     'under_lines': {'empty': 'not sewn: bare fabric shows there',
                     'fill': 'covered by the colour around them'},

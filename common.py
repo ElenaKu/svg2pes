@@ -56,7 +56,7 @@ def resample_segment(a, b, step):
 
 # Crosses at least this big get bold legs (each arm sewn 3 times); smaller crosses get
 # one pass per arm, so a small hole is not punched again and again (the fabric tears there).
-BOLD_CROSS_FROM_MM = 2.5
+BOLD_CROSS_FROM_MM = 2.0
 
 
 def cross_passes(args, cell):
