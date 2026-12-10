@@ -1059,6 +1059,7 @@ function showStats() {
   else if (s.jumps === 0) msgs.push(['ok', `Done in ${fmt(result.secs, 0)} s. No jumps: everything is sewn in one continuous thread.`]);
   else msgs.push(['warn', `Done in ${fmt(result.secs, 0)} s. Jumps with trims: ${s.jumps}. They are shown as red dashes on the route.`]);
   for (const n of s.layer_notes || []) msgs.push(['ok', 'Layers: ' + esc(n)]);
+  if (s.budget_note) msgs.push(['ok', 'Fewer trims: ' + esc(s.budget_note) + '.']);
   if (s.chart) {
     if (s.chart_style && s.chart_style !== 'cross') msgs.push(['ok', `Chart ${s.chart[0]} × ${s.chart[1]} sewn in ${s.chart_style === 'satin' ? 'satin and tatami' : 'stem stitch with a light fill'}: one chart cell is ${fmt(s.chart_cell_mm, 2)} mm. Touching cells of one colour are merged into smooth areas; single cells are round dots.`]);
     else msgs.push(['ok', `Chart ${s.chart[0]} × ${s.chart[1]}: ${int(s.crosses)} crosses` + (s.back_stitches ? `, ${int(s.back_stitches)} back stitches sewn on top as running stitch` : '')

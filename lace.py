@@ -430,7 +430,8 @@ def build(args):
     bbox = (x0 - pad_u, y0 - pad_u, x1 + pad_u, y1 + pad_u)
     cl, palette, w_mm, h_mm, under = handfill.label_map(groups, size, ppmm, max(1, args.colors),
                                                         args.min_area, args.grow, args.seed, bbox,
-                                                        opolys or None)
+                                                        opolys or None,
+                                                        white_inside=handfill.white_inside(args))
     H, W = cl.shape
     # outlines on top (same frame)
     out_pat = None
@@ -642,10 +643,17 @@ def write(blocks, w_mm, h_mm, stats):
     return pat, sp, ti
 
 
+def build_fit(args):
+    """build() within the trim budget (--max-trims): small colour pieces merged when needed"""
+    import budget
+    res, _ = budget.fit(build, args, lambda r: r[3]['trims'])
+    return res
+
+
 def convert(svg_path, **options):
     """library entry point (same shape as handfill.convert)"""
     opts, args = svg2pes.mode_args(svg_path, options)
-    pat, sp, ti, stats, mask, rgb = build(args)
+    pat, sp, ti, stats, mask, rgb = build_fit(args)
     data = pesio.pes_bytes(pat, stats, opts['threads'])
     return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti,
                 palette=[p['hex'] for p in stats['palette']], mask=mask, rgb=rgb,
@@ -654,7 +662,7 @@ def convert(svg_path, **options):
 
 def run_cli(args):
     svg2pes.cli_paths(args, '_lace.pes')
-    pat, sp, ti, stats, mask, rgb = build(args)
+    pat, sp, ti, stats, mask, rgb = build_fit(args)
     pesio.save_pes(pat, stats, args.output, args.threads)
     pal = [p['hex'] for p in stats['palette']]
     print(f"wrote {args.output}")

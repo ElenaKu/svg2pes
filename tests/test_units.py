@@ -254,3 +254,53 @@ def test_web_payload_lists_styles():
     assert {s['id'] for s in p['styles']} >= {'lines', 'fluffy', 'jacobean', 'chart-cross'}
     for s in p['styles']:
         assert set(s['options']) <= names
+
+
+def test_trim_budget_merges_until_it_fits_but_keeps_every_colour():
+    import argparse
+    import budget
+
+    def build(a):            # fewer trims for bigger merged pieces; at 30 mm2 the blue goes
+        pal = [dict(hex='#ff0000', area_mm2=900.0), dict(hex='#0000ff', area_mm2=100.0)]
+        if a.min_area >= 30:
+            pal = pal[:1]
+        return (None, dict(palette=pal, trims={3: 25, 12: 14, 30: 4}[a.min_area]))
+    res, v = budget.fit(build, argparse.Namespace(min_area=3, max_trims=10), lambda r: r[1]['trims'])
+    assert v == 12 and res[1]['trims'] == 14          # the blue stays, at the cost of 4 more trims
+    res, v = budget.fit(build, argparse.Namespace(min_area=3, max_trims=0), lambda r: r[1]['trims'])
+    assert v == 3                                       # no limit: built once
+
+
+def test_bridge_cuts_turn_the_longest_bridges_into_jumps():
+    import networkx as nx
+    import numpy as np
+    import outlines
+    G = nx.MultiGraph()
+    for x in (0.0, 10.0, 12.5):                         # three short lines: gaps of 9 mm and 1.5 mm
+        G.add_edge((0.0, x), (0.0, x + 1.0), pts=np.array([[0.0, x], [0.0, x + 1.0]]))
+    nb, comps = outlines.add_bridges(G, 1000, 1.0)
+    assert nb == 2 and len(comps) == 1
+    G2 = nx.MultiGraph()
+    for x in (0.0, 10.0, 12.5):
+        G2.add_edge((0.0, x), (0.0, x + 1.0), pts=np.array([[0.0, x], [0.0, x + 1.0]]))
+    nb, comps = outlines.add_bridges(G2, 1000, 1.0, cuts=5)
+    assert nb == 1 and len(comps) == 2                  # the 9 mm bridge is cut, the 1.5 mm one stays
+
+
+def test_white_inside_sews_enclosed_paper_only():
+    """a red ring around white paper with pink dashes in it: the paper inside becomes white
+    thread, the outside stays bare; a clean white hole (background between stems) stays bare"""
+    import numpy as np
+    import handfill
+    sq = lambda a, b: np.array([[a, a], [b, a], [b, b], [a, b]], float)
+    ring = [sq(0, 100), sq(30, 70)[::-1]]          # outer square and its hole (opposite direction)
+    dashes = [sq(x, x + 3) + [0, 6] for x in range(34, 66, 8)] + [sq(x, x + 3) - [0, 6] for x in range(34, 66, 8)]
+    groups = [((200, 30, 30), ring), ((240, 150, 200), dashes)]
+    cl, pal, *_ = handfill.label_map(groups, 50, 4, 4, 0.5, 0.0, 1)
+    h, w = cl.shape
+    assert cl[h // 2, w // 2] == -1 and len(pal) == 2
+    cl, pal, *_ = handfill.label_map(groups, 50, 4, 4, 0.5, 0.0, 1, white_inside=True)
+    assert len(pal) == 3 and tuple(pal[cl[h // 2, w // 2]]) == (255, 255, 255)
+    assert cl[0, 0] == -1 and cl[h // 2, w // 2] != cl[h // 2, 6]
+    cl, pal, *_ = handfill.label_map(groups[:1], 50, 4, 4, 0.5, 0.0, 1, white_inside=True)
+    assert len(pal) == 1 and cl[h // 2, w // 2] == -1

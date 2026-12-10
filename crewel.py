@@ -692,7 +692,7 @@ def build(args):
     if bbox is None:
         allp = np.vstack([p for _, ps in groups for p in ps] + (list(opolys) if opolys else []))
         bbox = (*allp.min(0), *allp.max(0))
-    cl, palette, w_mm, h_mm, under = handfill.label_map(groups, args.size, ppmm, max(1, args.crewel_colors), 6.0, 0.3,
+    cl, palette, w_mm, h_mm, under = handfill.label_map(groups, args.size, ppmm, max(1, args.crewel_colors), getattr(args, 'crewel_min_area', None) or 6.0, 0.3,
                                                         args.seed, bbox, opolys)
     if under is None:
         under = np.zeros(cl.shape, bool)
@@ -878,6 +878,8 @@ def build(args):
         o = svg2pes.default_options()
         o.update(line='stem', deco_step=2.5, bbox=bbox, pearl=0, size=args.size, layer=args.layer)
         a2 = argparse.Namespace(input=svg, output=None, preview=None, no_preview=True, **o)
+        if getattr(args, 'max_trims', 0):     # long outline bridges over the colours -> trims, within budget
+            a2.bridge_cuts = max(0, args.max_trims - stats['trims'])
         pat_o, sp_o, st_o, _ = outlines.build(a2)
         col = common.parse_hex(args.outline_color)
         pat.add_command(pe.COLOR_CHANGE)
@@ -909,10 +911,17 @@ def _rgb(cl, palette):
     return rgb
 
 
+def build_fit(args):
+    """build() within the trim budget (--max-trims): small colour pieces merged when needed"""
+    import budget
+    res, _ = budget.fit(build, args, lambda r: r[4]['trims'], attr='crewel_min_area', start=6.0)
+    return res
+
+
 def convert(svg_path, **options):
     """library entry point (same shape as handfill.convert)"""
     opts, args = svg2pes.mode_args(svg_path, options)
-    pat, sp, ti_, pal_hex, stats, cl, palette, T = build(args)
+    pat, sp, ti_, pal_hex, stats, cl, palette, T = build_fit(args)
     data = pesio.pes_bytes(pat, stats, opts['threads'])
     return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti_, palette=pal_hex,
                 mask=cl >= 0, rgb=_rgb(cl, palette), ppmm=8)
@@ -921,7 +930,7 @@ def convert(svg_path, **options):
 def run_cli(args):
     """svg2pes.py --mode crewel and crewel.py: write the PES and the two previews"""
     out = args.output or os.path.splitext(args.input)[0] + '_crewel.pes'
-    pat, sp, ti_, pal_hex, stats, cl, palette, T = build(args)
+    pat, sp, ti_, pal_hex, stats, cl, palette, T = build_fit(args)
     pesio.save_pes(pat, stats, out, args.threads)
     print(f'wrote {out}')
     print(f"  size {stats['bbox_mm'][0]:.1f} x {stats['bbox_mm'][1]:.1f} mm, {stats['stitches']} stitches, "
