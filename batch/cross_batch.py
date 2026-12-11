@@ -16,6 +16,7 @@ import glob
 import os
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -72,6 +73,11 @@ def run(job, formats):
     return tag, None
 
 
+def _hms(sec):
+    sec = int(sec)
+    return f'{sec // 3600}:{sec // 60 % 60:02d}:{sec % 60:02d}'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('folder', nargs='?', default='.', help='folder with the SVG files (default: current)')
@@ -79,8 +85,9 @@ def main():
     ap.add_argument('--hoops', nargs='+', default=['4x5', '5x7'], help='hoops (default 4x5 5x7)')
     ap.add_argument('--formats', nargs='+', choices=list(pesio.FORMATS), default=list(pesio.FORMATS),
                     help='output formats (default: all)')
-    ap.add_argument('--workers', type=int, default=max(1, (os.cpu_count() or 2) - 1),
-                    help='conversions run at the same time (default: processor cores - 1)')
+    ap.add_argument('--jobs', '--workers', dest='jobs', type=int, default=0,
+                    help='conversions run at the same time, each in its own process '
+                         '(default 0 = one per processor core)')
     a = ap.parse_args()
     svgs = sorted(glob.glob(os.path.join(os.path.abspath(a.folder), '*.svg')))
     if not svgs:
@@ -89,13 +96,25 @@ def main():
     print(f'{len(svgs)} SVG file(s), {len(todo)} designs, styles: {", ".join(cross_styles())}, '
           f'colours: {" ".join(map(str, a.colors))}, hoops: {" ".join(a.hoops)}, '
           f'formats: {" ".join(f.upper() for f in a.formats)}')
+    jobs_n = a.jobs if a.jobs > 0 else (os.cpu_count() or 2)
+    print(f'{jobs_n} conversions at the same time (--jobs); each line appears when its design is ready')
     failed = []
-    with cf.ThreadPoolExecutor(a.workers) as ex:
-        for n, (tag, err) in enumerate(ex.map(lambda j: run(j, a.formats), todo), 1):
-            print(f'[{n}/{len(todo)}] {tag}' + (f'  FAILED: {err[0]}' if err else ''))
+    t0 = time.time()
+    # every conversion is its own python process (svg2pes.py); threads here only start and
+    # wait for them, so the work really runs on all processor cores
+    with cf.ThreadPoolExecutor(jobs_n) as ex:
+        futs = [ex.submit(run, j, a.formats) for j in todo]
+        for n, fut in enumerate(cf.as_completed(futs), 1):
+            tag, err = fut.result()
+            el = time.time() - t0
+            left = el / n * (len(todo) - n)
+            print(f'[{n}/{len(todo)}] {tag}' + (f'  FAILED: {err[0]}' if err else '')
+                  + f'   ({_hms(el)} so far, about {_hms(left)} left)', flush=True)
             if err:
                 failed.append(tag)
-    print(f'Done: {len(todo) - len(failed)} made, {len(failed)} failed.')
+    print(f'Done in {_hms(time.time() - t0)}: {len(todo) - len(failed)} made, {len(failed)} failed.')
+    for tag in failed:
+        print(f'  failed: {tag}')
     sys.exit(1 if failed else 0)
 
 
