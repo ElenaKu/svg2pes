@@ -45,7 +45,7 @@ class UserError(Exception):
 
 # options that are internal to the CLI and never shown in the form
 HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
-          'hoop',   # the hoop comes from the page's hoop picker
+          'hoop', 'fit_hoop',   # the hoop comes from the page's hoop picker; fit_hoop is CLI only
           'style'}  # the page sets a style's options itself (style cards, presets.py)
 # shown at the top of the form under the style cards, in this order: what every style needs
 # (the size, the hoop, how many threads). Everything else, the mode included, is fine-tuning

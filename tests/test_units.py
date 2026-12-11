@@ -389,3 +389,9 @@ def test_outline_bridge_runs_hidden_under_later_crosses_or_is_cut():
     G = two_pieces()
     nb, comps = outlines.add_bridges(G, 1000.0, 1.0, hide=crossstitch.under_later(grid, '#ff0000', 80.0))
     assert nb == 0 and len(comps) == 2
+def test_site_options_are_converter_options():
+    # every option the page shows must be accepted by svg2pes.convert()
+    import core
+    import svg2pes
+    opts = svg2pes.default_options()
+    assert [o['name'] for o in core.option_schema() if o['name'] not in opts] == []
