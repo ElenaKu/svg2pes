@@ -63,9 +63,9 @@ def build_parser():
     ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'cross-lines', 'crewel', 'jacobean', 'lace'], default='outlines',
                     help='outlines: running stitch along the outlines layer (default); '
                          'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py); '
-                         'both: the colour areas first, then the outlines on top in --outline-color; '
+                         'both: the colour areas first, then the outlines on top in --outline-color (or each in the colour of its area: --outline-match); '
                          'cross: machine cross-stitch from the fills layer (see crossstitch.py); '
-                         'cross-outline: the crosses first, then the outlines on top in --outline-color; '
+                         'cross-outline: the crosses first, then the outlines on top in --outline-color or --outline-match; '
                          'cross-lines: only the outlines layer, as lines of crosses one cross wide in --outline-color; '
                          'crewel: Jacobean crewel look, long-and-short stitches along the form, knots, '
                          'stem-stitch outlines (see crewel.py); '

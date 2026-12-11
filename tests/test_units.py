@@ -304,3 +304,34 @@ def test_white_inside_sews_enclosed_paper_only():
     assert cl[0, 0] == -1 and cl[h // 2, w // 2] != cl[h // 2, 6]
     cl, pal, *_ = handfill.label_map(groups[:1], 50, 4, 4, 0.5, 0.0, 1, white_inside=True)
     assert len(pal) == 1 and cl[h // 2, w // 2] == -1
+
+
+def test_outline_colour_runs_are_evened_out():
+    """a line on the border of two colours must not flicker between them"""
+    import outlinecolour
+    labs = [0] * 20 + [1, 1] + [0] * 5 + [1] * 30
+    out = outlinecolour._even_out(labs, 0.25, 3.0)
+    assert out == [0] * 27 + [1] * 30
+
+
+def test_outline_colour_darker_shade():
+    import common
+    import outlinecolour
+    g = outlinecolour.darker((63, 143, 71))
+    assert common.rgb_to_lab([g])[0][0] < common.rgb_to_lab([(63, 143, 71)])[0][0] - 10
+    assert g[1] > g[0] and g[1] > g[2]          # still green
+
+
+def test_outline_match_both_modes():
+    """--outline-match sews one outline block per area colour, in that colour, within the trim budget"""
+    import argparse
+    import svg2pes
+    import crossstitch
+    svg = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
+    args = svg2pes.build_parser().parse_args([svg, '--mode', 'cross-outline', '--outline-match', 'same'])
+    args.ppmm = getattr(args, 'ppmm', 10)
+    pat, sp, ti, stats, mask, rgb = crossstitch.build_with_outlines(args)
+    areas = [p['hex'] for p in stats['palette'] if not p.get('outline')]
+    lines = [p['hex'] for p in stats['palette'] if p.get('outline')]
+    assert len(lines) >= 2 and set(lines) <= set(areas)
+    assert stats['trims'] <= 10

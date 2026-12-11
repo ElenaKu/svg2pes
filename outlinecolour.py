@@ -1,0 +1,265 @@
+"""
+Outlines in the colour of their area (--outline-match): instead of one black thread on top of the
+colours, every piece of a line is sewn in the thread of the colour area it lies in or borders, so
+a line in the green leaf is green and a line in the pink petal is pink (same), or a deeper shade
+of that thread, so the line still reads as a line (darker).
+
+Used by the modes that sew colour areas first and the outlines on top: --mode both (hand-style
+fill and outline) and --mode cross-outline (crosses and outline).
+
+How it works
+  1. the outlines layer becomes one graph of lines (outlines.build_graph), as for a black outline;
+  2. the colour areas just sewn give a map of thread colours; each line is sampled every
+     0.25 mm and every sample takes the colour most common within 0.8 mm of it (a line on the
+     border of two colours takes one of them, the samples of a line are then evened out so no
+     piece of one colour is shorter than 3 mm: no flickering between the two sides);
+  3. the lines are cut where their colour changes and each colour's lines are routed and stitched
+     on their own (outlines.sew_graph), joined by bridges like the black outline. The longest
+     bridges over 3 mm become trims while the trim budget allows;
+  4. the colours' outlines are sewn one after the other, after all the areas, in the order of the
+     areas (so the outline of an area always lies on top of it).
+A closed black spot (leopard spot) is not split: all of its outline takes one colour, the one
+around it (and with --fill the spot is filled in that colour too).
+"""
+import argparse
+
+import networkx as nx
+import numpy as np
+from scipy import ndimage as ndi
+
+import common
+import outlines
+
+STEP = 0.25        # mm between colour samples along a line
+REACH = 0.8        # mm: a sample takes the most common colour within this distance
+MIN_RUN = 3.0      # mm: shorter pieces of one colour along a line take the colour of their neighbour
+DARKER_L = 18.0    # --outline-match darker: this much lower Lab lightness (0..100)
+
+
+def add_arguments(g):
+    g.add_argument('--outline-match', choices=['off', 'same', 'darker'], default='off',
+                   help='--mode both / cross-outline: off = all outlines in --outline-color; same = every piece of '
+                        'a line in the thread of the colour area it lies in (green on green, pink on pink); '
+                        'darker = a deeper shade of that thread, so the lines still show (default off)')
+
+
+def darker(rgb, amount=DARKER_L):
+    """a deeper shade of a thread colour: lower lightness, a little more colour"""
+    lab = common.rgb_to_lab([rgb])[0]
+    L = lab[0]
+    lab[0] = max(8.0, L - amount if L > 30 else L * 0.6)
+    lab[1:] *= 1.12
+    return tuple(int(v) for v in common.lab_to_rgb([lab])[0])
+
+
+def label_map(rgb, mask, palette_hex):
+    """thread index per pixel of a colour-area render (rgb, mask = sewn) -> int map, every pixel
+    taking its nearest sewn colour (outside the areas too: an outer outline takes the colour
+    inside it)"""
+    pal = np.array([common.parse_hex(h) for h in palette_hex], float)
+    h, w = mask.shape
+    lbl = np.full((h, w), -1, np.int32)
+    if mask.any():
+        px = rgb[mask].astype(float)
+        d = ((px[:, None, :] - pal[None, :, :]) ** 2).sum(-1)
+        lbl[mask] = np.argmin(d, 1)
+        _, (ri, ci) = ndi.distance_transform_edt(~mask, return_indices=True)
+        lbl = lbl[ri, ci]
+    return lbl
+
+
+def _majority(lbl, k, r):
+    """per pixel: the most common label within radius r pixels (labels 0..k-1)"""
+    if r < 1:
+        return lbl
+    yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
+    fp = (xx * xx + yy * yy) <= r * r
+    best = np.zeros(lbl.shape, float) - 1
+    out = lbl.copy()
+    for c in range(k):
+        cnt = ndi.convolve((lbl == c).astype(float), fp.astype(float), mode='nearest')
+        better = cnt > best
+        out[better] = c; best[better] = cnt[better]
+    return out
+
+
+def _even_out(labels, step, min_run):
+    """runs of one label shorter than min_run take the label of the longer neighbouring run"""
+    labels = list(labels)
+    while True:
+        runs = []
+        for i, c in enumerate(labels):
+            if runs and runs[-1][0] == c:
+                runs[-1][2] = i + 1
+            else:
+                runs.append([c, i, i + 1])
+        if len(runs) < 2:
+            return labels
+        short = [j for j, (c, a, b) in enumerate(runs) if (b - a) * step < min_run]
+        if not short:
+            return labels
+        j = min(short, key=lambda j: runs[j][2] - runs[j][1])
+        nb = [runs[t] for t in (j - 1, j + 1) if 0 <= t < len(runs)]
+        c = max(nb, key=lambda r: r[2] - r[1])[0]
+        for i in range(runs[j][1], runs[j][2]):
+            labels[i] = c
+
+
+def _resample(p, step):
+    seg = np.hypot(*np.diff(p, axis=0).T)
+    cl = np.concatenate([[0], np.cumsum(seg)])
+    L = cl[-1]
+    n = max(2, int(np.ceil(L / step)) + 1)
+    s = np.linspace(0, L, n)
+    return np.column_stack([np.interp(s, cl, p[:, 0]), np.interp(s, cl, p[:, 1])]), s, cl
+
+
+def _cut(p, cl, a, b):
+    """the piece of polyline p (cumulative lengths cl) between arc lengths a and b"""
+    inner = [q for q, c in zip(p, cl) if a < c < b]
+    pa = np.array([np.interp(a, cl, p[:, 0]), np.interp(a, cl, p[:, 1])])
+    pb = np.array([np.interp(b, cl, p[:, 0]), np.interp(b, cl, p[:, 1])])
+    return np.vstack([pa] + inner + [pb])
+
+
+def split_by_colour(G, colour_at, k):
+    """{label: MultiGraph} - the edges of G cut where the colour along them changes"""
+    parts = {c: nx.MultiGraph() for c in range(k)}
+    nid = [0]
+
+    def node_at(xy, cache):
+        key = (round(float(xy[0]), 4), round(float(xy[1]), 4))
+        if key not in cache:
+            cache[key] = (-2.0, float(xy[0]), float(xy[1]))
+        return cache[key]
+    for u, v, key, d in G.edges(keys=True, data=True):
+        p = np.asarray(d['pts'], float)
+        if not np.allclose(p[0], outlines.node_xy(u)):
+            p = p[::-1]
+        if len(p) < 2:
+            continue
+        q, s, cl = _resample(p, STEP)
+        labs = [colour_at(x, y) for x, y in q]
+        if d.get('blob') is not None or u == v:
+            # a closed spot or loop keeps one colour all round
+            c = max(set(labs), key=labs.count)
+            parts[c].add_edge(u, v, pts=p, blob=d.get('blob'))
+            continue
+        labs = _even_out(labs, s[1] - s[0] if len(s) > 1 else STEP, MIN_RUN)
+        cache = {}
+        a = 0; cur = labs[0]; start_node = u
+        bounds = []
+        for i in range(1, len(labs)):
+            if labs[i] != cur:
+                bounds.append(((s[i - 1] + s[i]) / 2, cur))
+                cur = labs[i]
+        bounds.append((cl[-1], cur))
+        for b, c in bounds:
+            end_node = v if b >= cl[-1] else node_at(np.array([np.interp(b, cl, p[:, 0]), np.interp(b, cl, p[:, 1])]), cache)
+            piece = _cut(p, cl, a, b)
+            piece[0] = outlines.node_xy(start_node); piece[-1] = outlines.node_xy(end_node)
+            parts[c].add_edge(start_node, end_node, pts=piece, blob=None)
+            a = b; start_node = end_node
+    return {c: g for c, g in parts.items() if g.number_of_edges()}
+
+
+def _bridge_lengths(H, bridge_mm):
+    """lengths of the bridges that would join the pieces of H, mm"""
+    H2 = nx.MultiGraph(H)
+    outlines.add_bridges(H2, bridge_mm, 1.0)
+    return [float(np.hypot(*(d['pts'][-1] - d['pts'][0]))) for _, _, d in H2.edges(data=True) if d.get('bridge')]
+
+
+def build(args, rgb, mask_f, palette_hex, cuts=0):
+    """the outlines layer split by the colour areas: [(thread rgb, pat, stitch_pts, stats, mask), ...]
+    in the order of palette_hex. rgb/mask_f: the render of the colour areas in the same frame."""
+    g = outlines.build_graph(args)
+    sh = g['mask'].shape
+    lbl = label_map(rgb, mask_f, palette_hex)
+    ppmm_l = lbl.shape[1] / sh[1] * g['ppmm']
+    lbl = _majority(lbl, len(palette_hex), int(round(REACH * ppmm_l)))
+
+    def colour_at(x, y):
+        r = min(max(int(round(y * ppmm_l)), 0), lbl.shape[0] - 1)
+        c = min(max(int(round(x * ppmm_l)), 0), lbl.shape[1] - 1)
+        return int(lbl[r, c])
+    parts = split_by_colour(g['G'], colour_at, len(palette_hex))
+    # the trims left in the budget cut the longest visible bridges, wherever they are
+    per = {c: 0 for c in parts}
+    if cuts > 0:
+        lens = sorted(((L, c) for c, H in parts.items() for L in _bridge_lengths(H, args.bridge)
+                       if L > outlines.VISIBLE_BRIDGE), reverse=True)
+        for L, c in lens[:cuts]:
+            per[c] += 1
+    tone = getattr(args, 'outline_match', 'same')
+    import cv2
+    sh = g['mask'].shape
+    drawn = np.full(sh, -1, np.int32)
+    out = []
+    for j, c in enumerate(sorted(parts)):
+        col = common.parse_hex(palette_hex[c])
+        if tone == 'darker':
+            col = darker(col)
+        a = argparse.Namespace(**vars(args)); a.bridge_cuts = per[c]
+        pat, sp, st, _ = outlines.sew_graph(a, g, parts[c], thread=col, name='Outline ' + common.hex_color(col))
+        run = []
+        for x, y, kd in sp + [(0, 0, 'jump')]:
+            if kd in ('jump', 'start', 'bridge') and len(run) > 1:
+                cv2.polylines(drawn, [np.round(np.array(run) * g['ppmm']).astype(np.int32).reshape(-1, 1, 2)],
+                              False, j, 2)
+            run = [] if kd in ('jump', 'bridge') else (run if kd != 'start' else [])
+            if kd not in ('jump',):
+                run.append((x, y))
+        out.append([col, pat, sp, st, None])
+    # every line pixel of the drawing shows the colour of the nearest sewn line
+    if (drawn >= 0).any():
+        _, (ri, ci) = ndi.distance_transform_edt(drawn < 0, return_indices=True)
+        near = drawn[ri, ci]
+    else:
+        near = drawn
+    for j, o in enumerate(out):
+        o[4] = g['mask'] & (near == j)
+    return [tuple(o) for o in out]
+
+
+def append(args, pat, sp, ti, stats, rgb, mask_f, cuts=0):
+    """sew the outlines layer in the colours of the areas after the areas already in pat (a colour
+    mode's pattern; sp/ti its preview stitches and their thread index; stats['palette'] its threads).
+    Paints the lines into rgb. Returns (lines mask in rgb's frame, outline stats summed)"""
+    import cv2
+    import pyembroidery as pe
+    area_hex = [p['hex'] for p in stats['palette'] if not p.get('outline') and not p.get('base')]
+    seen = []
+    for h in area_hex:
+        if h not in seen:
+            seen.append(h)
+    a = argparse.Namespace(**vars(args))
+    parts = build(a, rgb, mask_f, seen, cuts)
+    tot = dict(jumps=0, trims=0, total_mm=0.0, bridges=0, bridge_mm=0.0, double_mm=0.0, runs=0)
+    lines_all = np.zeros(rgb.shape[:2], bool)
+    for col, pat_o, sp_o, st_o, m in parts:
+        while pat.stitches and (pat.stitches[-1][2] & pe.COMMAND_MASK) == pe.END:
+            pat.stitches.pop()
+        pat.add_command(pe.COLOR_CHANGE)
+        pat.add_thread({'color': common.rgb_int(col), 'name': 'Outline', 'hex': common.hex_color(col)})
+        body = [s_ for s_ in pat_o.stitches if (s_[2] & pe.COMMAND_MASK) != pe.END]
+        first = next(s_ for s_ in body if (s_[2] & pe.COMMAND_MASK) == pe.STITCH)
+        pat.add_stitch_absolute(pe.JUMP, first[0], first[1])
+        for x, y, c in body:
+            pat.stitches.append([x, y, c])
+        pat.add_command(pe.END)
+        k = len(stats['palette'])
+        if sp_o:
+            sp.append((sp_o[0][0], sp_o[0][1], 'jump')); ti.append(k)
+            sp.extend(sp_o); ti.extend([k] * len(sp_o))
+        lines = cv2.resize(m.astype(np.uint8), (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_AREA) > 0
+        rgb[lines] = col
+        lines_all |= lines
+        entry = dict(hex=common.hex_color(col), area_mm2=0.0, runs=st_o['runs'], outline=True)
+        if any('crosses' in p for p in stats['palette']):
+            entry['crosses'] = 0
+        stats['palette'].append(entry)
+        stats['colors'] += 1
+        for kk in tot:
+            tot[kk] += st_o.get(kk, 0)
+    return lines_all, tot
