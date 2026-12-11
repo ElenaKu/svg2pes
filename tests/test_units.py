@@ -359,3 +359,33 @@ def test_gradient_fills_are_kept_when_layers_are_made(tmp_path):
     items, _, _ = layers.read(str(svg))
     cols = [it.fill for it in items]
     assert cols == [(253, 193, 216), (128, 0, 128), (0, 0, 0)]
+
+
+def test_outline_bridge_runs_hidden_under_later_crosses_or_is_cut():
+    """cross-outline: a long bridge between two pieces of one colour's outline follows the arms of
+    crosses sewn later (covered), and is left out (a trim) where there are none - never a straight
+    line across the design"""
+    import networkx as nx
+    import numpy as np
+    import crossstitch
+    import outlines
+    cells = np.full((5, 10), -1)
+    cells[2, :] = 1                      # a row of crosses of colour 1, sewn after colour 0
+    cells[2, 0] = cells[2, 9] = 0
+    grid = dict(cells=cells, order=[0, 1], gx=0.0, gy=0.0, cell=2.0, kinds=None, hexes=['#ff0000', '#00ff00'])
+    hide = crossstitch.under_later(grid, '#ff0000', 80.0)
+
+    def two_pieces():
+        G = nx.MultiGraph()
+        G.add_edge((0.5, 5.0), (1.5, 5.0), pts=np.array([[0.5, 5.0], [1.5, 5.0]]), blob=None)
+        G.add_edge((18.5, 5.0), (19.5, 5.0), pts=np.array([[18.5, 5.0], [19.5, 5.0]]), blob=None)
+        return G
+    G = two_pieces()
+    nb, comps = outlines.add_bridges(G, 1000.0, 1.0, hide=hide)
+    assert nb == 1 and len(comps) == 1
+    br = [d['pts'] for _, _, d in G.edges(data=True) if d.get('bridge')][0]
+    assert len(br) > 3 and np.all(np.abs(br[:, 1] - 5.0) <= 1.0 + 1e-9)     # inside the row of crosses
+    cells[2, 1:9] = -1                   # no crosses in between: no bridge, a trim instead
+    G = two_pieces()
+    nb, comps = outlines.add_bridges(G, 1000.0, 1.0, hide=crossstitch.under_later(grid, '#ff0000', 80.0))
+    assert nb == 0 and len(comps) == 2

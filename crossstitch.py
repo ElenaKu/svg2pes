@@ -384,6 +384,57 @@ def hidden_path(p, cost, targets, budget, kinds=None):
     return None
 
 
+def under_later(grid, hex_, budget_mm):
+    """for a line sewn in thread hex_ right after the crosses of that colour (cross-outline):
+    hide(a, b) -> a path in mm from point a to point b that runs, like the travel between
+    crosses, along the arms of crosses sewn later (they cover it) or of this colour (same
+    holes), at most budget_mm long under them; None when there is none. grid: args.cross_grid."""
+    cells, order, cell = grid['cells'], grid['order'], grid['cell']
+    gx, gy, kinds = grid['gx'], grid['gy'], grid['kinds']
+    hexes = grid['hexes']
+    mine = [c for c in order if hexes[c] == hex_]
+    if not mine:
+        return None
+    k = max(order.index(c) for c in mine)
+    later = np.isin(cells, order[k + 1:])
+    own = np.isin(cells, mine)
+    cost = np.where(later, 1.0, np.where(own, OWN_COST, np.inf))
+    if kinds is not None:
+        cost = np.where(kinds != FULL, np.inf, cost)
+    rows, cols = cells.shape
+    budget = budget_mm / (cell * math.sqrt(2))
+    half = cell / 2
+
+    def corners(p):
+        """grid corners of the cell under point p (mm) that touch a usable cell, nearest first"""
+        i, j = int(math.floor((p[0] - gx) / cell)), int(math.floor((p[1] - gy) / cell))
+        out = []
+        for di in (0, 1):
+            for dj in (0, 1):
+                q = (2 * (i + di), 2 * (j + dj))
+                if any(np.isfinite(cost[b, a]) for a, b in cells_at(q, rows, cols)):
+                    d = math.hypot(gx + q[0] * half - p[0], gy + q[1] * half - p[1])
+                    out.append((d, q))
+        return [q for _, q in sorted(out)]
+
+    def hide(a, b):
+        ta = corners(b)
+        if not ta:
+            return None
+        for s0 in corners(a):
+            if s0 in ta:
+                path = []
+            else:
+                path = hidden_path(s0, cost, set(ta), budget)
+                if path is None:
+                    continue
+            pts = [np.asarray(a, float)] + [np.array([gx + q[0] * half, gy + q[1] * half]) for q in [s0] + path]
+            pts.append(np.asarray(b, float))
+            return np.array(pts)
+        return None
+    return hide
+
+
 def merge_specks(cells, min_cells):
     """Pieces of one colour smaller than min_cells crosses take the most common colour
     around them (they would each need a jump and a trim); lone specks on empty
@@ -768,6 +819,9 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
         trims = sum(len(b[3]) - 1 for b in blocks if b[4] == 'cross')
         if max_trims <= 0 or trims <= max_trims:
             break
+    # for a layer sewn on top (cross-outline): where its travel can hide under these crosses
+    args.cross_grid = dict(cells=cells, order=list(order), gx=gx, gy=gy, cell=cell, kinds=kinds,
+                           hexes=[common.hex_color(p) for p in palette])
     cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
     U = 10.0
     pat = pe.EmbPattern()
@@ -1004,6 +1058,7 @@ def build_with_outlines(args):
     # long outline bridges would show as straight lines across the crosses: the longest become
     # jumps with trims, as many as the trim budget leaves after the crosses
     a2 = argparse.Namespace(**vars(args)); a2.bbox = bbox
+    a2.cross_grid = getattr(a1, 'cross_grid', None)
     if getattr(args, 'max_trims', 0):
         a2.bridge_cuts = max(0, args.max_trims - stats['jumps'])
     if getattr(args, 'outline_match', 'off') != 'off':
