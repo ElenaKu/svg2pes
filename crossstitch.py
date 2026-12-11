@@ -384,11 +384,12 @@ def hidden_path(p, cost, targets, budget, kinds=None):
     return None
 
 
-def under_later(grid, hex_, budget_mm):
+def under_later(grid, hex_, budget_mm, own_ok=True):
     """for a line sewn in thread hex_ right after the crosses of that colour (cross-outline):
     hide(a, b) -> a path in mm from point a to point b that runs, like the travel between
     crosses, along the arms of crosses sewn later (they cover it) or of this colour (same
-    holes), at most budget_mm long under them; None when there is none. grid: args.cross_grid."""
+    holes; not when own_ok is False: a line in another thread, e.g. a darker one, would show
+    on them), at most budget_mm long under them; None when there is none. grid: args.cross_grid."""
     cells, order, cell = grid['cells'], grid['order'], grid['cell']
     gx, gy, kinds = grid['gx'], grid['gy'], grid['kinds']
     hexes = grid['hexes']
@@ -397,7 +398,7 @@ def under_later(grid, hex_, budget_mm):
         return None
     k = max(order.index(c) for c in mine)
     later = np.isin(cells, order[k + 1:])
-    own = np.isin(cells, mine)
+    own = np.isin(cells, mine) if own_ok else np.zeros(cells.shape, bool)
     cost = np.where(later, 1.0, np.where(own, OWN_COST, np.inf))
     if kinds is not None:
         cost = np.where(kinds != FULL, np.inf, cost)
@@ -1042,6 +1043,29 @@ def build_lines(args):
 
 
 def build_with_outlines(args):
+    """--mode cross-outline (see _with_outlines). With --outline-match darker every outline is a
+    thread of its own and its bridges can hide only under crosses sewn later, so it may need more
+    trims: then the crosses are made again with fewer trims (longer hidden travel, small pieces
+    merged) until the whole design fits --cross-max-trims, if it can."""
+    limit = int(getattr(args, 'cross_max_trims', 0) or 0)
+    if getattr(args, 'outline_match', 'off') != 'darker' or limit <= 0:
+        return _with_outlines(args)
+    best, cross_limit = None, limit
+    for _ in range(3):
+        a = argparse.Namespace(**vars(args)); a.cross_max_trims = cross_limit
+        res = _with_outlines(a)
+        if best is None or res[3]['jumps'] < best[0][3]['jumps']:
+            best = (res, a)
+        over = res[3]['jumps'] - limit
+        if over <= 0 or res[3]['cross_jumps'] <= 1:
+            break
+        cross_limit = max(1, min(cross_limit, res[3]['cross_jumps']) - over)
+    res, a = best
+    args.cross_grid = getattr(a, 'cross_grid', None)
+    return res
+
+
+def _with_outlines(args):
     """--mode cross-outline: the crosses first, then the outlines layer on top in
     --outline-color (running stitch or any --line style). Both layers share one frame
     so they register exactly; the colours are grown under the lines first, so the
@@ -1063,7 +1087,7 @@ def build_with_outlines(args):
         a2.bridge_cuts = max(0, args.max_trims - stats['jumps'])
     if getattr(args, 'outline_match', 'off') != 'off':
         import outlinecolour
-        if args.outline_match == 'same':
+        if args.outline_match in ('same', 'darker'):
             lines, st_o = outlinecolour.sew_inside(a2, pat, sp, ti, stats, rgb, mask_f, getattr(args, 'max_trims', 0))
         else:
             lines, st_o = outlinecolour.append(a2, pat, sp, ti, stats, rgb, mask_f, getattr(a2, 'bridge_cuts', 0))

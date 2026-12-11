@@ -18,8 +18,10 @@ How it works
      bridges over 3 mm become trims while the trim budget allows;
   4. same: each colour's outlines are sewn with the same thread right after the last block of that
      colour (no extra thread change); a line on the border of two colours takes the colour sewn
-     later, so the later area cannot cover it. darker: the outlines are sewn after all the areas,
-     one block per colour.
+     later, so the later area cannot cover it. darker: in both, the outlines are sewn after all
+     the areas, one block per colour; in cross-outline each colour's darker outline is its own
+     thread sewn right after that colour (same order as same), its bridges hidden only under
+     the crosses sewn later (else trims; the crosses are made again with fewer trims if needed).
 A closed black spot (leopard spot) is not split: all of its outline takes one colour, the one
 around it (and with --fill the spot is filled in that colour too).
 """
@@ -43,8 +45,9 @@ def add_arguments(g):
                    help='--mode both / cross-outline: off = all outlines in --outline-color; same = every piece of '
                         'a line in the thread of the colour area it lies in (green on green, pink on pink), sewn '
                         'right after that colour with the same thread: no extra thread change (a bold --line such '
-                        'as triple or chain makes it stand out); darker = a deeper shade of that thread, sewn at '
-                        'the end, one more thread change per colour (default off)')
+                        'as triple or chain makes it stand out); darker = a deeper shade of that thread, one more '
+                        'thread change per colour (at the end in both, right after its colour in cross-outline; '
+                        'the "Cross-stitch with outline" style uses it) (default off)')
 
 
 def darker(rgb, amount=DARKER_L):
@@ -320,11 +323,61 @@ def _blocks(pat):
     return blocks
 
 
+def _insert_threads(pat, sp, ti, stats, hexes, extra):
+    """--outline-match darker: put the outline threads into the thread list, the palette and the
+    preview right after the block each follows. extra: [(block index, rgb, preview stitches, stats)]"""
+    after = {bi: (col, sp_o, st_o) for bi, col, sp_o, st_o in extra}
+    threads = list(pat.threadlist)
+    threads = (threads + [threads[-1]] * len(hexes))[:len(hexes)]
+    new_t = []
+    for bi, t in enumerate(threads):
+        new_t.append(t)
+        if bi in after:
+            new_t.append(_thread(after[bi][0]))
+    pat.threadlist[:] = new_t
+    # palette: one entry per block of crosses, in sewing order -> the outline's entry after it
+    pal = stats['palette']
+    areas = [i for i, p in enumerate(pal) if not p.get('outline') and not p.get('base')]
+    blk_of = {i: j for j, i in enumerate(areas)}
+    remap, adds, new_p = {}, {}, []
+    for i, p in enumerate(pal):
+        remap[i] = len(new_p)
+        new_p.append(p)
+        bi = blk_of.get(i)
+        if bi in after:
+            col, sp_o, st_o = after[bi]
+            adds[i] = len(new_p)
+            new_p.append(dict(hex=common.hex_color(col), crosses=0, area_mm2=0.0, runs=st_o['runs'], outline=True))
+    pal[:] = new_p
+    stats['colors'] = len(new_p)
+    ti[:] = [remap[t] for t in ti]
+    # preview: the outline right after the last stitch of the block it follows
+    for i in sorted(adds, key=lambda i: -remap[i]):
+        sp_o = after[blk_of[i]][1]
+        if not sp_o:
+            continue
+        at = max((n for n, t in enumerate(ti) if t == remap[i]), default=len(ti) - 1) + 1
+        add = [(sp_o[0][0], sp_o[0][1], 'jump')] + list(sp_o)
+        sp[at:at] = add; ti[at:at] = [adds[i]] * len(add)
+
+
+def _thread(col):
+    """a pyembroidery thread of colour rgb col"""
+    import pyembroidery as pe
+    t = pe.EmbThread()
+    t.set(common.hex_color(col))
+    t.description = 'Outline'
+    return t
+
+
 def sew_inside(args, pat, sp, ti, stats, rgb, mask_f, max_trims=0):
     """--outline-match same: every colour's outlines are sewn in the same thread right after the
     last block of that colour, so there is no extra thread change. A line on the border of two
-    colours takes the colour sewn later, so the later area cannot cover it. Paints the lines into
-    rgb. Returns (lines mask in rgb's frame, outline stats summed)"""
+    colours takes the colour sewn later, so the later area cannot cover it.
+    --outline-match darker (cross-outline): the same order, but each colour's outlines in a darker
+    shade of it, a thread of its own sewn right after that colour (a thread change instead of a
+    trim); bridges hide only under the crosses sewn later. Paints the lines into rgb.
+    Returns (lines mask in rgb's frame, outline stats summed)"""
     import cv2
     import pyembroidery as pe
     blocks = _blocks(pat)
@@ -337,9 +390,11 @@ def sew_inside(args, pat, sp, ti, stats, rgb, mask_f, max_trims=0):
             seen.append(h)
     last = {h: max(i for i, x in enumerate(hexes) if x == h) for h in seen}
     rank = [last[h] for h in seen]
-    # one trim to reach each colour's outline: the rest of the budget cuts long bridges
-    cuts = max(0, max_trims - stats['jumps'] - len(seen)) if max_trims else 0
-    a = argparse.Namespace(**vars(args)); a.outline_match = 'same'
+    tone = 'darker' if getattr(args, 'outline_match', 'same') == 'darker' else 'same'
+    # one trim to reach each colour's outline (none for darker: a thread change): the rest of the
+    # budget cuts long bridges
+    cuts = max(0, max_trims - stats['jumps'] - (len(seen) if tone == 'same' else 0)) if max_trims else 0
+    a = argparse.Namespace(**vars(args)); a.outline_match = tone
     U = 10.0
     ox, oy = stats['width_mm'] / 2 + 1.0, stats['height_mm'] / 2 + 1.0
     # crosses (cross-outline): a long bridge or the way from the crosses to the outline runs
@@ -351,13 +406,15 @@ def sew_inside(args, pat, sp, ti, stats, rgb, mask_f, max_trims=0):
         import crossstitch
         budget = 8 * float(getattr(args, 'cross_travel', 10.0) or 10.0)
         for c, h in enumerate(seen):
-            hides[c] = crossstitch.under_later(grid, h, budget) or (lambda a_, b_: None)
+            hides[c] = crossstitch.under_later(grid, h, budget, own_ok=tone == 'same') or (lambda a_, b_: None)
             blk = blocks[last[h]]
             ends = [s_ for s_ in blk if (s_[2] & pe.COMMAND_MASK) == pe.STITCH]
             if ends:
                 starts[c] = (ends[-1][0] / U + ox, ends[-1][1] / U + oy)
     parts = build(a, rgb, mask_f, seen, cuts, rank=rank, hides=hides, starts=starts)
-    by_hex = {common.hex_color(col): (pat_o, sp_o, st_o, m) for col, pat_o, sp_o, st_o, m in parts}
+    shade = {common.hex_color(darker(common.parse_hex(h)) if tone == 'darker' else common.parse_hex(h)): h
+             for h in seen}
+    by_hex = {shade[common.hex_color(col)]: (pat_o, sp_o, st_o, m, col) for col, pat_o, sp_o, st_o, m in parts}
     tot = dict(jumps=0, trims=0, total_mm=0.0, bridges=0, bridge_mm=0.0, double_mm=0.0, runs=0)
     lines_all = np.zeros(rgb.shape[:2], bool)
     # palette entry of each colour for the preview (the last one of that colour)
@@ -366,18 +423,24 @@ def sew_inside(args, pat, sp, ti, stats, rgb, mask_f, max_trims=0):
         if not p.get('outline') and not p.get('base'):
             pidx[p['hex']] = i
     new = []
+    extra = []                          # darker: (block it follows, thread, preview stitches, stats)
     for bi, blk in enumerate(blocks):
         if bi:
             new.append([0, 0, pe.COLOR_CHANGE])
         new.extend(blk)
         h = hexes[bi]
         if h in by_hex and last.get(h) == bi:
-            pat_o, sp_o, st_o, m = by_hex.pop(h)
+            pat_o, sp_o, st_o, m, col = by_hex.pop(h)
             body = [list(s_) for s_ in pat_o.stitches if (s_[2] & pe.COMMAND_MASK) != pe.END]
             first = next(s_ for s_ in body if (s_[2] & pe.COMMAND_MASK) == pe.STITCH)
             c_i = seen.index(h)
             path = None
-            if c_i in starts and c_i in hides:
+            if tone == 'darker':
+                # a thread of its own: the machine cuts at the thread change, no trim counted
+                new.append([0, 0, pe.COLOR_CHANGE])
+                new.append([first[0], first[1], pe.JUMP])
+                extra.append((bi, col, sp_o, st_o))
+            elif c_i in starts and c_i in hides:
                 a_ = np.array(starts[c_i]); b_ = np.array([first[0] / U + ox, first[1] / U + oy])
                 if np.hypot(*(b_ - a_)) <= outlines.VISIBLE_BRIDGE:
                     path = np.array([a_, b_])
@@ -390,7 +453,7 @@ def sew_inside(args, pat, sp, ti, stats, rgb, mask_f, max_trims=0):
                 for q in _split(path, 2.5)[1:]:
                     new.append([(q[0] - ox) * U, (q[1] - oy) * U, pe.STITCH])
                 tot['hidden_mm'] = tot.get('hidden_mm', 0.0) + float(np.hypot(*np.diff(path, axis=0).T).sum())
-            else:
+            elif tone == 'same':
                 if blk:
                     new.append([blk[-1][0], blk[-1][1], pe.TRIM])
                 new.append([first[0], first[1], pe.JUMP])
@@ -398,6 +461,11 @@ def sew_inside(args, pat, sp, ti, stats, rgb, mask_f, max_trims=0):
             new.extend(body)
             for kk in ('jumps', 'trims', 'total_mm', 'bridges', 'bridge_mm', 'double_mm', 'runs'):
                 tot[kk] += st_o.get(kk, 0)
+            if tone == 'darker':
+                lines = cv2.resize(m.astype(np.uint8), (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_AREA) > 0
+                rgb[lines] = col
+                lines_all |= lines
+                continue
             # preview: after the last stitch of this colour
             k = pidx[h]
             at = max((i for i, t in enumerate(ti) if t == k), default=len(ti) - 1) + 1
@@ -410,7 +478,9 @@ def sew_inside(args, pat, sp, ti, stats, rgb, mask_f, max_trims=0):
             rgb[lines] = common.parse_hex(h)
             lines_all |= lines
             stats['palette'][k]['outline_runs'] = st_o['runs']
-    for h, (pat_o, sp_o, st_o, m) in by_hex.items():     # (a colour with no block of its own: not expected)
+    if extra:
+        _insert_threads(pat, sp, ti, stats, hexes, extra)
+    for h, (pat_o, sp_o, st_o, m, _c) in by_hex.items():     # (a colour with no block of its own: not expected)
         new.append([0, 0, pe.COLOR_CHANGE])
         pat.add_thread({'color': common.rgb_int(common.parse_hex(h)), 'name': 'Outline', 'hex': h})
         body = [list(s_) for s_ in pat_o.stitches if (s_[2] & pe.COMMAND_MASK) != pe.END]
