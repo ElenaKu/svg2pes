@@ -105,6 +105,9 @@ def build_parser():
                          '2: redwork style, every line sewn exactly twice, so all lines look equally bold')
     ap.add_argument('--line', choices=list(styles.LINE_STYLES), default='run',
                     help='line style: run = running stitch; triple = bean stitch (3 passes); stem = stem stitch; chain = chain stitch, a row of oval loops --line-width wide; satin = narrow satin of --line-width; satin-var = satin following the original line thickness; filigree = airy open satin about 2.5 x --line-width wide following the line thickness (best with --passes 2); zigzag, feather, blanket, wave = decorative')
+    ap.add_argument('--tip-pearls', type=float, default=0.0,
+                    help='--line taper: a star-stitch pearl of this diameter (mm) at the sharp free end of every '
+                         'line longer than 5 mm, like a dew drop on a scroll (default 0 = none; try 1.4)')
     ap.add_argument('--line-width', type=float, default=1.0, help='width of satin / zigzag / decorative lines, mm (satin-var: width of a typical line)')
     ap.add_argument('--deco-step', type=float, default=1.5, help='repeat length of zigzag / feather / blanket / wave, mm')
     ap.add_argument('--fill', choices=list(fills.FILL_MODES), default='none',

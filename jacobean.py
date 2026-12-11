@@ -96,7 +96,7 @@ STITCHES = {
     'waves': ('open', 4.0, 1e9, 30, 1e9, 0, 'waves'),
     'contour': ('open', 4.0, 1e9, 25, 1e9, 0, 'contour rows'),
 }
-OUTLINES = ('satin', 'stem', 'none')
+OUTLINES = ('satin', 'stem', 'filigree', 'none')
 MAX_VISIBLE_TRAVEL = 3.0
 
 OPTION_DESTS = ('jacobean_colors', 'jacobean_stitches', 'jacobean_outline')
@@ -113,7 +113,7 @@ def add_arguments(ap):
                         '--seed gives another choice')
     g.add_argument('--jacobean-outline', choices=OUTLINES, default='satin',
                    help='Jacobean mode, the outlines layer on top: satin = bold lines filled with satin, thin '
-                        'ones as running stitch (default); stem = stem stitch along the lines; none = not sewn')
+                        'ones as running stitch (default); stem = stem stitch along the lines; filigree = tapered filigree satin (swells mid-line, sharp points); none = not sewn')
     return ap
 
 
@@ -634,7 +634,10 @@ def _outline_block(svg, args, bbox, fill_blobs=True, layer=None):
     only outlined, never covered with satin"""
     o = svg2pes.default_options()
     o.update(bbox=bbox, size=args.size, layer=layer or args.layer, pearl=0)
-    if not fill_blobs:     # thin borders made by border_svg: a cord along them
+    if args.jacobean_outline == 'filigree':
+        # tapered filigree satin (styles.taper_satin); the first pass is its underlay
+        o.update(line='taper', passes=2, line_width=0.9, tip_pearls=getattr(args, 'tip_pearls', 0.0), bridge_cuts=0)
+    elif not fill_blobs:     # thin borders made by border_svg: a cord along them
         o.update(line='stem', deco_step=2.5) if args.jacobean_outline == 'stem' else \
             o.update(line='satin', line_width=0.7, blob_width=2.0)
     elif args.jacobean_outline == 'stem':

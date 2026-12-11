@@ -297,10 +297,36 @@ def ndi_median(w, k):
     return median_filter(w, size=k, mode='nearest')
 
 
+def tip_pearl(tip, inward, d):
+    """needle points (without `tip`) of a star-stitch pearl of diameter d just
+    beyond the sharp point `tip` of a line, starting and ending at the tip;
+    inward = a point further along the line (the pearl goes the other way)"""
+    from shapely.geometry import Point
+    tip = np.asarray(tip, float)
+    t = tip - np.asarray(inward, float)
+    n = np.hypot(*t)
+    if n < 1e-9:
+        return []
+    c = tip + t / n * (d / 2 + 0.1)
+    seq = pearl(Point(*c).buffer(d / 2, quad_segs=16), tip, inset=0.1)
+    return [np.asarray(q, float) for q in seq]
+
+
+TIP_PEARL_MIN_LINE = 5.0   # mm: only lines at least this long get a pearl at their free end
+
+
 def decorate(p, style, width=1.5, step=1.5, width_at=None, width_scale=1.0,
-             free0=False, free1=False):
+             free0=False, free1=False, tip_pearl_d=0.0):
     """needle points (without p[0]) for one traversal of line piece p"""
     p = np.asarray(p, float)
+    if tip_pearl_d > 0 and style == 'taper' and (free0 or free1) and len(p) >= 2:
+        L = float(np.sum(np.hypot(*np.diff(p, axis=0).T)))
+        if L >= TIP_PEARL_MIN_LINE:
+            k = min(len(p) - 1, max(1, int(len(p) * 0.15)))
+            head = tip_pearl(p[0], p[k], tip_pearl_d) if free0 else []
+            body = decorate(p, style, width, step, width_at, width_scale, free0, free1)
+            tail = tip_pearl(p[-1], p[-1 - k], tip_pearl_d) if free1 else []
+            return head + body + tail
     if len(p) < 2 or style == 'run':
         return list(p[1:])
     L = float(np.sum(np.hypot(*np.diff(p, axis=0).T)))

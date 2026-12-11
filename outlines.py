@@ -2,6 +2,7 @@
 outlines.py - the default mode: the "outlines" layer as running stitch with a route
 that minimises jumps and trims (see svg2pes.py for the steps).
 """
+import argparse
 import heapq
 import math
 
@@ -665,6 +666,11 @@ def merge_short(pts, kinds, min_len, max_len, tol):
 def build(args):
     """the outlines layer as one colour of running stitch (or --line style): pat, stitch_pts, stats, mask"""
     g = build_graph(args)
+    if getattr(args, 'line', 'run') == 'taper' and not hasattr(args, 'bridge_cuts'):
+        # a straight running-stitch bridge shows beside fine satin: the trim budget
+        # goes to the longest ones instead
+        args = argparse.Namespace(**vars(args))
+        args.bridge_cuts = int(getattr(args, 'max_trims', 10) or 0)
     return sew_graph(args, g, g['G'])
 
 
@@ -807,7 +813,8 @@ def sew_graph(args, g, G, thread=(0, 0, 0), name='Black', hide=None, start_xy=No
                 # running stitch underneath it (they act as underlay)
                 dp = styles.decorate(p, style, width=args.line_width, step=args.deco_step,
                                      width_at=width_at, width_scale=wscale,
-                                     free0=sg['free0'], free1=sg['free1'])
+                                     free0=sg['free0'], free1=sg['free1'],
+                                     tip_pearl_d=getattr(args, 'tip_pearls', 0.0) or 0.0)
                 chunks.append((np.array(pts), kinds, False))
                 chunks.append((np.array(dp), ['deco'] * len(dp), True))
                 pts = [np.asarray(p[-1], float)]; kinds = []

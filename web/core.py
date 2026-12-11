@@ -87,6 +87,7 @@ CHOICE_LABELS = {
                        'brick': 'brick (small satin blocks) everywhere it fits',
                        'seeding': 'seeding everywhere it fits', 'none': 'none: long-and-short everywhere'},
     'jacobean_outline': {'satin': 'bold lines filled with satin, thin lines as running stitch',
+                         'filigree': 'filigree satin: swells in the middle, sharp points at the ends',
                          'stem': 'stem stitch along the lines', 'none': 'not sewn'},
     'cross_passes': {'auto': 'by cross size: bold from 2 mm, light below', '4': 'bold: each arm sewn 3 times, like floss',
                      '2': 'light: each arm once'},
