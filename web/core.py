@@ -93,6 +93,8 @@ CHOICE_LABELS = {
                      'sew': 'sewn in white thread'},
     'under_lines': {'empty': 'not sewn: bare fabric shows there',
                     'fill': 'covered by the colour around them'},
+    'ink_fill': {'sew': 'sewn twice: as a fill colour, then by the outline thread',
+                 'skip': 'sewn once, by the outline thread; the colours grow in under it'},
     'base': {'none': 'none: only the hand stitches (fabric shows between them)',
              'light': 'light base: rows 0.55 mm under the hand stitches',
              'dense': 'dense base: rows 0.35 mm, like tatami, fabric fully covered'},
@@ -200,6 +202,10 @@ LABELS = {
     'under_lines': ('Black lines and spots of the drawing', 'This mode sews only the coloured areas, so the black '
                     'lines and spots of the outlines layer (leopard spots, thick lines) leave holes and gaps. '
                     '"Covered" lets the colours around them grow in, so the whole shape is stitched'),
+    'ink_fill': ('Black areas of the drawing', 'In drawings without an outlines layer the black (leopard spots, '
+                 'dark bases) is in the colour areas too. "Sewn twice" makes one of the fill threads near-black '
+                 'and sews the black again on top, which can look heavy and messy; "sewn once" keeps every fill '
+                 'thread for real colours'),
     'base': ('Base layer under the stitches', 'A smooth fill in the same direction is sewn first under '
              'each colour, so the fabric does not show between the hand-style or crewel stitches; the stitches '
              'on top give the texture. Crewel: the base follows the same curved direction as the long-and-short'),
@@ -335,6 +341,8 @@ def _modes(dest):
         return ['both', 'cross-outline', 'cross-lines'] + extra
     if dest == 'outline_match':
         return ['both', 'cross-outline']
+    if dest == 'ink_fill':
+        return ['both']
     if dest == 'under_lines':
         return ['handfill']                             # 'both' sews the outlines on top anyway
     if dest == 'chart_style':

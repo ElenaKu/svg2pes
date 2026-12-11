@@ -395,3 +395,10 @@ def test_site_options_are_converter_options():
     import svg2pes
     opts = svg2pes.default_options()
     assert [o['name'] for o in core.option_schema() if o['name'] not in opts] == []
+
+
+def test_without_ink():
+    import handfill
+    g = [((2, 1, 1), ['a']), ((13, 17, 46), ['b']), ((240, 130, 50), ['c']), ((29, 23, 121), ['d'])]
+    assert [c for c, _ in handfill.without_ink(g)] == [(240, 130, 50), (29, 23, 121)]
+    assert handfill.without_ink(g[:2]) == g[:2]          # only ink: unchanged

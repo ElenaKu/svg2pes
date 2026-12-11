@@ -61,7 +61,7 @@ MAX_VISIBLE_TRAVEL = 3.0   # mm of travel on top of sewn colours / bare fabric b
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('fills_layer', 'colors', 'hand_style', 'angle', 'spacing', 'hand_stitch',
                 'jitter', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed', 'outline_color', 'outline_match',
-                'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset', 'under_lines')
+                'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset', 'under_lines', 'ink_fill')
 
 
 def add_arguments(ap):
@@ -100,6 +100,11 @@ def add_arguments(ap):
                    help='--mode handfill: the black lines and spots of the outlines layer are not sewn, so they '
                         'leave bare fabric (holes, thin gaps). fill: the colours around them grow in and cover '
                         'them (default empty)')
+    g.add_argument('--ink-fill', choices=['sew', 'skip'], default='sew',
+                   help='--mode both / lace: near-black areas that are also in the fills layer (leopard spots, '
+                        'black bases of drawings without an outlines layer) are sewn as a colour of the fill and '
+                        'again by the outline thread on top (sew), or only once, by the outline thread: the fill '
+                        'colours grow in under them and the black takes no fill colour (skip) (default sew)')
     g.add_argument('--base', choices=['none'] + list(BASES), default='none',
                    help='base layer sewn first under the hand stitches so the fabric does not show through: '
                         'none, light (rows 0.55 mm) or dense (rows 0.35 mm, like tatami) (default none)')
@@ -140,6 +145,19 @@ def _color(el):
     if len(s) == 3:
         s = ''.join(c * 2 for c in s)
     return tuple(int(s[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def without_ink(groups):
+    """the colour groups of fill_groups() without the near-black ink colours (layers._is_ink):
+    for modes that sew the outlines layer on top, so the black is not sewn twice and does not
+    take one of the fill thread colours. Unchanged when every group is ink"""
+    import layers
+    keep = [(c, ps) for c, ps in groups if not layers._is_ink(c)]
+    return keep if keep else groups
+
+
+def skip_ink(args):
+    return getattr(args, 'ink_fill', 'sew') == 'skip'
 
 
 def fill_groups(svg_path, layer='fills', tol=0.5):
@@ -798,7 +816,8 @@ def build(args):
                 bbox = (*allp.min(0), *allp.max(0))
     cl, palette, w_mm, h_mm, under = label_map(groups, args.size, ppmm, max(1, args.colors),
                                                args.min_area, args.grow, args.seed,
-                                               bbox, under_polys, close_under=hidden_under,
+                                               bbox, under_polys,
+                                               close_under=hidden_under or (skip_ink(args) and under_polys is not None),
                                                white_inside=white_inside(args))
     if hidden_under:
         under = None        # nothing is sewn on top: no seam handling for an outline layer
@@ -1018,6 +1037,8 @@ def build_both(args):
     groups = fill_groups(args.input, args.fills_layer)
     opolys, _ = raster.outline_polygons(args.input, args.layer)
     bbox = getattr(args, 'bbox', None) or _both_bbox(groups, opolys)   # bbox: one hooping (hooping.py)
+    if skip_ink(args):
+        groups = without_ink(groups)       # after the frame: the black still sets the design's size
     a1 = argparse.Namespace(**vars(args)); a1.bbox = bbox; a1.under_polys = opolys; a1.groups = groups
     pat, sp, ti, stats, mask_f, rgb = build(a1)
     a2 = argparse.Namespace(**vars(args)); a2.bbox = bbox
