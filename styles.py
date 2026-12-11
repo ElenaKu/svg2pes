@@ -227,7 +227,7 @@ def taper_satin(p, width=1.5, width_at=None, scale=1.0, free0=False, free1=False
         return list(p[1:])
     nrm = _normals(q, 5)
     if width_at is not None:
-        rel = np.clip(np.array([width_at(x, y) for x, y in q]) * scale, 0.7, 1.3)
+        rel = np.clip(np.array([width_at(x, y) for x, y in q]) * scale, 0.45, 1.3)
         if len(rel) > 11:   # smooth (skeleton junctions read too thick)
             rel = ndi_median(rel, 11)
             k = np.ones(7) / 7

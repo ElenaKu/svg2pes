@@ -86,7 +86,7 @@ def shape_file(path):
 
 
 BORDERS = ('auto', 'filigree', 'triple', 'satin', 'run', 'none')
-FILIGREE_WIDTH = 1.3     # filigree border: widest satin, mm (--lace-border-width changes it)
+FILIGREE_WIDTH = 0.9     # filigree border: widest satin, mm (--lace-border-width changes it)
 PEARL_ROWS = ('auto', 'both', 'inner', 'outer', 'none')
 PEARL_PATTERNS = ('alternate', 'even')
 SMALL_PEARL = 0.6    # alternate pattern: every other pearl is this fraction of --pearl-size
@@ -110,7 +110,7 @@ def add_arguments(ap):
                         'for a simple frame (outlines little longer than the outer edge), filigree satin for '
                         'drawings (default)')
     g.add_argument('--lace-border-width', type=float, default=None,
-                   help='width of the satin border, mm (default 1.2; filigree: widest part, default 1.3)')
+                   help='width of the satin border, mm (default 1.2; filigree: widest part, default 0.9)')
     g.add_argument('--pearl-rows', choices=PEARL_ROWS, default='auto',
                    help='rows of star-stitch pearls along the outer edge of the design: both = one inside '
                         'and one outside the border, inner, outer, none; auto = outer (default)')
@@ -445,8 +445,9 @@ def build(args):
     out_pat = None
     omask = np.zeros_like(cl, bool)
 
-    def outline(line):
+    def outline(line, cuts=0):
         a2 = argparse.Namespace(**vars(args))
+        a2.bridge_cuts = cuts
         a2.bbox = bbox; a2.size = size
         a2.line = line
         a2.line_width = bw
@@ -547,6 +548,12 @@ def build(args):
             hx = common.hex_color(palette[c])
             areas[hx] = areas.get(hx, 0.0) + float(m.sum()) / (ppmm * ppmm)
     oc = common.parse_hex(args.outline_color)
+    if out_pat is not None and border in ('filigree', 'satin', 'triple') and st_o.get('bridges'):
+        # long straight bridges between pieces of the border would show across the
+        # net: the trims the net leaves over go to the longest of them instead
+        left = int(getattr(args, 'max_trims', 0) or 0) - sum(len(b[2]) - 1 for b in blocks)
+        if left > 0:
+            out_pat, sp_o, st_o, _ = outline(border, left)
     if out_pat is not None:
         cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
         runs, run = [], []

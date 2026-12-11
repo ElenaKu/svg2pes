@@ -185,6 +185,7 @@ Example: `py svg2pes.py drawing.svg --passes 2`
 | `chain` | chain stitch: a row of small oval loops `--line-width` wide (1–1.2 mm looks best), each loop starting inside the one before, like hand chain stitch. A bold, textured outline that does not get lost next to a hand-style fill |
 | `filigree` | filigree: sparse satin (stitches every 0.45 mm, no underlay); the width follows the line thickness, about 2.5 × `--line-width`, with tapered ends. Best with `--passes 2`: the first running-stitch pass hides under the satin |
 | `satin` | narrow satin `--line-width` wide (1 mm by default), tapered ends |
+| `taper` | filigree satin: dense satin about `--line-width` wide (wider where the drawn line is thicker) that swells in the middle of every line and narrows to sharp points at free ends and sharp corners, like hand-digitised filigree scrolls; thick ink spots are filled. Best with `--passes 2` (first pass = underlay, travel hidden) |
 | `satin-var` | variable-width satin, like the source drawing: thick parts thicker, thin parts thinner, free ends tapered (calligraphy) |
 | `zigzag` | open zigzag |
 | `feather` | feather stitch: branches alternately left and right |
@@ -322,9 +323,11 @@ edge of the design is framed with big and small star-stitch pearls in turn.
   goes in exactly at the crossings, and every other crossing (checkerboard) is tied
   with a small bar across it (`--no-lace-ties` to leave them out). The thread moves
   between lines along the edge of the area, where the border covers it later.
-- **Border** (`--lace-border`): `triple` = bold triple-stitch cord, `satin` = narrow
+- **Border** (`--lace-border`): `filigree` = dense satin that swells in the middle of
+  every line and ends in sharp points (`--lace-border-width` = widest part, default 0.9 mm),
+  `triple` = bold triple-stitch cord, `satin` = narrow
   satin of `--lace-border-width` mm, `run`, `none`. `auto` (default): triple for a
-  simple frame, running stitch for detailed line art.
+  simple frame, filigree satin for drawings.
 - **Pearls** (`--pearl-rows`, default outer): a row of star-stitch pearls just outside
   the border in `--pearl-color` (default taupe #6e6253); `both` / `inner` add a row
   inside in `--outline-color`. `--pearl-pattern alternate` (default) = big
