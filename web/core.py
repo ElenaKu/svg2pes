@@ -96,6 +96,9 @@ CHOICE_LABELS = {
     'base': {'none': 'none: only the hand stitches (fabric shows between them)',
              'light': 'light base: rows 0.55 mm under the hand stitches',
              'dense': 'dense base: rows 0.35 mm, like tatami, fabric fully covered'},
+    'outline_match': {'off': 'off: all outlines in the outline thread colour',
+                      'same': 'same thread as the area, no extra thread change',
+                      'darker': 'a darker shade of the area thread (one more thread change per colour)'},
     'base_tone': {'same': 'same thread as the hand stitches',
                   'lighter': 'a lighter shade (one more thread per colour)',
                   'darker': 'a darker shade (one more thread per colour)'},
@@ -210,6 +213,11 @@ LABELS = {
     'grow': ('Close gaps between colours up to, mm', ''),
     'max_connect': ('Join pieces with a stitch when closer than, mm', 'Further apart: jump with trim'),
     'outline_color': ('Outline thread colour', 'As #rrggbb, e.g. #000000 (black) or #5a3b2e'),
+    'outline_match': ('Outline in the colour of its area', 'Instead of one black thread, every piece of a line '
+                      'is sewn in the thread of the colour area it lies in or borders: green on the green leaf, '
+                      'pink on the pink petal. Same: sewn right after that colour with the same thread, no extra thread '
+                      'change; choose a bold line style (triple, chain) so it stands out. Darker: one more thread '
+                      'change per colour'),
     'hidden_travel': ('Travel under later colours',
                       'Pieces of one colour are joined by stitches that a later colour covers. '
                       'Without this there will be jumps with trims'),
@@ -325,6 +333,8 @@ def _modes(dest):
              + (['lace'] if dest in lace.SHARED_DESTS else []))
     if dest == 'outline_color':
         return ['both', 'cross-outline', 'cross-lines'] + extra
+    if dest == 'outline_match':
+        return ['both', 'cross-outline']
     if dest == 'under_lines':
         return ['handfill']                             # 'both' sews the outlines on top anyway
     if dest == 'chart_style':

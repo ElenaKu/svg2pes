@@ -60,7 +60,7 @@ MAX_VISIBLE_TRAVEL = 3.0   # mm of travel on top of sewn colours / bare fabric b
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('fills_layer', 'colors', 'hand_style', 'angle', 'spacing', 'hand_stitch',
-                'jitter', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed', 'outline_color',
+                'jitter', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed', 'outline_color', 'outline_match',
                 'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset', 'under_lines')
 
 
@@ -89,6 +89,8 @@ def add_arguments(ap):
                    help='do not run travel stitches under colours sewn later (more trims)')
     g.add_argument('--outline-color', default='#000000',
                    help='thread colour of the outlines in --mode both (default #000000)')
+    import outlinecolour
+    outlinecolour.add_arguments(g)
     g.add_argument('--seed', type=int, default=1, help='random seed for the hand-made irregularity')
     g.add_argument('--white-inside', choices=['empty', 'sew'], default='empty',
                    help='colour modes: white paper showing inside the design (between painterly strokes, '
@@ -1023,6 +1025,14 @@ def build_both(args):
     # the longest become jumps with trims, as many as the trim budget leaves
     if getattr(args, 'max_trims', 0):
         a2.bridge_cuts = max(0, args.max_trims - stats['jumps'])
+    if getattr(args, 'outline_match', 'off') != 'off':
+        import outlinecolour
+        if args.outline_match == 'same':
+            lines, st_o = outlinecolour.sew_inside(a2, pat, sp, ti, stats, rgb, mask_f, getattr(args, 'max_trims', 0))
+        else:
+            lines, st_o = outlinecolour.append(a2, pat, sp, ti, stats, rgb, mask_f, getattr(a2, 'bridge_cuts', 0))
+        _outline_stats(stats, st_o)
+        return pat, sp, ti, stats, mask_f | lines, rgb
     pat_o, sp_o, st_o, mask_o = outlines.build(a2)
     col = common.parse_hex(args.outline_color)
     ival = (col[0] << 16) | (col[1] << 8) | col[2]
@@ -1047,13 +1057,17 @@ def build_both(args):
     rgb[lines] = col
     stats['palette'].append(dict(hex=common.hex_color(col), area_mm2=0.0, runs=st_o['runs'], outline=True))
     stats['colors'] += 1
+    _outline_stats(stats, st_o)
+    return pat, sp, ti, stats, mask_f | (cv2.resize(mask_o.astype(np.uint8), (rgb.shape[1], rgb.shape[0])) > 0), rgb
+
+
+def _outline_stats(stats, st_o):
     stats['fill_jumps'] = stats['jumps']
     stats['outline_jumps'] = st_o['jumps']
     stats['jumps'] += st_o['jumps']; stats['trims'] += st_o['trims']
     stats['outline_mm'] = st_o['total_mm']
     stats['bridges'] = st_o.get('bridges', 0); stats['bridge_mm'] = st_o.get('bridge_mm', 0.0)
     stats['double_mm'] = st_o.get('double_mm', 0.0)
-    return pat, sp, ti, stats, mask_f | (cv2.resize(mask_o.astype(np.uint8), (rgb.shape[1], rgb.shape[0])) > 0), rgb
 
 
 def _build_any(args):

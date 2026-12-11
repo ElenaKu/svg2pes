@@ -1006,6 +1006,17 @@ def build_with_outlines(args):
     a2 = argparse.Namespace(**vars(args)); a2.bbox = bbox
     if getattr(args, 'max_trims', 0):
         a2.bridge_cuts = max(0, args.max_trims - stats['jumps'])
+    if getattr(args, 'outline_match', 'off') != 'off':
+        import outlinecolour
+        if args.outline_match == 'same':
+            lines, st_o = outlinecolour.sew_inside(a2, pat, sp, ti, stats, rgb, mask_f, getattr(args, 'max_trims', 0))
+        else:
+            lines, st_o = outlinecolour.append(a2, pat, sp, ti, stats, rgb, mask_f, getattr(a2, 'bridge_cuts', 0))
+        stats['cross_jumps'] = stats['jumps']
+        stats['outline_jumps'] = st_o['jumps']
+        stats['jumps'] += st_o['jumps']; stats['trims'] += st_o['trims']
+        stats['outline_mm'] = st_o['total_mm']
+        return pat, sp, ti, stats, mask_f | lines, rgb
     pat_o, sp_o, st_o, mask_o = outlines.build(a2)
     col = common.parse_hex(args.outline_color)
     while pat.stitches and (pat.stitches[-1][2] & pe.COMMAND_MASK) == pe.END:

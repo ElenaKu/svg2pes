@@ -652,6 +652,14 @@ def merge_short(pts, kinds, min_len, max_len, tol):
 
 
 def build(args):
+    """the outlines layer as one colour of running stitch (or --line style): pat, stitch_pts, stats, mask"""
+    g = build_graph(args)
+    return sew_graph(args, g, g['G'])
+
+
+def build_graph(args):
+    """the lines of the outlines layer as a graph in mm (smoothed edges), with the raster it came
+    from: dict(G, mask, skel, labels, n_labels, w_mm, h_mm, ppmm)"""
     ppmm = args.ppmm
     mask, w_mm, h_mm = raster.rasterize(args.input, args.layer, args.size, ppmm, getattr(args, 'bbox', None))
     skel, loops, labels, n_labels = centerline(mask, ppmm, args.blob_width, args.speck)
@@ -681,6 +689,14 @@ def build(args):
         p = smooth(d['pts'], args.smooth * ppmm / 10)
         p[0] = d['pts'][0]; p[-1] = d['pts'][-1]
         d['pts'] = rdp(p, 0.04)
+    return dict(G=G, mask=mask, skel=skel, labels=labels, n_labels=n_labels, w_mm=w_mm, h_mm=h_mm, ppmm=ppmm)
+
+
+def sew_graph(args, g, G, thread=(0, 0, 0), name='Black'):
+    """route and stitch the lines of G (the whole graph of build_graph(), or a part of it) in one
+    thread: pat, stitch_pts, stats, mask. G is changed (bridges are added)"""
+    ppmm, mask, skel, labels, n_labels = g['ppmm'], g['mask'], g['skel'], g['labels'], g['n_labels']
+    w_mm, h_mm = g['w_mm'], g['h_mm']
     n_pieces0 = nx.number_connected_components(G)
     nbr, comps = add_bridges(G, args.bridge, 1.0, getattr(args, 'bridge_cuts', 0))
     # running-stitch points per edge (shared by every pass -> same holes)
@@ -695,7 +711,8 @@ def build(args):
     runs = route(G, comps, (cx, cy), getattr(args, 'passes', 1))
 
     pat = pe.EmbPattern()
-    pat.add_thread({'color': 0x000000, 'name': 'Black'})
+    tcol = (int(thread[0]) << 16) | (int(thread[1]) << 8) | int(thread[2])
+    pat.add_thread({'color': tcol, 'name': name})
     U = 10.0  # mm -> 0.1 mm units
     stats = dict(total_mm=0.0, double_mm=0.0, bridge_mm=0.0, jumps=0, trims=0)
     stitch_pts = []   # for preview: (x, y, kind)
@@ -799,7 +816,7 @@ def build(args):
             if kd == 'stop':      # applique: machine stops (colour change) here
                 pat.add_command(pe.COLOR_CHANGE)
                 stats['stops'] = stats.get('stops', 0) + 1
-                pat.add_thread({'color': 0x000000, 'name': 'Black (after stop %d)' % stats['stops']})
+                pat.add_thread({'color': tcol, 'name': '%s (after stop %d)' % (name, stats['stops'])})
                 stitch_pts.append((q[0], q[1], 'stop'))
                 continue
             pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
