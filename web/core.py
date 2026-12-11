@@ -121,6 +121,8 @@ CHOICE_LABELS = {
              'blanket': 'blanket stitch', 'wave': 'wave'},
 }
 # form labels and hints; options without a label here show their --help text
+CHOICE_LABELS['cross_small_line'] = {'same': 'the same as the line style', **CHOICE_LABELS['line']}
+
 LABELS = {
     'threads': ('Thread brand', 'Every colour is replaced by the nearest thread of this brand. Its number and name go into '
                 'the PES thread list, and the page lists the threads to buy. The colours on screen are approximate: '
@@ -225,6 +227,8 @@ LABELS = {
     'cross': ('Cross size, mm', 'Grid step: one cross per cell. 2 mm gives about 47 crosses across a 4x4" hoop'),
     'cross_passes': ('Cross thickness', 'How many times each arm is covered. The thread travels only along the '
                      'arms of crosses, so no travel lines are visible'),
+    'cross_small_line': ('Outline on small crosses', 'With crosses under 2 mm the outline is sewn in this '
+                         'stitch instead of the line style, so a fine line goes with fine crosses'),
     'cross_overlap': ('Cross overlap, mm', 'Every cross reaches this far past its cell, so neighbouring crosses '
                       'overlap and the fabric pulling in does not open thin bare lines between them. 0: exactly on the grid'),
     'cross_spread': ('Wider legs, mm', 'Bold crosses: the three passes of each leg lie side by side this far '
@@ -340,6 +344,8 @@ def _modes(dest):
     if dest == 'chart_style':
         return ['cross']                                # the page shows it only for charts
     if dest in crossstitch.OPTION_DESTS:
+        if dest == 'cross_small_line':
+            return ['cross-outline']
         if dest in ('cross_cover', 'cross_min_piece'):
             return ['cross', 'cross-outline']           # colour areas only
         return ['cross', 'cross-outline', 'cross-lines']

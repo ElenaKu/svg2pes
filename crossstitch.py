@@ -49,6 +49,7 @@ import pyembroidery as pe
 import chart
 import common
 import handfill
+import styles
 import outlines
 import pesio
 import raster
@@ -56,7 +57,7 @@ import svg2pes
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('cross', 'cross_passes', 'cross_overlap', 'cross_spread', 'cross_underlay', 'cross_cover',
-                'cross_travel', 'cross_min_piece', 'cross_max_trims',
+                'cross_travel', 'cross_min_piece', 'cross_max_trims', 'cross_small_line',
                 'chart_colors', 'chart_region', 'chart_blends', 'chart.chart_erase')
 # handfill options this mode uses too
 SHARED_DESTS = ('fills_layer', 'colors', 'min_area', 'grow', 'seed')
@@ -67,6 +68,9 @@ def add_arguments(ap):
     g = ap.add_argument_group('machine cross-stitch mode (--mode cross)')
     g.add_argument('--cross', type=float, default=2.0,
                    help='size of one cross (grid step), mm (default 2.0: about 47 crosses across a 4x4" hoop)')
+    g.add_argument('--cross-small-line', choices=['same'] + list(styles.LINE_STYLES), default='stem',
+                   help='--mode cross-outline with crosses smaller than 2 mm: the outline in this line style '
+                        'instead of --line (a light line on light small crosses); same = --line (default stem)')
     g.add_argument('--cross-passes', choices=['auto', '2', '4'], default='auto',
                    help='times every arm of a cross is covered: auto = by cross size (default): crosses of '
                         '2 mm and more are bold, smaller ones light, so small holes are not punched over and over; '
@@ -1042,6 +1046,14 @@ def build_lines(args):
     return res
 
 
+def outline_line(args):
+    """line style of the outlines in cross-outline: --cross-small-line on crosses under 2 mm"""
+    small = getattr(args, 'cross_small_line', 'same') or 'same'
+    if small != 'same' and float(getattr(args, 'cross', 2.0) or 2.0) < 2.0:
+        return small
+    return getattr(args, 'line', 'run')
+
+
 def build_with_outlines(args):
     """--mode cross-outline (see _with_outlines). With --outline-match darker every outline is a
     thread of its own and its bridges can hide only under crosses sewn later, so it may need more
@@ -1082,6 +1094,7 @@ def _with_outlines(args):
     # long outline bridges would show as straight lines across the crosses: the longest become
     # jumps with trims, as many as the trim budget leaves after the crosses
     a2 = argparse.Namespace(**vars(args)); a2.bbox = bbox
+    a2.line = outline_line(args)
     a2.cross_grid = getattr(a1, 'cross_grid', None)
     if getattr(args, 'max_trims', 0):
         a2.bridge_cuts = max(0, args.max_trims - stats['jumps'])
@@ -1195,7 +1208,7 @@ def run_cli(args):
     print(f"  {stats['stitches']} stitches, {stats['colors']} colours, jumps+trims inside colours: "
           f"{stats['jumps']}, hidden travel {stats['travel_hidden_mm'] / 10:.1f} cm")
     if 'outline_jumps' in stats:
-        print(f"  outlines on top ({args.line}): {stats['outline_mm'] / 10:.1f} cm, jumps+trims {stats['outline_jumps']}")
+        print(f"  outlines on top ({outline_line(args)}): {stats['outline_mm'] / 10:.1f} cm, jumps+trims {stats['outline_jumps']}")
     for p in stats['palette']:
         print(f"    {p['hex']}  " + ('outlines' if p.get('outline') else f"{p['crosses']} crosses, pieces {p['runs']}")
               + (f"  {p['name']}" if p.get('name') else ''))
