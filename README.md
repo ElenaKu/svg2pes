@@ -524,6 +524,15 @@ Each design is fitted to its hoop with `--fit-hoop` (4x4, 5x7, 6x10, 8x8, 8x12 o
 mm): the size is set so the drawing fills the field, its long side along the long side of the
 hoop, 2.5 mm free on every side.
 
+### Looking through the results and deleting variants
+
+`batch/view_results.bat` (run in the same folder, or drag the folder onto it) opens a page in the
+browser with every drawing's variants as a grid of previews, filters by style, number of colours
+and hoop, and a size slider. Click a preview to see it big (arrow keys go to the next one). The ×
+button or the Del key deletes a variant: its files of every format and its preview are moved to
+`drawing\_deleted\`, and "Undo delete" puts the last one back. The page only runs on this
+computer (127.0.0.1); close the window to stop it.
+
 ## Developer tools (not part of the site)
 
 - `python devtools/variants_ui.py` opens a local page: pick drawings (files or a folder), tick the variants,
