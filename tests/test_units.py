@@ -327,11 +327,17 @@ def test_outline_match_both_modes():
     import argparse
     import svg2pes
     import crossstitch
+    import pyembroidery as pe
     svg = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
     args = svg2pes.build_parser().parse_args([svg, '--mode', 'cross-outline', '--outline-match', 'same'])
     args.ppmm = getattr(args, 'ppmm', 10)
     pat, sp, ti, stats, mask, rgb = crossstitch.build_with_outlines(args)
-    areas = [p['hex'] for p in stats['palette'] if not p.get('outline')]
+    # same thread right after each colour: no outline palette entries, no extra colour change
+    assert not [p for p in stats['palette'] if p.get('outline')]
+    cmds = [s[2] & pe.COMMAND_MASK for s in pat.stitches]
+    assert cmds.count(pe.COLOR_CHANGE) == len(pat.threadlist) - 1
+    assert stats['outline_mm'] > 0 and stats['trims'] <= 10
+    args.outline_match = 'darker'
+    pat, sp, ti, stats, mask, rgb = crossstitch.build_with_outlines(args)
     lines = [p['hex'] for p in stats['palette'] if p.get('outline')]
-    assert len(lines) >= 2 and set(lines) <= set(areas)
-    assert stats['trims'] <= 10
+    assert len(lines) >= 2

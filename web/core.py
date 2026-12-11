@@ -97,8 +97,8 @@ CHOICE_LABELS = {
              'light': 'light base: rows 0.55 mm under the hand stitches',
              'dense': 'dense base: rows 0.35 mm, like tatami, fabric fully covered'},
     'outline_match': {'off': 'off: all outlines in the outline thread colour',
-                      'same': 'same thread as the area (green on green, pink on pink)',
-                      'darker': 'a darker shade of the area thread (the lines still show)'},
+                      'same': 'same thread as the area, no extra thread change',
+                      'darker': 'a darker shade of the area thread (one more thread change per colour)'},
     'base_tone': {'same': 'same thread as the hand stitches',
                   'lighter': 'a lighter shade (one more thread per colour)',
                   'darker': 'a darker shade (one more thread per colour)'},
@@ -215,7 +215,9 @@ LABELS = {
     'outline_color': ('Outline thread colour', 'As #rrggbb, e.g. #000000 (black) or #5a3b2e'),
     'outline_match': ('Outline in the colour of its area', 'Instead of one black thread, every piece of a line '
                       'is sewn in the thread of the colour area it lies in or borders: green on the green leaf, '
-                      'pink on the pink petal. Each colour adds one thread change at the end'),
+                      'pink on the pink petal. Same: sewn right after that colour with the same thread, no extra thread '
+                      'change; choose a bold line style (triple, chain) so it stands out. Darker: one more thread '
+                      'change per colour'),
     'hidden_travel': ('Travel under later colours',
                       'Pieces of one colour are joined by stitches that a later colour covers. '
                       'Without this there will be jumps with trims'),

@@ -16,8 +16,10 @@ How it works
   3. the lines are cut where their colour changes and each colour's lines are routed and stitched
      on their own (outlines.sew_graph), joined by bridges like the black outline. The longest
      bridges over 3 mm become trims while the trim budget allows;
-  4. the colours' outlines are sewn one after the other, after all the areas, in the order of the
-     areas (so the outline of an area always lies on top of it).
+  4. same: each colour's outlines are sewn with the same thread right after the last block of that
+     colour (no extra thread change); a line on the border of two colours takes the colour sewn
+     later, so the later area cannot cover it. darker: the outlines are sewn after all the areas,
+     one block per colour.
 A closed black spot (leopard spot) is not split: all of its outline takes one colour, the one
 around it (and with --fill the spot is filled in that colour too).
 """
@@ -39,8 +41,10 @@ DARKER_L = 18.0    # --outline-match darker: this much lower Lab lightness (0..1
 def add_arguments(g):
     g.add_argument('--outline-match', choices=['off', 'same', 'darker'], default='off',
                    help='--mode both / cross-outline: off = all outlines in --outline-color; same = every piece of '
-                        'a line in the thread of the colour area it lies in (green on green, pink on pink); '
-                        'darker = a deeper shade of that thread, so the lines still show (default off)')
+                        'a line in the thread of the colour area it lies in (green on green, pink on pink), sewn '
+                        'right after that colour with the same thread: no extra thread change (a bold --line such '
+                        'as triple or chain makes it stand out); darker = a deeper shade of that thread, sewn at '
+                        'the end, one more thread change per colour (default off)')
 
 
 def darker(rgb, amount=DARKER_L):
@@ -80,6 +84,20 @@ def _majority(lbl, k, r):
         cnt = ndi.convolve((lbl == c).astype(float), fp.astype(float), mode='nearest')
         better = cnt > best
         out[better] = c; best[better] = cnt[better]
+    return out
+
+
+def _latest(lbl, rank, r):
+    """per pixel: of the labels within radius r pixels, the one with the highest rank (sewn last)"""
+    if r < 1:
+        return lbl
+    yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
+    fp = (xx * xx + yy * yy) <= r * r
+    out = lbl.copy()
+    best = np.full(lbl.shape, -1)
+    for c in sorted(range(len(rank)), key=lambda c: rank[c]):
+        near = ndi.binary_dilation(lbl == c, structure=fp)
+        out[near] = c; best[near] = rank[c]
     return out
 
 
@@ -170,14 +188,20 @@ def _bridge_lengths(H, bridge_mm):
     return [float(np.hypot(*(d['pts'][-1] - d['pts'][0]))) for _, _, d in H2.edges(data=True) if d.get('bridge')]
 
 
-def build(args, rgb, mask_f, palette_hex, cuts=0):
+def build(args, rgb, mask_f, palette_hex, cuts=0, rank=None):
     """the outlines layer split by the colour areas: [(thread rgb, pat, stitch_pts, stats, mask), ...]
-    in the order of palette_hex. rgb/mask_f: the render of the colour areas in the same frame."""
+    in the order of palette_hex. rgb/mask_f: the render of the colour areas in the same frame.
+    rank: sewing order of each colour; given, a line on the border of two colours takes the one sewn
+    later (its outline is sewn with that colour, so the other area cannot cover it)"""
     g = outlines.build_graph(args)
     sh = g['mask'].shape
     lbl = label_map(rgb, mask_f, palette_hex)
     ppmm_l = lbl.shape[1] / sh[1] * g['ppmm']
-    lbl = _majority(lbl, len(palette_hex), int(round(REACH * ppmm_l)))
+    r = int(round(REACH * ppmm_l))
+    if rank is None:
+        lbl = _majority(lbl, len(palette_hex), r)
+    else:
+        lbl = _latest(lbl, rank, r)
 
     def colour_at(x, y):
         r = min(max(int(round(y * ppmm_l)), 0), lbl.shape[0] - 1)
@@ -262,4 +286,88 @@ def append(args, pat, sp, ti, stats, rgb, mask_f, cuts=0):
         stats['colors'] += 1
         for kk in tot:
             tot[kk] += st_o.get(kk, 0)
+    return lines_all, tot
+
+
+def _blocks(pat):
+    """the stitches of pat cut at its colour changes: [[stitch, ...], ...] (END dropped)"""
+    import pyembroidery as pe
+    blocks = [[]]
+    for st in pat.stitches:
+        cmd = st[2] & pe.COMMAND_MASK
+        if cmd == pe.END:
+            continue
+        if cmd == pe.COLOR_CHANGE:
+            blocks.append([])
+            continue
+        blocks[-1].append(list(st))
+    return blocks
+
+
+def sew_inside(args, pat, sp, ti, stats, rgb, mask_f, max_trims=0):
+    """--outline-match same: every colour's outlines are sewn in the same thread right after the
+    last block of that colour, so there is no extra thread change. A line on the border of two
+    colours takes the colour sewn later, so the later area cannot cover it. Paints the lines into
+    rgb. Returns (lines mask in rgb's frame, outline stats summed)"""
+    import cv2
+    import pyembroidery as pe
+    blocks = _blocks(pat)
+    hexes = [common.hex_color(((t.color >> 16) & 255, (t.color >> 8) & 255, t.color & 255)) for t in pat.threadlist]
+    hexes = (hexes + [hexes[-1]] * len(blocks))[:len(blocks)]
+    area_hex = [p['hex'] for p in stats['palette'] if not p.get('outline') and not p.get('base')]
+    seen = []
+    for h in area_hex:
+        if h not in seen and h in hexes:
+            seen.append(h)
+    last = {h: max(i for i, x in enumerate(hexes) if x == h) for h in seen}
+    rank = [last[h] for h in seen]
+    # one trim to reach each colour's outline: the rest of the budget cuts long bridges
+    cuts = max(0, max_trims - stats['jumps'] - len(seen)) if max_trims else 0
+    a = argparse.Namespace(**vars(args)); a.outline_match = 'same'
+    parts = build(a, rgb, mask_f, seen, cuts, rank=rank)
+    by_hex = {common.hex_color(col): (pat_o, sp_o, st_o, m) for col, pat_o, sp_o, st_o, m in parts}
+    tot = dict(jumps=0, trims=0, total_mm=0.0, bridges=0, bridge_mm=0.0, double_mm=0.0, runs=0)
+    lines_all = np.zeros(rgb.shape[:2], bool)
+    # palette entry of each colour for the preview (the last one of that colour)
+    pidx = {}
+    for i, p in enumerate(stats['palette']):
+        if not p.get('outline') and not p.get('base'):
+            pidx[p['hex']] = i
+    new = []
+    for bi, blk in enumerate(blocks):
+        if bi:
+            new.append([0, 0, pe.COLOR_CHANGE])
+        new.extend(blk)
+        h = hexes[bi]
+        if h in by_hex and last.get(h) == bi:
+            pat_o, sp_o, st_o, m = by_hex.pop(h)
+            body = [list(s_) for s_ in pat_o.stitches if (s_[2] & pe.COMMAND_MASK) != pe.END]
+            first = next(s_ for s_ in body if (s_[2] & pe.COMMAND_MASK) == pe.STITCH)
+            if blk:
+                new.append([blk[-1][0], blk[-1][1], pe.TRIM])
+            new.append([first[0], first[1], pe.JUMP])
+            new.extend(body)
+            tot['jumps'] += 1; tot['trims'] += 1
+            for kk in ('jumps', 'trims', 'total_mm', 'bridges', 'bridge_mm', 'double_mm', 'runs'):
+                tot[kk] += st_o.get(kk, 0)
+            # preview: after the last stitch of this colour
+            k = pidx[h]
+            at = max((i for i, t in enumerate(ti) if t == k), default=len(ti) - 1) + 1
+            add = [(sp_o[0][0], sp_o[0][1], 'jump')] + list(sp_o) if sp_o else []
+            sp[at:at] = add; ti[at:at] = [k] * len(add)
+            lines = cv2.resize(m.astype(np.uint8), (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_AREA) > 0
+            rgb[lines] = common.parse_hex(h)
+            lines_all |= lines
+            stats['palette'][k]['outline_runs'] = st_o['runs']
+    for h, (pat_o, sp_o, st_o, m) in by_hex.items():     # (a colour with no block of its own: not expected)
+        new.append([0, 0, pe.COLOR_CHANGE])
+        pat.add_thread({'color': common.rgb_int(common.parse_hex(h)), 'name': 'Outline', 'hex': h})
+        body = [list(s_) for s_ in pat_o.stitches if (s_[2] & pe.COMMAND_MASK) != pe.END]
+        first = next(s_ for s_ in body if (s_[2] & pe.COMMAND_MASK) == pe.STITCH)
+        new.append([first[0], first[1], pe.JUMP])
+        new.extend(body)
+        for kk in tot:
+            tot[kk] += st_o.get(kk, 0)
+    new.append([new[-1][0] if new else 0, new[-1][1] if new else 0, pe.END])
+    pat.stitches = new
     return lines_all, tot

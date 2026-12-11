@@ -219,10 +219,10 @@ py svg2pes.py flower.svg --mode both --line triple --outline-color #4a2f27
 - Fill colours are grown under the outlines (up to 1.5 mm) so the fabric does not show along the lines.
 - Fill travel can also hide under the future outlines. A long visible travel stitch (over 3 mm across sewn areas or bare fabric) is replaced by a jump with a trim.
 
-Outline in the colour of its area: `--outline-match same` sews every piece of a line in the thread of the colour area it lies in or borders (green on the green leaf, pink on the pink petal) instead of one black thread; `--outline-match darker` uses a deeper shade of that thread, so the lines still show. Each area colour adds one outline thread change at the end; the lines of each colour are joined by bridges, and the longest of those become trims while `--max-trims` allows. Works in `both` and `cross-outline` (the "Cross-stitch with outline" style uses `darker`).
+Outline in the colour of its area: `--outline-match same` sews every piece of a line in the thread of the colour area it lies in or borders (green on the green leaf, pink on the pink petal) instead of one black thread, right after that colour with the same thread, so there is no extra thread change. A line on the border of two colours takes the colour sewn later, so that area cannot cover it. A bold `--line` (triple, chain) makes a same-colour line stand out. `--outline-match darker` uses a deeper shade of the thread instead, sewn at the end (one more thread change per colour). The lines of each colour are joined by bridges, and the longest of those become trims while `--max-trims` allows. Works in `both` and `cross-outline` (the "Cross-stitch with outline" style uses `same` with triple stitch).
 
 ```
-py svg2pes.py flower.svg --mode cross-outline --outline-match darker
+py svg2pes.py flower.svg --mode cross-outline --outline-match same --line triple
 ```
 
 ## SVGs without the standard layers
