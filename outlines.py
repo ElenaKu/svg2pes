@@ -327,10 +327,13 @@ def node_xy(n):
     return np.array(n[-2:], float) if len(n) == 3 else np.array(n, float)
 
 
-def add_bridges(G, max_mm, ppmm, cuts=0, cut_min=VISIBLE_BRIDGE):
+def add_bridges(G, max_mm, ppmm, cuts=0, cut_min=VISIBLE_BRIDGE, hide=None):
     """join the pieces of G by the shortest straight bridges (minimum spanning tree), none
     longer than max_mm. cuts: leave out up to this many of the longest bridges over cut_min
-    (each becomes a jump with trim instead of a visible straight line)"""
+    (each becomes a jump with trim instead of a visible straight line).
+    hide(a, b): given, a bridge longer than cut_min is only made where hide finds a covered
+    path for it (the thread follows that path); the others are left out (jump with trim),
+    whatever cuts says"""
     comps = list(nx.connected_components(G))
     if len(comps) < 2:
         return 0, comps
@@ -364,12 +367,18 @@ def add_bridges(G, max_mm, ppmm, cuts=0, cut_min=VISIBLE_BRIDGE):
             parent[x] = parent[parent[x]]; x = parent[x]
         return x
     chosen = []
+    paths = {}
     for key, (dist, a, b) in sorted(best.items(), key=lambda kv: kv[1][0]):
         ra, rb = find(key[0]), find(key[1])
         if ra != rb:
+            if hide is not None and dist > cut_min * ppmm:
+                path = hide(P[a] / ppmm, P[b] / ppmm)
+                if path is None:
+                    continue
+                paths[(a, b)] = np.asarray(path, float) * ppmm
             parent[ra] = rb
             chosen.append((a, b))
-    if cuts > 0:
+    if cuts > 0 and hide is None:
         long_ = sorted((i for i, (a, b) in enumerate(chosen) if np.hypot(*(P[a] - P[b])) > cut_min * ppmm),
                        key=lambda i: -np.hypot(*(P[chosen[i][0]] - P[chosen[i][1]])))[:cuts]
         chosen = [c for i, c in enumerate(chosen) if i not in set(long_)]
@@ -380,7 +389,9 @@ def add_bridges(G, max_mm, ppmm, cuts=0, cut_min=VISIBLE_BRIDGE):
         if na is None or nbn is None:
             continue
         pa, pb = node_xy(na), node_xy(nbn)
-        G.add_edge(na, nbn, pts=np.vstack([pa, pb]), bridge=True)
+        mid = paths.get((a, b))
+        mid = mid[1:-1] if mid is not None and len(mid) > 2 else np.zeros((0, 2))
+        G.add_edge(na, nbn, pts=np.vstack([pa, mid, pb]), bridge=True)
         nb += 1
     return nb, list(nx.connected_components(G))
 
@@ -692,13 +703,14 @@ def build_graph(args):
     return dict(G=G, mask=mask, skel=skel, labels=labels, n_labels=n_labels, w_mm=w_mm, h_mm=h_mm, ppmm=ppmm)
 
 
-def sew_graph(args, g, G, thread=(0, 0, 0), name='Black'):
+def sew_graph(args, g, G, thread=(0, 0, 0), name='Black', hide=None, start_xy=None):
     """route and stitch the lines of G (the whole graph of build_graph(), or a part of it) in one
-    thread: pat, stitch_pts, stats, mask. G is changed (bridges are added)"""
+    thread: pat, stitch_pts, stats, mask. G is changed (bridges are added).
+    hide: see add_bridges (long bridges only where covered); start_xy: start near this point (mm)"""
     ppmm, mask, skel, labels, n_labels = g['ppmm'], g['mask'], g['skel'], g['labels'], g['n_labels']
     w_mm, h_mm = g['w_mm'], g['h_mm']
     n_pieces0 = nx.number_connected_components(G)
-    nbr, comps = add_bridges(G, args.bridge, 1.0, getattr(args, 'bridge_cuts', 0))
+    nbr, comps = add_bridges(G, args.bridge, 1.0, getattr(args, 'bridge_cuts', 0), hide=hide)
     # running-stitch points per edge (shared by every pass -> same holes)
     for u, v, k, d in G.edges(keys=True, data=True):
         d['spts'] = stitches_for(d['pts'], args.stitch, args.min_stitch, args.tol, 40)
@@ -708,7 +720,7 @@ def sew_graph(args, g, G, thread=(0, 0, 0), name='Black'):
         b = v if a == u else u
         d['free'] = (G.degree(a) == 1, G.degree(b) == 1)
     cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
-    runs = route(G, comps, (cx, cy), getattr(args, 'passes', 1))
+    runs = route(G, comps, (cx, cy) if start_xy is None else start_xy, getattr(args, 'passes', 1))
 
     pat = pe.EmbPattern()
     tcol = (int(thread[0]) << 16) | (int(thread[1]) << 8) | int(thread[2])

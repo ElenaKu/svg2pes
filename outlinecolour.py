@@ -188,11 +188,14 @@ def _bridge_lengths(H, bridge_mm):
     return [float(np.hypot(*(d['pts'][-1] - d['pts'][0]))) for _, _, d in H2.edges(data=True) if d.get('bridge')]
 
 
-def build(args, rgb, mask_f, palette_hex, cuts=0, rank=None):
+def build(args, rgb, mask_f, palette_hex, cuts=0, rank=None, hides=None, starts=None):
     """the outlines layer split by the colour areas: [(thread rgb, pat, stitch_pts, stats, mask), ...]
     in the order of palette_hex. rgb/mask_f: the render of the colour areas in the same frame.
     rank: sewing order of each colour; given, a line on the border of two colours takes the one sewn
-    later (its outline is sewn with that colour, so the other area cannot cover it)"""
+    later (its outline is sewn with that colour, so the other area cannot cover it).
+    hides: {colour index: hide(a, b)} - a bridge longer than outlines.VISIBLE_BRIDGE is only made
+    where it can run hidden (see outlines.add_bridges), every other one is a trim; starts:
+    {colour index: (x, y) mm} where that colour's outline starts (nearest line point)"""
     g = outlines.build_graph(args)
     sh = g['mask'].shape
     lbl = label_map(rgb, mask_f, palette_hex)
@@ -209,8 +212,10 @@ def build(args, rgb, mask_f, palette_hex, cuts=0, rank=None):
         return int(lbl[r, c])
     parts = split_by_colour(g['G'], colour_at, len(palette_hex))
     # the trims left in the budget cut the longest visible bridges, wherever they are
+    hides = hides or {}
+    starts = starts or {}
     per = {c: 0 for c in parts}
-    if cuts > 0:
+    if cuts > 0 and not hides:
         lens = sorted(((L, c) for c, H in parts.items() for L in _bridge_lengths(H, args.bridge)
                        if L > outlines.VISIBLE_BRIDGE), reverse=True)
         for L, c in lens[:cuts]:
@@ -225,7 +230,8 @@ def build(args, rgb, mask_f, palette_hex, cuts=0, rank=None):
         if tone == 'darker':
             col = darker(col)
         a = argparse.Namespace(**vars(args)); a.bridge_cuts = per[c]
-        pat, sp, st, _ = outlines.sew_graph(a, g, parts[c], thread=col, name='Outline ' + common.hex_color(col))
+        pat, sp, st, _ = outlines.sew_graph(a, g, parts[c], thread=col, name='Outline ' + common.hex_color(col),
+                                            hide=hides.get(c), start_xy=starts.get(c))
         run = []
         for x, y, kd in sp + [(0, 0, 'jump')]:
             if kd in ('jump', 'start', 'bridge') and len(run) > 1:
@@ -289,6 +295,16 @@ def append(args, pat, sp, ti, stats, rgb, mask_f, cuts=0):
     return lines_all, tot
 
 
+def _split(path, max_len):
+    """the points of a polyline with long segments split, none longer than max_len"""
+    out = [np.asarray(path[0], float)]
+    for a, b in zip(path[:-1], path[1:]):
+        a = np.asarray(a, float); b = np.asarray(b, float)
+        n = max(1, int(np.ceil(np.hypot(*(b - a)) / max_len)))
+        out += [a + (b - a) * t / n for t in range(1, n + 1)]
+    return out
+
+
 def _blocks(pat):
     """the stitches of pat cut at its colour changes: [[stitch, ...], ...] (END dropped)"""
     import pyembroidery as pe
@@ -324,7 +340,23 @@ def sew_inside(args, pat, sp, ti, stats, rgb, mask_f, max_trims=0):
     # one trim to reach each colour's outline: the rest of the budget cuts long bridges
     cuts = max(0, max_trims - stats['jumps'] - len(seen)) if max_trims else 0
     a = argparse.Namespace(**vars(args)); a.outline_match = 'same'
-    parts = build(a, rgb, mask_f, seen, cuts, rank=rank)
+    U = 10.0
+    ox, oy = stats['width_mm'] / 2 + 1.0, stats['height_mm'] / 2 + 1.0
+    # crosses (cross-outline): a long bridge or the way from the crosses to the outline runs
+    # hidden under the crosses sewn later, like the travel between crosses, or becomes a trim -
+    # never a straight line across the design
+    grid = getattr(args, 'cross_grid', None)
+    hides, starts = {}, {}
+    if grid is not None:
+        import crossstitch
+        budget = 8 * float(getattr(args, 'cross_travel', 10.0) or 10.0)
+        for c, h in enumerate(seen):
+            hides[c] = crossstitch.under_later(grid, h, budget) or (lambda a_, b_: None)
+            blk = blocks[last[h]]
+            ends = [s_ for s_ in blk if (s_[2] & pe.COMMAND_MASK) == pe.STITCH]
+            if ends:
+                starts[c] = (ends[-1][0] / U + ox, ends[-1][1] / U + oy)
+    parts = build(a, rgb, mask_f, seen, cuts, rank=rank, hides=hides, starts=starts)
     by_hex = {common.hex_color(col): (pat_o, sp_o, st_o, m) for col, pat_o, sp_o, st_o, m in parts}
     tot = dict(jumps=0, trims=0, total_mm=0.0, bridges=0, bridge_mm=0.0, double_mm=0.0, runs=0)
     lines_all = np.zeros(rgb.shape[:2], bool)
@@ -343,17 +375,36 @@ def sew_inside(args, pat, sp, ti, stats, rgb, mask_f, max_trims=0):
             pat_o, sp_o, st_o, m = by_hex.pop(h)
             body = [list(s_) for s_ in pat_o.stitches if (s_[2] & pe.COMMAND_MASK) != pe.END]
             first = next(s_ for s_ in body if (s_[2] & pe.COMMAND_MASK) == pe.STITCH)
-            if blk:
-                new.append([blk[-1][0], blk[-1][1], pe.TRIM])
-            new.append([first[0], first[1], pe.JUMP])
+            c_i = seen.index(h)
+            path = None
+            if c_i in starts and c_i in hides:
+                a_ = np.array(starts[c_i]); b_ = np.array([first[0] / U + ox, first[1] / U + oy])
+                if np.hypot(*(b_ - a_)) <= outlines.VISIBLE_BRIDGE:
+                    path = np.array([a_, b_])
+                else:
+                    path = hides[c_i](a_, b_)
+            if path is not None:
+                # on from the last cross to the outline: under crosses sewn later, no trim
+                while new and (new[-1][2] & pe.COMMAND_MASK) == pe.TRIM:
+                    new.pop()
+                for q in _split(path, 2.5)[1:]:
+                    new.append([(q[0] - ox) * U, (q[1] - oy) * U, pe.STITCH])
+                tot['hidden_mm'] = tot.get('hidden_mm', 0.0) + float(np.hypot(*np.diff(path, axis=0).T).sum())
+            else:
+                if blk:
+                    new.append([blk[-1][0], blk[-1][1], pe.TRIM])
+                new.append([first[0], first[1], pe.JUMP])
+                tot['jumps'] += 1; tot['trims'] += 1
             new.extend(body)
-            tot['jumps'] += 1; tot['trims'] += 1
             for kk in ('jumps', 'trims', 'total_mm', 'bridges', 'bridge_mm', 'double_mm', 'runs'):
                 tot[kk] += st_o.get(kk, 0)
             # preview: after the last stitch of this colour
             k = pidx[h]
             at = max((i for i, t in enumerate(ti) if t == k), default=len(ti) - 1) + 1
-            add = [(sp_o[0][0], sp_o[0][1], 'jump')] + list(sp_o) if sp_o else []
+            if path is not None:
+                add = [(float(q[0]), float(q[1]), 'travel') for q in _split(path, 2.5)[1:]] + list(sp_o[1:])
+            else:
+                add = [(sp_o[0][0], sp_o[0][1], 'jump')] + list(sp_o) if sp_o else []
             sp[at:at] = add; ti[at:at] = [k] * len(add)
             lines = cv2.resize(m.astype(np.uint8), (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_AREA) > 0
             rgb[lines] = common.parse_hex(h)
