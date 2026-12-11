@@ -1,20 +1,23 @@
 @echo off
-rem Converts every SVG in a folder to PES in cross-stitch mode with 4 thread colours.
-rem The PES (and a preview PNG) is saved next to each SVG, named <name>_cross.pes.
+rem Converts every SVG in a folder to machine cross-stitch:
+rem   all 5 cross-stitch styles x the numbers of colours you type x hoops 4x5 and 5x7,
+rem   in every format (PES, DST, JEF, EXP, VP3, XXX, PEC).
+rem For drawing.svg the results go into the folder "drawing" next to it,
+rem one subfolder per format (drawing\PES, drawing\DST, ...) plus drawing\preview.
 rem
 rem Usage:
-rem   cross_folder.bat                 - the folder the bat is run from
-rem   cross_folder.bat "D:\my svgs"    - that folder (or drag a folder onto the bat)
+rem   cross_folder.bat                       - the folder the bat is run from; asks for the colours
+rem   cross_folder.bat "D:\my svgs"          - that folder (or drag a folder onto the bat)
+rem   cross_folder.bat "D:\my svgs" 3 4 6    - that folder, 3, 4 and 6 colours, no question
 rem
 rem Change these lines if needed:
-set "SVG2PES=%~dp0..\svg2pes.py"
-set "COLORS=4"
+set "SVG2PES_DIR=%~dp0.."
+set "HOOPS=4x5 5x7"
 
-setlocal enabledelayedexpansion
-if not exist "%SVG2PES%" set "SVG2PES=%~dp0svg2pes.py"
-if not exist "%SVG2PES%" set "SVG2PES=D:\svg2pes\svg2pes.py"
-if not exist "%SVG2PES%" (
-    echo svg2pes.py not found. Edit the SVG2PES line at the top of this bat.
+setlocal
+if not exist "%SVG2PES_DIR%\svg2pes.py" set "SVG2PES_DIR=D:\svg2pes"
+if not exist "%SVG2PES_DIR%\svg2pes.py" (
+    echo svg2pes.py not found. Edit the SVG2PES_DIR line at the top of this bat.
     pause
     exit /b 1
 )
@@ -27,14 +30,15 @@ if not exist "%DIR%\" (
     exit /b 1
 )
 
-set /a OK=0, FAIL=0
-for %%F in ("%DIR%\*.svg") do (
-    echo.
-    echo === %%~nxF
-    py "%SVG2PES%" "%%~fF" --style cross --colors %COLORS%
-    if errorlevel 1 (set /a FAIL+=1) else (set /a OK+=1)
-)
+set "COLORS="
+:args
+shift
+if "%~1"=="" goto asked
+set "COLORS=%COLORS% %~1"
+goto args
+:asked
+if "%COLORS%"=="" set /p "COLORS=Numbers of thread colours, separated by spaces (e.g. 3 4 6) [4]: "
+if "%COLORS%"=="" set "COLORS=4"
 
-echo.
-echo Done: !OK! converted, !FAIL! failed.
+py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --colors %COLORS% --hoops %HOOPS%
 pause
