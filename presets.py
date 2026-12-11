@@ -35,7 +35,8 @@ STYLES = [
     dict(id='fluffy', kind='svg', name='Fluffy fill, chain outline',
          about='Dense fluffy satin colour with ragged fur-like edges, outlined in chain stitch; '
                'black areas in fluffy black satin.',
-         options=dict(mode='both', white_inside='sew', hand_style='satin', hand_stitch=4.0, base='light', random_satin='strong',
+         options=dict(mode='both', white_inside='sew', ink_fill='skip', hand_style='satin', hand_stitch=4.0, base='light',
+                      random_satin='strong',
                       line='chain', line_width=1.0, fill='auto')),
     dict(id='colour-only', kind='svg', name='Colour only, no outline',
          about='Soft long-and-short colour over a light base; the black lines and spots are covered by the '
