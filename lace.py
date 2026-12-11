@@ -13,8 +13,11 @@ the design gets rows of little star-stitch "pearls":
             short travel stitches along the edge of the area (covered later by
             the border). Pieces of one colour close together are joined by a
             stitch; farther apart: trim.
-  border    the outlines layer as narrow satin (--lace-border satin, default),
-            running stitch (run) or not at all (none), in --outline-color.
+  border    the outlines layer in --outline-color: filigree satin that swells in
+            the middle of every line and ends in sharp points (--lace-border
+            filigree, default for drawings), a triple-stitch cord (triple,
+            default for simple frames), narrow satin (satin), running stitch
+            (run) or not at all (none).
   pearls    rows of star-stitch pearls (--pearl-size mm) along the outer edge
             of the whole design: one row just inside the border (in
             --outline-color) and one just outside it (in --pearl-color).
@@ -82,7 +85,8 @@ def shape_file(path):
     return path, None
 
 
-BORDERS = ('auto', 'triple', 'satin', 'run', 'none')
+BORDERS = ('auto', 'filigree', 'triple', 'satin', 'run', 'none')
+FILIGREE_WIDTH = 1.3     # filigree border: widest satin, mm (--lace-border-width changes it)
 PEARL_ROWS = ('auto', 'both', 'inner', 'outer', 'none')
 PEARL_PATTERNS = ('alternate', 'even')
 SMALL_PEARL = 0.6    # alternate pattern: every other pearl is this fraction of --pearl-size
@@ -99,12 +103,14 @@ def add_arguments(ap):
     g.add_argument('--no-lace-ties', dest='lace_ties', action='store_false',
                    help='lace mode: do not tie every other crossing of the net with a small bar')
     g.add_argument('--lace-border', choices=BORDERS, default='auto',
-                   help='how the outlines layer is sewn in lace mode: triple = bold triple-stitch cord, '
+                   help='how the outlines layer is sewn in lace mode: filigree = dense satin that swells '
+                        'in the middle of every line and narrows to sharp points at its ends (like '
+                        'hand-digitised filigree scrolls), triple = bold triple-stitch cord, '
                         'satin = narrow satin cord, run = running stitch, none = not at all, auto = triple '
-                        'for a simple frame (outlines little longer than the outer edge), running stitch for '
-                        'detailed line art (default)')
-    g.add_argument('--lace-border-width', type=float, default=1.2,
-                   help='width of the satin border, mm (default 1.2)')
+                        'for a simple frame (outlines little longer than the outer edge), filigree satin for '
+                        'drawings (default)')
+    g.add_argument('--lace-border-width', type=float, default=None,
+                   help='width of the satin border, mm (default 1.2; filigree: widest part, default 1.3)')
     g.add_argument('--pearl-rows', choices=PEARL_ROWS, default='auto',
                    help='rows of star-stitch pearls along the outer edge of the design: both = one inside '
                         'and one outside the border, inner, outer, none; auto = outer (default)')
@@ -402,7 +408,9 @@ def build(args):
     gap = max(0.0, float(args.pearl_gap))
     rows = 'outer' if args.pearl_rows == 'auto' else args.pearl_rows
     border = args.lace_border
-    bw = float(args.lace_border_width) if border == 'satin' else 0.7 if border in ('triple', 'auto') else 0.4
+    fw = float(args.lace_border_width or FILIGREE_WIDTH)
+    bw = (float(args.lace_border_width or 1.2) if border == 'satin' else fw if border == 'filigree'
+          else 0.7 if border in ('triple', 'auto') else 0.4)
     groups = handfill.fill_groups(args.input, args.fills_layer)
     opolys = []
     if border != 'none':
@@ -443,9 +451,14 @@ def build(args):
         a2.line = line
         a2.line_width = bw
         a2.fill = 'none'
+        if line == 'filigree':
+            # dense tapered satin; every line twice: the first pass is its underlay
+            # and the travel between lines hides under the satin
+            a2.line = 'taper'
+            a2.passes = 2
         return outlines.build(a2)
     if opolys:
-        out_pat, sp_o, st_o, mask_o = outline(border if border in ('satin', 'triple') else 'run')
+        out_pat, sp_o, st_o, mask_o = outline(border if border in ('satin', 'triple', 'filigree') else 'run')
         omask = cv2.resize(mask_o.astype(np.uint8), (W, H), interpolation=cv2.INTER_AREA) > 0
     # silhouette of the whole design: colours + outlines, small gaps closed, holes filled
     sil = (cl >= 0) | omask
@@ -462,20 +475,22 @@ def build(args):
         # a simple frame (outlines hardly longer than the outer edge): satin cord;
         # detailed line art stays running stitch (satin over every line is too heavy)
         perim = sum(p.length for p in sil_polys) or 1.0
-        border = 'triple' if st_o['total_mm'] <= 1.6 * perim else 'run'
-        if border == 'triple':
-            out_pat, sp_o, st_o, mask_o = outline('triple')
-            omask = cv2.resize(mask_o.astype(np.uint8), (W, H), interpolation=cv2.INTER_AREA) > 0
-        else:
-            bw = 0.4
-            edge_out, edge_in = 0.0, line_c + bw / 2
+        border = 'triple' if st_o['total_mm'] <= 1.6 * perim else 'filigree'
+        if border == 'filigree':
+            bw = fw
+            edge_out = max(0.0, bw / 2 - line_c)
+            edge_in = line_c + bw / 2
             d_out = edge_out + 0.15 + d / 2
             d_in = edge_in + 0.15 + d / 2
+        out_pat, sp_o, st_o, mask_o = outline(border)
+        omask = cv2.resize(mask_o.astype(np.uint8), (W, H), interpolation=cv2.INTER_AREA) > 0
     # the net stops under the inner pearls (or under the border)
     keep_out = None
     if sil_polys:
         from shapely.ops import unary_union
-        reach = (d_in - 0.2) if rows in ('both', 'inner') else max(edge_in - 0.3, 0.0)
+        # (filigree satin narrows where lines meet: the net goes on under it there)
+        e_in = (line_c + 0.25 * bw) if border == 'filigree' else edge_in
+        reach = (d_in - 0.2) if rows in ('both', 'inner') else max(e_in - 0.3, 0.0)
         if reach > 0:
             keep_out = unary_union([p.exterior.buffer(reach) for p in sil_polys])
 
@@ -486,6 +501,7 @@ def build(args):
                  width_mm=w_mm, height_mm=h_mm, palette=[])
     # joining stitches between pieces of one colour: hidden under the border (sewn
     # later) costs little; across the open net or bare fabric they would show
+    # (filigree satin is at least as wide as the drawn line, so all of the line hides)
     hidden = ndi.binary_erosion(omask, iterations=1) if border in ('satin', 'triple') else omask
     cost = np.full(cl.shape, np.inf)
     cost[sil] = 40.0

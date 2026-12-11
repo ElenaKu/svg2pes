@@ -73,7 +73,8 @@ CHOICE_LABELS = {
              'crewel': 'crewel: long-and-short along the form, knots, stem-stitch outlines',
              'jacobean': 'à la Jacobean: every part in its own stitch (trellis, seeding, brick, fishbone, knots...)',
              'lace': 'lace: tied diamond net, cord border, big and small pearls along the edge'},
-    'lace_border': {'auto': 'auto: triple-stitch cord for a simple frame, running stitch for detailed drawings',
+    'lace_border': {'auto': 'auto: triple-stitch cord for a simple frame, filigree satin for drawings',
+                    'filigree': 'filigree satin: swells in the middle, sharp points at the ends',
                     'triple': 'triple-stitch cord', 'satin': 'narrow satin cord', 'run': 'running stitch',
                     'none': 'none'},
     'pearl_pattern': {'alternate': 'big and small in turn', 'even': 'all the same size'},
@@ -117,6 +118,7 @@ CHOICE_LABELS = {
     'line': {'run': 'running stitch', 'triple': 'triple stitch', 'stem': 'stem stitch, like a twisted cord',
              'chain': 'chain stitch: a row of small loops', 'satin': 'narrow satin',
              'satin-var': 'variable-width satin', 'filigree': 'filigree: sparse satin, like in scrolls',
+             'taper': 'tapered satin: dense, swells in the middle, sharp points at the ends',
              'zigzag': 'zigzag', 'feather': 'feather stitch',
              'blanket': 'blanket stitch', 'wave': 'wave'},
 }

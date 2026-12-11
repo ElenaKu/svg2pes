@@ -19,6 +19,12 @@ the last one, so the jump-free route is unchanged.
            at free ends; like the scrolls of hand-digitised filigree designs.
            Lines the route passes twice get the satin on the last pass, so
            the travel run underneath is hidden (best with --passes 2)
+  taper    filigree satin: dense, glossy satin about --line-width wide (more
+           where the drawn line is thicker) that swells in the middle of a
+           line and narrows to a sharp point at every free end (scrolls, leaf
+           tips), short stitches on the inside of tight curves; like the
+           satin scrolls of hand-digitised filigree designs (with --passes 2
+           the first pass is the underlay and the travel hides under it)
   zigzag   open zig-zag (--line-width wide, --deco-step apart)
   feather  feather / herringbone: short branches alternating left and right
   blanket  blanket stitch: spikes to one side at every step
@@ -29,9 +35,16 @@ import numpy as np
 
 import randsatin
 
-LINE_STYLES = ('run', 'triple', 'stem', 'chain', 'satin', 'satin-var', 'filigree', 'zigzag', 'feather', 'blanket', 'wave')
+LINE_STYLES = ('run', 'triple', 'stem', 'chain', 'satin', 'satin-var', 'filigree', 'taper', 'zigzag', 'feather', 'blanket', 'wave')
 
 FILIGREE_SCALE = 2.5     # filigree is this many times --line-width wide
+TAPER_SPACING = 0.18     # taper satin: needle points this far apart along the line (0.36 mm per side)
+TAPER_PULL = 0.15        # taper satin: a little wider (satin pulls in), mm
+TAPER_MAX = 6.0          # taper satin: widest column, mm
+TAPER_POINT = 0.05       # taper satin: width at a free end (share of full width): a sharp point
+TAPER_CORNER = 75.0      # taper satin: a turn sharper than this (degrees) is a pointed corner
+TAPER_JOIN = 0.45        # ... and where the line meets other lines
+TAPER_BLOB = 2.6         # taper: ink thicker than this (mm) is a spot, filled instead of a column
 
 
 def _resample(p, step):
@@ -190,6 +203,100 @@ def chain(p, width=1.0, stitch=0.7):
     return clean
 
 
+def taper_satin(p, width=1.5, width_at=None, scale=1.0, free0=False, free1=False,
+                spacing=TAPER_SPACING):
+    """filigree satin along polyline p: dense satin that swells to `width` mm in the
+    middle of the line and narrows towards its ends, to a sharp point at a free
+    end (scroll, leaf tip) and to about half width where it meets other lines.
+    width_at(x, y) * scale (the drawn line thickness, scaled so that the median
+    line is 1.0) makes thicker drawn lines wider. Short stitches where the inside
+    of a tight curve gets crowded. Needle points without p[0], ending at p[-1]."""
+    p = np.asarray(p, float)
+    # a sharp corner (a leaf tip drawn as one line) is a point of both columns
+    # that meet there, like two strokes of a pen, not a fan of stitches around it
+    cuts = _corners(p, TAPER_CORNER)
+    if cuts:
+        out, a = [], 0
+        for k, b in enumerate(cuts + [len(p) - 1]):
+            out += taper_satin(p[a:b + 1], width, width_at, scale,
+                               free0 if a == 0 else True, free1 if b == len(p) - 1 else True, spacing)
+            a = b
+        return out
+    q, s, L = _resample(p, spacing)
+    if L < 0.5 or len(q) < 3:
+        return list(p[1:])
+    nrm = _normals(q, 5)
+    if width_at is not None:
+        rel = np.clip(np.array([width_at(x, y) for x, y in q]) * scale, 0.7, 1.3)
+        if len(rel) > 11:   # smooth (skeleton junctions read too thick)
+            rel = ndi_median(rel, 11)
+            k = np.ones(7) / 7
+            rel = np.convolve(np.pad(rel, 7, mode='edge'), k, 'same')[7:-7]
+    else:
+        rel = np.ones(len(q))
+    # swelling: a ramp from each end; short lines are one leaf shape, long ones
+    # keep their full width between the ramps
+    ramp = min(max(3.0 * width, 4.0), L / 2)
+    f = np.ones_like(s)
+    for free, d in ((free0, s), (free1, L - s)):
+        lo = TAPER_POINT if free else TAPER_JOIN
+        t = np.clip(d / ramp, 0, 1)
+        f = np.minimum(f, lo + (1 - lo) * np.sin(t * math.pi / 2) ** 0.7)
+    w = np.clip(width * rel * f + TAPER_PULL * (f > 0.3), 0.15, TAPER_MAX)
+    out = []
+    last = {1: None, -1: None}
+    short = {1: False, -1: False}
+    for i in range(1, len(q) - 1):
+        side = 1 if i % 2 else -1
+        end = q[i] + nrm[i] * side * w[i] / 2
+        prev = last[side]
+        # short stitches: on the inside of a tight curve the stitch ends crowd
+        # together; every other one there stops at 55 % of the width
+        if prev is not None and w[i] > 0.8 and np.hypot(*(end - prev)) < 0.55 * 2 * spacing and not short[side]:
+            end = q[i] + nrm[i] * side * w[i] / 2 * 0.55
+            short[side] = True
+        else:
+            short[side] = False
+            last[side] = end
+        out.append(end)
+    out.append(q[-1])
+    return out
+
+
+def _corners(p, max_turn_deg, near=0.4, min_piece=1.0):
+    """indices of the points of polyline p where it turns by more than
+    max_turn_deg degrees within `near` mm, at least min_piece mm from the ends
+    and from each other"""
+    if len(p) < 3:
+        return []
+    seg = np.hypot(*np.diff(p, axis=0).T)
+    cl = np.concatenate([[0], np.cumsum(seg)])
+    L = cl[-1]
+    out = []
+    for i in range(1, len(p) - 1):
+        if cl[i] < min_piece or L - cl[i] < min_piece or (out and cl[i] - cl[out[-1]] < min_piece):
+            continue
+        a = np.searchsorted(cl, cl[i] - near)
+        a = min(max(0, a), i - 1)
+        b = min(np.searchsorted(cl, cl[i] + near), len(p) - 1)
+        b = max(b, i + 1)
+        u, v = p[i] - p[a], p[b] - p[i]
+        nu, nv = np.hypot(*u), np.hypot(*v)
+        if nu < 1e-9 or nv < 1e-9:
+            continue
+        turn = math.degrees(math.acos(max(-1.0, min(1.0, float(u @ v) / (nu * nv)))))
+        if turn > max_turn_deg:
+            if out and cl[i] - cl[out[-1]] < near * 2:
+                continue
+            out.append(i)
+    return out
+
+
+def ndi_median(w, k):
+    from scipy.ndimage import median_filter
+    return median_filter(w, size=k, mode='nearest')
+
+
 def decorate(p, style, width=1.5, step=1.5, width_at=None, width_scale=1.0,
              free0=False, free1=False):
     """needle points (without p[0]) for one traversal of line piece p"""
@@ -213,6 +320,8 @@ def decorate(p, style, width=1.5, step=1.5, width_at=None, width_scale=1.0,
     if style == 'satin-var':
         return satin_column(p, width, width_at=width_at, scale=width_scale, wmin=0.5,
                             wmax=max(width * 1.8, 1.0), free0=free0, free1=free1, taper=True)
+    if style == 'taper':
+        return taper_satin(p, width=width, width_at=width_at, scale=width_scale, free0=free0, free1=free1)
     if style == 'filigree':
         return satin_column(p, width * FILIGREE_SCALE, spacing=0.45, width_at=width_at,
                             scale=width_scale, wmin=0.8, wmax=max(width * FILIGREE_SCALE * 1.5, 1.5),
