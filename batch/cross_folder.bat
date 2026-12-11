@@ -13,6 +13,8 @@ rem
 rem Change these lines if needed:
 set "SVG2PES_DIR=%~dp0.."
 set "HOOPS=4x5 5x7"
+rem conversions at the same time: 0 = one per processor core
+set "JOBS=0"
 
 setlocal
 if not exist "%SVG2PES_DIR%\svg2pes.py" set "SVG2PES_DIR=D:\svg2pes"
@@ -40,5 +42,5 @@ goto args
 if "%COLORS%"=="" set /p "COLORS=Numbers of thread colours, separated by spaces (e.g. 3 4 6) [4]: "
 if "%COLORS%"=="" set "COLORS=4"
 
-py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --colors %COLORS% --hoops %HOOPS%
+py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --colors %COLORS% --hoops %HOOPS% --jobs %JOBS%
 pause
