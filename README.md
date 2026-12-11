@@ -501,6 +501,13 @@ Useful options:
 - `--outline-source auto|strokes|ink|edges`: how to make the outlines when the SVG has no `outlines` layer
 - `--save-layers out.svg`: also save the reorganized SVG
 
+## Converting a whole folder on Windows
+
+`batch/cross_folder.bat` converts every SVG in a folder to PES in cross-stitch mode
+(`--style cross --colors 4`); each PES and its preview PNG are saved next to the SVG as
+`<name>_cross.pes`. Run it in the folder with the SVGs, or give the folder as an argument
+(or drag the folder onto the bat). The number of colours is set by the `COLORS` line at the top.
+
 ## Developer tools (not part of the site)
 
 - `python devtools/variants_ui.py` opens a local page: pick drawings (files or a folder), tick the variants,
