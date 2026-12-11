@@ -1,6 +1,6 @@
 @echo off
 rem Converts every SVG in a folder to machine cross-stitch:
-rem   all 5 cross-stitch styles x the numbers of colours you type x hoops 4x5 and 5x7,
+rem   all 5 cross-stitch styles x the numbers of colours you type x hoops 4x4 and 5x7,
 rem   in every format (PES, DST, JEF, EXP, VP3, XXX, PEC).
 rem For drawing.svg the results go into the folder "drawing" next to it,
 rem one subfolder per format (drawing\PES, drawing\DST, ...) plus drawing\preview.
@@ -12,7 +12,7 @@ rem   cross_folder.bat "D:\my svgs" 3 4 6    - that folder, 3, 4 and 6 colours, 
 rem
 rem Change these lines if needed:
 set "SVG2PES_DIR=%~dp0.."
-set "HOOPS=4x5 5x7"
+set "HOOPS=4x4 5x7"
 rem conversions at the same time: 0 = one per processor core
 set "JOBS=0"
 

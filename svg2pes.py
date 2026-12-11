@@ -83,7 +83,7 @@ def build_parser():
                     help='also save the reorganized SVG (with background / fills / outlines layers) here')
     ap.add_argument('--size', type=float, default=95.0, help='longest side, mm (4x4" hoop = 100 mm field; default 95)')
     ap.add_argument('--fit-hoop', metavar='HOOP', default=None,
-                    help='set --size so the drawing fills this hoop in one hooping: 4x4, 4x5, 5x7, 6x10, 8x8, 8x12 '
+                    help='set --size so the drawing fills this hoop in one hooping: 4x4, 5x7, 6x10, 8x8, 8x12 '
                          'or the field in mm, e.g. 100x130 (long side of the design along the long side of the hoop, '
                          '2.5 mm free on every side)')
     ap.add_argument('--stitch', type=float, default=3.0, help='max running stitch length, mm (default 3.0)')

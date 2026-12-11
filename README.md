@@ -505,7 +505,7 @@ Useful options:
 
 `batch/cross_folder.bat` converts every SVG in a folder to machine cross-stitch in all five
 cross-stitch styles (`cross`, `cross-big`, `cross-small`, `cross-outline`, `cross-lines`), for each
-number of thread colours you type (e.g. `3 4 6`), for the 4x5" and 5x7" hoops, in every format
+number of thread colours you type (e.g. `3 4 6`), for the 4x4" and 5x7" hoops, in every format
 (PES, DST, JEF, EXP, VP3, XXX, PEC). The results of `drawing.svg` go into a folder `drawing` next to
 it, one subfolder per format plus `preview`:
 
@@ -520,7 +520,7 @@ with the SVGs (it asks for the numbers of colours), drag a folder onto it, or gi
 colours as arguments: `cross_folder.bat "D:\my svgs" 3 4 6`. The bat calls `batch/cross_batch.py`,
 which runs several conversions at once.
 
-Each design is fitted to its hoop with `--fit-hoop` (4x4, 4x5, 5x7, 6x10, 8x8, 8x12 or a field in
+Each design is fitted to its hoop with `--fit-hoop` (4x4, 5x7, 6x10, 8x8, 8x12 or a field in
 mm): the size is set so the drawing fills the field, its long side along the long side of the
 hoop, 2.5 mm free on every side.
 
