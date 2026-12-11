@@ -59,8 +59,8 @@ STYLES = [
          about='Machine cross-stitch with 1.5 mm crosses: more detail, lighter crosses.',
          options=dict(mode='cross', white_inside='sew', cross=1.5)),
     dict(id='cross-outline', kind='svg', name='Cross-stitch with outline',
-         about='The lines of the drawing in bold triple stitch, each in a darker shade of the colour it lies on '
-               '(dark green on green, dark pink on pink), sewn right after that colour.',
+         about='The lines of the drawing in triple running stitch (fine stem stitch on crosses under 2 mm), each in '
+               'a darker shade of the colour it lies on (dark green on green, dark pink on pink), sewn right after that colour.',
          options=dict(mode='cross-outline', white_inside='sew', outline_match='darker', line='triple')),
     dict(id='cross-lines', kind='svg', name='Lines of crosses',
          about='Only the lines of the drawing, one cross wide.',
