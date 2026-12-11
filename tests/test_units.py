@@ -359,3 +359,11 @@ def test_gradient_fills_are_kept_when_layers_are_made(tmp_path):
     items, _, _ = layers.read(str(svg))
     cols = [it.fill for it in items]
     assert cols == [(253, 193, 216), (128, 0, 128), (0, 0, 0)]
+
+
+def test_site_options_are_converter_options():
+    # every option the page shows must be accepted by svg2pes.convert()
+    import core
+    import svg2pes
+    opts = svg2pes.default_options()
+    assert [o['name'] for o in core.option_schema() if o['name'] not in opts] == []
