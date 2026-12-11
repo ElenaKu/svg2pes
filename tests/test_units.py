@@ -341,3 +341,21 @@ def test_outline_match_both_modes():
     pat, sp, ti, stats, mask, rgb = crossstitch.build_with_outlines(args)
     lines = [p['hex'] for p in stats['palette'] if p.get('outline')]
     assert len(lines) >= 2
+
+
+def test_gradient_fills_are_kept_when_layers_are_made(tmp_path):
+    # a traced drawing: gradient paths inside groups of their flat colour, no outlines layer;
+    # the reorganized copy must keep them (they were dropped: a pink flower centre came out bare)
+    import layers
+    svg = tmp_path / 'g.svg'
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+        '<defs><linearGradient id="a"><stop offset="0" stop-color="#ff0000"/>'
+        '<stop offset="1" stop-color="#0000ff"/></linearGradient>'
+        '<linearGradient id="b" href="#a"/></defs>'
+        '<g id="fills"><g fill="#fdc1d8"><path fill="url(#a)" d="M10 10H40V40H10Z"/></g>'
+        '<path fill="url(#b)" d="M50 50H90V90H50Z"/>'
+        '<path fill="#000000" d="M0 0H5V100H0Z"/></g></svg>')
+    items, _, _ = layers.read(str(svg))
+    cols = [it.fill for it in items]
+    assert cols == [(253, 193, 216), (128, 0, 128), (0, 0, 0)]

@@ -491,6 +491,7 @@ def build(args):
     cost[sil] = 40.0
     cost[cl >= 0] = 8.0
     cost[hidden] = 1.0
+    areas = {}
     for c in order:
         m = cl == c
         if not m.any():
@@ -526,6 +527,9 @@ def build(args):
             runs.append(dict(pts=run, locked=False))
         if runs:
             blocks.append((tuple(int(v) for v in palette[c]), f'Lace {len(blocks) + 1}', runs))
+            # area of each thread colour: the trim budget (budget.py) may let a speck colour go
+            hx = common.hex_color(palette[c])
+            areas[hx] = areas.get(hx, 0.0) + float(m.sum()) / (ppmm * ppmm)
     oc = common.parse_hex(args.outline_color)
     if out_pat is not None:
         cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
@@ -585,6 +589,9 @@ def build(args):
             merged.append(b)
     blocks = merged
     pat, sp, ti = write(blocks, w_mm, h_mm, stats)
+    for b, p in zip(blocks, stats['palette']):
+        if b[1].startswith('Lace '):
+            p['area_mm2'] = round(areas.get(p['hex'], 0.0), 1)
     rgb = np.full(cl.shape + (3,), 255, np.uint8)
     for c in range(len(palette)):
         rgb[cl == c] = palette[c]
