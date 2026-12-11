@@ -1,7 +1,7 @@
 """cross_batch.py - every SVG in a folder in all cross-stitch styles, several numbers of
 thread colours, two hoops and every machine format (used by cross_folder.bat).
 
-    py batch/cross_batch.py FOLDER --colors 3 4 6 [--hoops 4x5 5x7] [--formats pes dst ...]
+    py batch/cross_batch.py FOLDER --colors 3 4 6 [--hoops 4x4 5x7] [--formats pes dst ...]
 
 For drawing.svg the results go into FOLDER/drawing/, one subfolder per format:
     drawing/PES/drawing_cross_4col_5x7.pes
@@ -82,7 +82,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('folder', nargs='?', default='.', help='folder with the SVG files (default: current)')
     ap.add_argument('--colors', type=int, nargs='+', default=[4], help='numbers of thread colours, e.g. 3 4 6')
-    ap.add_argument('--hoops', nargs='+', default=['4x5', '5x7'], help='hoops (default 4x5 5x7)')
+    ap.add_argument('--hoops', nargs='+', default=['4x4', '5x7'], help='hoops (default 4x4 5x7)')
     ap.add_argument('--formats', nargs='+', choices=list(pesio.FORMATS), default=list(pesio.FORMATS),
                     help='output formats (default: all)')
     ap.add_argument('--jobs', '--workers', dest='jobs', type=int, default=0,
