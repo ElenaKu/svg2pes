@@ -503,10 +503,26 @@ Useful options:
 
 ## Converting a whole folder on Windows
 
-`batch/cross_folder.bat` converts every SVG in a folder to PES in cross-stitch mode
-(`--style cross --colors 4`); each PES and its preview PNG are saved next to the SVG as
-`<name>_cross.pes`. Run it in the folder with the SVGs, or give the folder as an argument
-(or drag the folder onto the bat). The number of colours is set by the `COLORS` line at the top.
+`batch/cross_folder.bat` converts every SVG in a folder to machine cross-stitch in all five
+cross-stitch styles (`cross`, `cross-big`, `cross-small`, `cross-outline`, `cross-lines`), for each
+number of thread colours you type (e.g. `3 4 6`), for the 4x5" and 5x7" hoops, in every format
+(PES, DST, JEF, EXP, VP3, XXX, PEC). The results of `drawing.svg` go into a folder `drawing` next to
+it, one subfolder per format plus `preview`:
+
+```
+drawing\PES\drawing_cross_4col_5x7.pes
+drawing\DST\drawing_cross_4col_5x7.dst
+drawing\preview\drawing_cross_4col_5x7.png
+```
+
+"Lines of crosses" is sewn in one colour, so it is made once per hoop. Run the bat in the folder
+with the SVGs (it asks for the numbers of colours), drag a folder onto it, or give the folder and
+colours as arguments: `cross_folder.bat "D:\my svgs" 3 4 6`. The bat calls `batch/cross_batch.py`,
+which runs several conversions at once.
+
+Each design is fitted to its hoop with `--fit-hoop` (4x4, 4x5, 5x7, 6x10, 8x8, 8x12 or a field in
+mm): the size is set so the drawing fills the field, its long side along the long side of the
+hoop, 2.5 mm free on every side.
 
 ## Developer tools (not part of the site)
 

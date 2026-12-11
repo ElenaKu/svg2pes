@@ -49,7 +49,7 @@ import raster
 import svg2pes
 
 OPTION_DESTS = ('hoopings', 'hoop', 'hoop_margin', 'hoop_overlap', 'tiles', 'tile_seam')
-HOOPS = {'4x4': (100.0, 100.0), '5x7': (130.0, 180.0), '6x10': (160.0, 260.0),
+HOOPS = {'4x4': (100.0, 100.0), '4x5': (100.0, 130.0), '5x7': (130.0, 180.0), '6x10': (160.0, 260.0),
          '8x8': (200.0, 200.0), '8x12': (200.0, 300.0)}
 MARK_ARM = 2.0          # mm, arm of a "+" registration mark
 MARK_IN = 2.0           # mm, how far past the overlap a mark sits inside the next part
@@ -64,7 +64,7 @@ def add_arguments(ap):
                         'printable plan (sewing order, where the hoop goes, how to check the position). '
                         '--size is then the size of the whole design; charts keep crosses of --cross mm')
     g.add_argument('--hoop', default='4x4',
-                   help='hoop for --hoopings: 4x4, 5x7, 6x10, 8x8, 8x12 or the field in mm, e.g. 100x100 '
+                   help='hoop for --hoopings: 4x4, 4x5, 5x7, 6x10, 8x8, 8x12 or the field in mm, e.g. 100x100 '
                         '(default 4x4)')
     g.add_argument('--hoop-margin', type=float, default=5.0,
                    help='--hoopings: free space left on every side of each part inside the hoop field, mm, '
@@ -95,6 +95,33 @@ def parse_hoop(text):
     if w < 20 or h < 20:
         raise SystemExit('--hoop: the field must be at least 20 x 20 mm')
     return w, h
+
+
+FIT_MARGIN = 2.5        # mm left free on every side when a design is fitted to one hoop (95 mm in 4x4)
+
+
+def fit_size(args, src, hoop):
+    """--fit-hoop: the --size (longest side, mm) that makes the drawing fill the hoop field,
+    its long side along the long side of the hoop, FIT_MARGIN mm free on every side.
+    The frame is the one the mode scales by: the layers it sews."""
+    import handfill
+    import layers
+    field = sorted(parse_hoop(hoop), reverse=True)
+    polys = []
+    for name in layers.needed_layers(args.mode, args.layer, args.fills_layer):
+        if name == args.fills_layer:
+            polys += [p for _, ps in handfill.fill_groups(src, name) for p in ps]
+        else:
+            try:
+                polys += list(raster.outline_polygons(src, name)[0])
+            except SystemExit:
+                pass
+    if not polys:
+        return args.size
+    allp = np.vstack(polys)
+    w, h = allp.max(0) - allp.min(0)
+    long_, short = max(w, h), max(min(w, h), 1e-9)
+    return float(min(field[0] - 2 * FIT_MARGIN, (field[1] - 2 * FIT_MARGIN) * long_ / short))
 
 
 # ----------------------------------------------------------------------------
