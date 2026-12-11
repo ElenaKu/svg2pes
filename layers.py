@@ -59,12 +59,22 @@ def _style(el):
     return d
 
 
-def _color(v):
-    """(r, g, b) or None for none / gradients / unknown"""
+def _color(v, paints=None, plain=None):
+    """(r, g, b) or None for none / unknown. A gradient fill url(#id) takes the
+    plain colour inherited from the parent (a traced drawing puts each gradient
+    path in a group of its flat colour), else the gradient's mean stop colour
+    from paints ({id: rgb}); without either it is None"""
     if v is None:
         return None
     v = v.strip()
-    if v in ('none', 'transparent', '') or v.startswith('url('):
+    if v.startswith('url('):
+        if plain is not None:
+            c = _color(plain)
+            if c is not None:
+                return c
+        m = re.match(r'url\(\s*[\'"]?#([^)\'"\s]+)', v)
+        return (paints or {}).get(m.group(1)) if m else None
+    if v in ('none', 'transparent', ''):
         return None
     from svgelements import Color
     try:
@@ -121,6 +131,57 @@ class Item:
         return abs(a)
 
 
+def _paints(root):
+    """{gradient id: (r, g, b)}: the offset-weighted mean of its stop colours
+    (following href to a gradient that holds the stops)"""
+    grads = {}
+    for el in root.iter():
+        if common.local_tag(el.tag) in ('linearGradient', 'radialGradient') and el.get('id'):
+            grads[el.get('id')] = el
+    out = {}
+
+    def stops(el, seen):
+        st = []
+        for s in el:
+            if common.local_tag(s.tag) != 'stop':
+                continue
+            sty = _style(s)
+            for part in (s.get('style') or '').split(';'):
+                if ':' in part:
+                    k, v = part.split(':', 1)
+                    sty[k.strip()] = v.strip()
+            c = _color(sty.get('stop-color', s.get('stop-color', 'black')))
+            if c is None:
+                continue
+            o = _num((s.get('offset') or '0').strip().rstrip('%'), 0.0)
+            if (s.get('offset') or '').strip().endswith('%'):
+                o /= 100.0
+            st.append((min(1.0, max(0.0, o)), c))
+        if not st:
+            ref = el.get('{http://www.w3.org/1999/xlink}href') or el.get('href') or ''
+            if ref.startswith('#') and ref[1:] in grads and ref[1:] not in seen:
+                return stops(grads[ref[1:]], seen | {ref[1:]})
+        return st
+
+    for gid, el in grads.items():
+        st = stops(el, {gid})
+        if not st:
+            continue
+        if len(st) == 1:
+            out[gid] = st[0][1]
+            continue
+        st.sort(key=lambda t: t[0])
+        # each stop colour holds half the span to its neighbours (ends: to 0 / 1)
+        w = []
+        for i, (o, _) in enumerate(st):
+            lo = 0.0 if i == 0 else (st[i - 1][0] + o) / 2
+            hi = 1.0 if i == len(st) - 1 else (o + st[i + 1][0]) / 2
+            w.append(max(hi - lo, 1e-6))
+        rgb = np.average(np.array([c for _, c in st], float), axis=0, weights=w)
+        out[gid] = tuple(int(round(v)) for v in rgb)
+    return out
+
+
 def read(svg_path):
     """(items in painting order, canvas (x0, y0, w, h) or None, root element)"""
     from svgelements import Path, Matrix, Rect, Circle, Ellipse, Polygon, Polyline, SimpleLine
@@ -128,6 +189,7 @@ def read(svg_path):
              'polyline': Polyline, 'line': SimpleLine}
     root = ET.parse(svg_path).getroot()
     items = []
+    paints = _paints(root)
 
     def walk(el, m, st, layers):
         tag = common.local_tag(el.tag)
@@ -137,6 +199,10 @@ def read(svg_path):
         if own.get('display') == 'none':
             return
         st = dict(st)
+        for k in ('fill', 'stroke'):
+            # the last plain colour above: what a gradient paint falls back to
+            if st.get(k) is not None and not st[k].strip().startswith('url('):
+                st['_plain_' + k] = st[k]
         st.update({k: v for k, v in own.items() if k in INHERITED and v != 'inherit'})
         t = el.get('transform')
         if t:
@@ -154,10 +220,10 @@ def read(svg_path):
             if p is not None and len(p):
                 p = p * m
                 p.reify()                         # apply the transform to the points (as_subpaths ignores it)
-                fill = _color(st.get('fill', 'black'))          # SVG default fill is black
+                fill = _color(st.get('fill', 'black'), paints, st.get('_plain_fill'))   # SVG default fill is black
                 if tag in ('line', 'polyline'):
                     fill = None if tag == 'line' else fill
-                stroke = _color(st.get('stroke'))
+                stroke = _color(st.get('stroke'), paints, st.get('_plain_stroke'))
                 op = _num(own.get('opacity'), 1.0)
                 if fill is not None and op * _num(own.get('fill-opacity'), 1.0) < 0.05:
                     fill = None
