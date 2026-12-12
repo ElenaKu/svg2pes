@@ -24,9 +24,9 @@ SALE_OUTLINE = dict(SALE, mode='cross-outline', outline_match='off', outline_col
 
 
 SKETCH = dict(mode='both', clean_svg=True, colors=5, hand_style='hatch', spacing=0.75, hand_stitch=2.5,
-              travel_under='none', white_inside='empty', outline_match='off', outline_color='#3b3230', line='run',
-              stitch=2.5, min_stitch=1.0, min_drop=1.0, simplify=0.35, pearl=0, tie_len=1.0, drop_short=0.9,
-              max_trims=20)
+              travel_under='short', white_inside='empty', outline_match='off', outline_color='#3b3230', line='run',
+              stitch=2.2, min_stitch=1.0, min_drop=1.0, simplify=0.06, smooth=14.0, tol=0.07, pearl=0,
+              tie_len=1.0, drop_short=0.9, max_trims=20)
 
 STYLES = [
     dict(id='lines', kind='svg', name='Line drawing',

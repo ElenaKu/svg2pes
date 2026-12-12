@@ -57,6 +57,8 @@ BASES = {
 BASE_TONES = {'same': 0.0, 'lighter': 12.0, 'darker': -12.0}   # CIELAB L shift of the base thread
 
 MAX_VISIBLE_TRAVEL = 3.0   # mm of travel on top of sewn colours / bare fabric before a trim is better
+SHORT_UNDER_COST = 1.51    # --travel-under short: travel cost under the outlines, marks those pixels
+MAX_UNDER_TRAVEL = 8.0     # --travel-under short: mm of travel under one outline before a trim is better
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('fills_layer', 'colors', 'hand_style', 'angle', 'spacing', 'hand_stitch',
@@ -87,10 +89,11 @@ def add_arguments(ap):
                    help='pieces closer than this, mm, are joined by a stitch instead of a jump+trim (default 2)')
     g.add_argument('--no-hidden-travel', dest='hidden_travel', action='store_false',
                    help='do not run travel stitches under colours sewn later (more trims)')
-    g.add_argument('--travel-under', choices=['all', 'lines', 'none'], default='all',
+    g.add_argument('--travel-under', choices=['all', 'lines', 'short', 'none'], default='all',
                    help='where travel between pieces of a colour may hide: all = under colours sewn later and '
                         'under the outlines (default); lines = only under the outlines sewn on top (light, open '
-                        'fills such as hatch do not cover a thread); none = nowhere: pieces more than a few mm '
+                        'fills such as hatch do not cover a thread); short = only short hops of up to 4 mm under '
+                        'one outline; none = nowhere: pieces more than a few mm '
                         'apart get a trim, no thread runs beside a line or over another colour')
     g.add_argument('--outline-color', default='#000000',
                    help='thread colour of the outlines in --mode both (default #000000)')
@@ -481,6 +484,7 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluf
         cost = np.where(R, 1.0 + 3.0 * np.minimum(dt, 2.0), fr.rotate(tcost, cval=np.inf))
     lbl, _ = ndi.label(np.isfinite(cost))
     visible = ~R & (cost >= 5.0) & np.isfinite(cost)    # over sewn colours or bare fabric
+    short_under = ~R & (cost == SHORT_UNDER_COST)        # --travel-under short: under a line, briefly
     boxes = ndi.find_objects(lbl)
 
     def vpos(j):
@@ -569,6 +573,8 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluf
         pi = path.astype(int)
         if visible[pi[:, 0], pi[:, 1]].sum() * h > MAX_VISIBLE_TRAVEL:
             return None, None             # would show as a long stray line: jump instead
+        if short_under[pi[:, 0], pi[:, 1]].sum() * h > MAX_UNDER_TRAVEL:
+            return None, None
         uv = np.c_[fr.u0 + path[:, 1] * h, fr.v0 + path[:, 0] * h]
         uv = outlines.rdp(outlines.smooth(uv, 1.0) if len(uv) > 3 else uv, 0.12)
         return tgt[best], uv
@@ -696,6 +702,46 @@ def order_runs(runs, start):
 # ----------------------------------------------------------------------------
 # 5. build
 # ----------------------------------------------------------------------------
+def interleave_base(base_runs, runs, m, tcost, ppmm, pos):
+    """base and hand stitches of one colour, piece by piece: the base of a piece, then its hand
+    stitches, then the next piece. Runs are joined by travel inside the colour (the hand stitches
+    cover it) or where tcost allows; only the rest are trims. All bases first and then all hand
+    stitches would cross every piece twice and double the trims."""
+    lab, _ = ndi.label(m, structure=np.ones((3, 3)))
+    h, w = m.shape
+
+    def pid(r):
+        x, y = r[0][0], r[0][1]
+        return int(lab[min(h - 1, max(0, int(y * ppmm))), min(w - 1, max(0, int(x * ppmm)))])
+
+    groups = {}
+    for i, rs in enumerate((base_runs, runs)):
+        for r in rs:
+            groups.setdefault(pid(r), ([], []))[i].append(r)
+    out, p, left = [], tuple(pos), set(groups)
+
+    def dist(g):
+        return min(math.hypot(r[e][0] - p[0], r[e][1] - p[1]) for r in groups[g][0] + groups[g][1] for e in (0, -1))
+    while left:
+        g = min(left, key=dist)
+        left.discard(g)
+        seq = []
+        for part in groups[g]:
+            if part:
+                part = order_runs(part, p)
+                seq += part
+                p = tuple(part[-1][-1][:2])
+        for r in seq:
+            if out:
+                link = _link(out[-1][-1][:2], r[0][:2], m, tcost, ppmm)
+                if link is not None:
+                    out[-1] = out[-1] + [(x, y, 'travel') for x, y in link[1:-1]] + \
+                        [(r[0][0], r[0][1], 'travel')] + list(r[1:])
+                    continue
+            out.append(list(r))
+    return out
+
+
 def _link(a, b, mask, tcost, ppmm):
     """travel path (x, y mm points) from a to b inside mask (cheap: hidden under the hand
     stitches of the same colour) or where tcost allows; None when it would show"""
@@ -713,6 +759,8 @@ def _link(a, b, mask, tcost, ppmm):
     path = np.array(mcp.traceback(pb), float)
     pi = path.astype(int)
     if (cost[pi[:, 0], pi[:, 1]] >= 5.0).sum() / ppmm > MAX_VISIBLE_TRAVEL:
+        return None
+    if (cost[pi[:, 0], pi[:, 1]] == SHORT_UNDER_COST).sum() / ppmm > MAX_UNDER_TRAVEL:
         return None
     xy = np.c_[(path[:, 1] + 0.5) / ppmm, (path[:, 0] + 0.5) / ppmm]
     xy = outlines.rdp(outlines.smooth(xy, 1.0) if len(xy) > 3 else xy, 0.12)
@@ -912,7 +960,11 @@ def build(args):
                 tcost[later] = 1.5        # under colours sewn later: hidden, cheap
             else:                         # light fills (sketch) do not hide a thread: visible
                 tcost[later] = 6.0
-            if under is not None and getattr(args, 'travel_under', 'all') != 'none':
+            tu = getattr(args, 'travel_under', 'all')
+            if under is not None and tu == 'short':
+                # a short hop (a few mm) under one line of the outline sewn on top
+                tcost[under] = np.minimum(tcost[under], SHORT_UNDER_COST)
+            elif under is not None and tu != 'none':
                 tcost[under] = np.minimum(tcost[under], 1.5)   # under the outlines sewn last: hidden too
         later_set = set(order[ti + 1:])
         col = tuple(int(v) for v in palette[c])
@@ -947,20 +999,7 @@ def build(args):
             emit_block(base_runs, bcol, f'Thread {ti + 1} base', area, later_set | {c}, 'base')
             base_runs = []
         if base_runs:
-            base_runs = order_runs(base_runs, state['pos'])
-            runs = order_runs(runs, base_runs[-1][-1][:2]) if runs else []
-            if runs:
-                # join the base to the hand stitches in the same thread: travel inside this colour
-                # (the hand stitches cover it) or under later colours, else a trim
-                link = _link(base_runs[-1][-1][:2], runs[0][0][:2], m, tcost, ppmm)
-                if link is not None:
-                    joined = base_runs[-1] + [(x, y, 'travel') for x, y in link[1:-1]] + \
-                        [(runs[0][0][0], runs[0][0][1], 'travel')] + runs[0][1:]
-                    runs = base_runs[:-1] + [joined] + runs[1:]
-                else:
-                    runs = base_runs + runs
-            else:
-                runs = base_runs
+            runs = interleave_base(base_runs, runs, m, tcost, ppmm, state['pos'])
         else:
             runs = order_runs(runs, state['pos'])
         emit_block(runs, col, f'Thread {ti + 1}', area, later_set)

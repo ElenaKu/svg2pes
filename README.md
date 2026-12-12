@@ -305,9 +305,10 @@ drawing has none (`--clean-rose-lines`). `py sketchprep.py in.svg out.svg --size
 cleaned SVG.
 
 The `sketch` style: cleaned drawing, 5 colours as light hatching (0.75 mm rows, 2.5 mm stitches,
-no underlay; colour thread never travels over other colours or beside lines - it is trimmed
-instead, `--travel-under none`), then all lines in one dark graphite running stitch (2.5 mm,
-simplified 0.35 mm and smoothed, no pearls), with extra lines along the shade borders inside the
+no underlay; colour thread never travels over other colours, only short hops of up to 8 mm under
+one line of the outline, `--travel-under short`, else a trim), then all lines in one dark graphite
+running stitch (2.2 mm, shorter on bends so the thread stays within 0.07 mm of the curve,
+strongly smoothed: `--smooth 14 --simplify 0.06 --tol 0.07`, no pearls), with extra lines along the shade borders inside the
 roses (petals), ties of 1 mm, no stitch under 0.9 mm. On the "romantic" drawings: 2 100 - 3 900
 stitches, 6 threads, 19 - 25 trims.
 
@@ -315,7 +316,8 @@ Two variants of the sketch: `sketch-tatami` adds a soft tatami under the hatchin
 `--base light --base-spacing 0.55`): solid velvety colours, no stripes in the roses, about 1.5x the
 stitches. `sketch-crosshatch` hatches the colours twice, +45 and -45 degrees, rows 1.1 mm apart
 (`--angle 45 --spacing 1.1 --base light --base-angle -45 --base-spacing 1.1`): like light
-cross-stitch with smooth edges. Petal lines are added to every warm flower colour (red, pink, pale
+cross-stitch with smooth edges. With a base layer every colour piece gets its base and then its
+hatching before the next piece (base everywhere first would cross every piece twice and double the trims). Petal lines are added to every warm flower colour (red, pink, pale
 pink, peach: a* > 8, chroma > 12, hue -30 to 75 degrees).
 
 `--fabric light|dark|#rrggbb` (every mode): on light fabric (default) white areas of the drawing are
