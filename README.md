@@ -23,7 +23,7 @@ py presets.py                                            # list the styles and t
 | `painted` | Painted, with outline: Soft long-and-short colour over a light base, then the black lines in running stitch. |
 | `fluffy` | Fluffy fill, chain outline: Dense fluffy satin colour with ragged fur-like edges, outlined in chain stitch; black areas in fluffy black satin. |
 | `colour-only` | Colour only, no outline: Soft long-and-short colour over a light base; the black lines and spots are covered by the colour around them. |
-| `storybook` | Storybook sketch: Every part hatched with even rows of short running stitches along its own length, fabric showing between the rows, and a thin dark blue running-stitch outline. Like a storybook illustration or a coloured redwork sketch. |
+| `storybook` | Storybook sketch: Every part hatched with even rows of short running stitches along its own length, fabric showing between the rows, and a crisp dark blue triple-stitch (bean) outline. Like a storybook illustration or a coloured redwork sketch. |
 | `crewel` | Crewel: Long-and-short stitches following the shapes, French knots in round centres, stem-stitch outlines. Takes a minute or two. |
 | `jacobean` | À la Jacobean: Every thread colour in its own filling (trellis, seeding, brick, waves, knots...): all areas of one colour look the same, the colours differ. Satin outlines. |
 | `cross` | Cross-stitch: The colours as a grid of bold machine crosses, 2 mm each. |

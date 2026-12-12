@@ -57,6 +57,9 @@ STYLES = {
 SHAPE_ELONG = 1.35
 SHAPE_STEP = 10.0         # directions rounded to this many degrees (parts sharing one are hatched together)
 SHAPE_MIN_PART = 4.0      # mm2: smaller pieces of a colour join the part next to them
+STORY_PULL = 0.25         # mm storybook rows reach past the edge of their area (pull compensation)
+STORY_UNDERLAP = 0.8      # mm the colours reach past the middle of a black line (under the outline)
+STORY_SMOOTH = 0.35       # mm: colour borders smoothed (no jagged steps inside a petal)
 
 # base layer sewn under the hand stitches (--base): row spacing, stitch length, mm
 BASES = {
@@ -291,7 +294,7 @@ def label_map(groups, size_mm, ppmm, k, min_area, grow, seed, bbox=None, under_p
             cl[under] = near[under]
             empty = cl < 0
             dist, (iy, ix) = ndi.distance_transform_edt(empty, return_indices=True)
-            fill = empty & under & (dist <= 0.5 * ppmm)
+            fill = empty & under & (dist <= STORY_UNDERLAP * ppmm)
         else:
             empty = cl < 0
             dist, (iy, ix) = ndi.distance_transform_edt(empty, return_indices=True)
@@ -434,7 +437,7 @@ def _drop_close(run):
     return clean
 
 
-def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluffy=False, reach=None):
+def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluffy=False, reach=None, tidy=False):
     """route one colour. mask: bool image (y,x). Returns list of runs; each run is a
     list of (x_mm, y_mm, kind) with kind in run/conn/travel; runs are separated by
     jump+trim.
@@ -456,6 +459,8 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluf
     h = fr.h
     inset = 0.15
     ragged = min(0.6, 0.25 + jitter)
+    if tidy:        # storybook: even row ends that reach a little past the edge (pull compensation)
+        inset, ragged = 0.0, 0.0
     # rows
     step = spacing / h
     nrows = int(fr.nv / step)
@@ -805,6 +810,21 @@ def fill_white_inside(cl, palette, under, ppmm, min_area):
     return cl, palette
 
 
+def smooth_labels(cl, sigma):
+    """colour label map with smooth borders: every sewn pixel takes the colour that is
+    strongest around it (blurred masks), so jagged steps between two colours become
+    smooth curves; bare fabric stays where it was"""
+    cols = [c for c in np.unique(cl) if c >= 0]
+    if len(cols) < 2 or sigma <= 0:
+        return cl
+    best = np.full(cl.shape, -1.0); out = cl.copy()
+    for c in cols:
+        f = ndi.gaussian_filter((cl == c).astype(np.float32), sigma)
+        take = (f > best) & (cl >= 0)
+        out[take] = c; best[take] = f[take]
+    return out
+
+
 def shape_parts(m, under, ppmm):
     """split colour mask m into parts: pieces of the colour separated by the lines sewn on
     top (under) or by bare fabric; tiny pieces join the part next to them. Returns
@@ -840,7 +860,8 @@ def part_angle(piece, default):
     return (a + 90.0) % 180.0 - 90.0
 
 
-def hatch_by_shape(m, under, default_angle, shape, ppmm, spacing, L, jitter, max_connect, rng, tcost, line_core=None):
+def hatch_by_shape(m, under, default_angle, shape, ppmm, spacing, L, jitter, max_connect, rng, tcost, line_core=None,
+                   tidy=False, sewn=None):
     """hatch_color with its own row direction for every part of colour mask m (along the
     part's length); the runs of all parts are chained, joined by hidden travel where it
     can hide, otherwise left for a trim"""
@@ -863,7 +884,11 @@ def hatch_by_shape(m, under, default_angle, shape, ppmm, spacing, L, jitter, max
     for a, ids in sorted(groups.items()):
         gm = np.isin(lab, ids)
         tc = np.where(m & ~gm, edge + 1.0, np.inf if tcost is None else tcost)
-        runs += hatch_color(gm, Frame(a, shape, ppmm), spacing, L, jitter, max_connect, rng, tc)
+        if tidy:
+            # pull compensation: the rows reach a little past the edge of their part, over the
+            # neighbour colour or under the outline, never out onto the bare fabric
+            gm = ndi.binary_dilation(gm, iterations=max(1, int(round(STORY_PULL * ppmm)))) & sewn
+        runs += hatch_color(gm, Frame(a, shape, ppmm), spacing, L, jitter, max_connect, rng, tc, tidy=tidy)
     runs = [r for r in runs if len(r) >= 2]
     if len(runs) < 2:
         return runs
@@ -913,6 +938,8 @@ def build(args):
                                                white_inside=white_inside(args))
     if hidden_under:
         under = None        # nothing is sewn on top: no seam handling for an outline layer
+    if args.hand_style == 'storybook':
+        cl = smooth_labels(cl, STORY_SMOOTH * ppmm)
     rng = np.random.default_rng(args.seed)
     fr = Frame(args.angle, cl.shape, ppmm)
     # light to dark (CIELAB L), so dark details end up on top
@@ -1047,7 +1074,7 @@ def build(args):
                 base_runs = [[(x, y, 'base' if k == 'run' else k) for x, y, k in r] for r in base_runs if len(r) >= 2]
         if getattr(args, 'hatch_dir', 'fixed') == 'shape':
             runs = hatch_by_shape(m, under, args.angle, cl.shape, ppmm, spacing, L, jitter, args.max_connect, rng,
-                                  tcost, line_core)
+                                  tcost, line_core, tidy=args.hand_style == 'storybook', sewn=cl >= 0)
         else:
             runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng, tcost, fluffy=True, reach=reach)
         runs = [r for r in runs if len(r) >= 2]

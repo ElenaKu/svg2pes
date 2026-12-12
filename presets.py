@@ -43,10 +43,10 @@ STYLES = [
          options=dict(mode='handfill', white_inside='sew', hand_style='longshort', base='light', under_lines='fill')),
     dict(id='storybook', kind='svg', name='Storybook sketch',
          about='Every part hatched with even rows of short running stitches along its own length, fabric '
-               'showing between the rows, and a thin dark blue running-stitch outline. Like a storybook '
+               'showing between the rows, and a crisp dark blue triple-stitch (bean) outline. Like a storybook '
                'illustration or a coloured redwork sketch.',
          options=dict(mode='both', hand_style='storybook', hatch_dir='shape', colors=6, white_inside='sew',
-                      under_lines='fill', blob_width=6.0, stitch=2.2, outline_color='#28325a')),
+                      under_lines='fill', blob_width=6.0, stitch=2.2, line='triple', outline_color='#28325a')),
     dict(id='crewel', kind='svg', name='Crewel',
          about='Long-and-short stitches following the shapes, French knots in round centres, '
                'stem-stitch outlines. Takes a minute or two.',
