@@ -23,6 +23,7 @@ py presets.py                                            # list the styles and t
 | `painted` | Painted, with outline: Soft long-and-short colour over a light base, then the black lines in running stitch. |
 | `fluffy` | Fluffy fill, chain outline: Dense fluffy satin colour with ragged fur-like edges, outlined in chain stitch; black areas in fluffy black satin. |
 | `colour-only` | Colour only, no outline: Soft long-and-short colour over a light base; the black lines and spots are covered by the colour around them. |
+| `storybook` | Storybook sketch: Every part hatched with even rows of short running stitches along its own length, fabric showing between the rows, and a crisp dark blue triple-stitch (bean) outline. Like a storybook illustration or a coloured redwork sketch. |
 | `crewel` | Crewel: Long-and-short stitches following the shapes, French knots in round centres, stem-stitch outlines. Takes a minute or two. |
 | `jacobean` | À la Jacobean: Every thread colour in its own filling (trellis, seeding, brick, waves, knots...): all areas of one colour look the same, the colours differ. Satin outlines. |
 | `cross` | Cross-stitch: The colours as a grid of bold machine crosses, 2 mm each. |
@@ -82,7 +83,8 @@ py handfill.py flower.svg                                # the same, directly
 | Option | Default | What it does |
 |---|---|---|
 | `--colors` | 4 | Number of thread colours. Similar shades of the fills layer are merged (area-weighted k-means in CIELAB) |
-| `--hand-style` | `longshort` | `longshort`: long-and-short, 0.6 mm rows, stitch about 4.5 mm with uneven ends. `hatch`: hatching, 1 mm rows, 3 mm stitch, the lightest. `satin`: hand satin, 0.45 mm rows, stitch up to 6 mm |
+| `--hand-style` | `longshort` | `longshort`: long-and-short, 0.6 mm rows, stitch about 4.5 mm with uneven ends. `hatch`: hatching, 1 mm rows, 3 mm stitch, the lightest. `satin`: hand satin, 0.45 mm rows, stitch up to 6 mm. `storybook`: 0.8 mm rows of 2 mm running stitches, fabric between them, like a storybook sketch; travel never hides under later colours (the sparse rows would show it), only under the outline |
+| `--hatch-dir` | `fixed` | `fixed`: rows at `--angle` everywhere. `shape`: every part of the drawing (a petal, a leaf, a roof; parts are the colour pieces between the lines) is hatched along its own length; round parts at `--angle` |
 | `--angle` | 60 | Stitch angle from horizontal. Plus: right to left, the top end of the stitch on the left (like `\`). Minus: the other way (`/`) |
 | `--spacing`, `--hand-stitch`, `--jitter` | by style | Row spacing, stitch length, random length irregularity (0–0.6) |
 | `--min-area` | 3 mm² | Colour specks smaller than this merge into the neighbouring colour; holes that small inside a colour are closed |
@@ -93,7 +95,7 @@ py handfill.py flower.svg                                # the same, directly
 | `--base-tone` | `same` | `same`: the base is sewn in the same thread right before the hand stitches, joined by hidden travel (no extra thread change, no extra trim). `lighter` / `darker`: the base gets its own shade, one more thread change per colour |
 | `--base-angle`, `--base-spacing`, `--base-inset` | angle, by base, 0.3 mm | Direction and row spacing of the base; the base stays this far inside each colour so the hand stitches cover its edge. Pieces under 4 mm² get no base |
 | `--white-inside` | `empty` | colour modes (handfill, both, cross, cross-outline, lace): white paper showing inside the design (between painterly strokes, a white petal) is left as bare fabric. `sew`: it is sewn in white thread, so the stitching is even instead of scattered specks. White open to the outside is never sewn. The painted, fluffy, colour-only, cross and lace styles turn it on |
-| `--under-lines` | `empty` | `--mode handfill` only: the black lines and spots of the outlines layer (`--layer`) are not sewn and leave bare fabric. `fill`: the colours around them grow in (up to 1.5 mm, and every enclosed spot fully), so the whole shape is stitched; the design keeps the size of the full drawing |
+| `--under-lines` | `empty` | `--mode both`: `fill` = the black of the drawing is not sewn as a colour; the colours on either side grow in up to the middle of each black line (and 0.5 mm past it), where one thin outline runs (use a wide `--blob-width` so bold lines get a centre line, not two edges). `--mode handfill`: the black lines and spots of the outlines layer (`--layer`) are not sewn and leave bare fabric. `fill`: the colours around them grow in (up to 1.5 mm, and every enclosed spot fully), so the whole shape is stitched; the design keeps the size of the full drawing |
 
 ### À la Jacobean (`--mode jacobean`)
 
