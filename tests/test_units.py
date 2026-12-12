@@ -565,3 +565,18 @@ def test_no_short_stitches_and_cross_ties():
     ties = crossstitch.cross_ties(np.array([(0, 0), (1.06, 1.06)]), True)
     seq = np.array([(0, 0)] + ties + [(1.06, 1.06)])
     assert (np.hypot(*np.diff(seq, axis=0).T) >= 0.5).all()
+
+
+def test_dark_fabric_keeps_white_and_clean_cells():
+    import numpy as np
+    import crossstitch
+    cells = np.array([[0, 0, -1], [1, 1, -1], [2, -1, -1]])
+    pal = [(255, 255, 255), (200, 30, 40), (40, 40, 44)]
+    out = crossstitch.drop_background(cells, pal, None, crossstitch.FABRICS['dark'])
+    assert (out[0, :2] == 0).all()          # white sewn on dark fabric
+    assert out[2, 0] == -1                  # the fabric colour itself is not
+    # near-identical colours merge, a rare colour takes its neighbour, lone specks go
+    cells = np.full((6, 6), -1)
+    cells[:3, :3] = 0; cells[0, 0] = 1; cells[5, 5] = 0
+    out = crossstitch.clean_cells(cells, [(200, 30, 40), (202, 31, 40)], merge_de=5, min_colour=0, min_island=4)
+    assert (out[:3, :3] == 0).all() and out[5, 5] == -1

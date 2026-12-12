@@ -31,6 +31,8 @@ import presets    # noqa: E402
 
 SVG2PES = os.path.join(ROOT, 'svg2pes.py')
 ONE_COLOUR = ('cross-lines',)
+FABRIC = None       # --fabric for every design (set from the command line)
+PLAIN = False       # --plain-preview
 
 
 def cross_styles():
@@ -65,6 +67,10 @@ def run(job, formats):
            '--preview', os.path.join(prev_dir, tag + '.png')]
     if k:
         cmd += ['--colors', str(k), '--shades', shades]
+    if FABRIC:
+        cmd += ['--fabric', FABRIC]
+    if PLAIN:
+        cmd += ['--preview-plain']
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0 or not os.path.exists(pes):
         return tag, (r.stderr or r.stdout).strip().splitlines()[-1:] or ['failed']
@@ -98,10 +104,18 @@ def main():
     ap.add_argument('--hoops', nargs='+', default=['4x4', '5x7'], help='hoops (default 4x4 5x7)')
     ap.add_argument('--formats', nargs='+', choices=list(pesio.FORMATS), default=list(pesio.FORMATS),
                     help='output formats (default: all)')
+    ap.add_argument('--fabric', default='light', metavar='light|dark|#rrggbb',
+                    help='the fabric the designs are for (default light): crosses that would not show on it are '
+                         'left out (on light fabric white, on dark fabric the colours close to it; white is sewn), '
+                         'previews are drawn on it')
+    ap.add_argument('--plain-preview', action='store_true',
+                    help='previews without the line of text and the swatches, cut to the design: ready for a listing')
     ap.add_argument('--jobs', '--workers', dest='jobs', type=int, default=0,
                     help='conversions run at the same time, each in its own process '
                          '(default 0 = one per processor core)')
     a = ap.parse_args()
+    global FABRIC, PLAIN
+    FABRIC, PLAIN = a.fabric, a.plain_preview
     svgs = sorted(glob.glob(os.path.join(os.path.abspath(a.folder), '*.svg')))
     if not svgs:
         raise SystemExit(f'no SVG files in {os.path.abspath(a.folder)}')

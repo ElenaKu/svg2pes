@@ -118,6 +118,9 @@ def build_parser():
     ap.add_argument('--no-underlay', action='store_true', help='no underlay under fills')
     ap.add_argument('--preview', help='preview PNG path (default: <output>_preview.png)')
     ap.add_argument('--no-preview', action='store_true')
+    ap.add_argument('--preview-plain', action='store_true',
+                    help='machine cross-stitch: the preview without the line of text and the colour swatches, cut '
+                         'to the design with a small margin of fabric: a picture ready for a listing')
     threads.add_arguments(ap)
     import handfill
     handfill.add_arguments(ap)

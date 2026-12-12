@@ -45,7 +45,8 @@ class UserError(Exception):
 
 
 # options that are internal to the CLI and never shown in the form
-HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
+HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'preview_plain',
+          'save_layers', 'format',
           'hoop', 'fit_hoop',   # the hoop comes from the page's hoop picker; fit_hoop is CLI only
           'cf_pack', 'cf_formats', 'cf_title',   # the page has its own Creative Fabrica pack panel
           'thread_order',   # the page changes the sewing order of the result (reorder)
@@ -246,6 +247,9 @@ LABELS = {
                       'Light crosses are always sewn exactly on the grid'),
     'cross_min_stitch': ('Shortest stitch, mm', 'No stitch inside the crosses is shorter than this: very short stitches '
                          'break and knot the thread. 0: keep them'),
+    'fabric': ('Fabric', 'The fabric you sew on: light, dark or its colour as #rrggbb. Crosses that would not show '
+               'on it are left out (on light fabric white, on dark fabric the colours close to it) and the preview '
+               'is drawn on it'),
     'cross_background': ('White and background crosses', 'Crosses in white or in the background colour of the drawing look '
                          'like the fabric. Auto: sewn only where crosses of other colours enclose them (a white eye, a '
                          'highlight); sew: all of them'),

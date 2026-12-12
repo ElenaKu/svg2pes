@@ -17,6 +17,8 @@ rem colours without their own thread: merge (nearest thread, one thread per cros
 set "SHADES=merge"
 rem conversions at the same time: 0 = one per processor core
 set "JOBS=0"
+rem fabric: light (white not sewn where it touches the fabric), dark (white sewn) or #rrggbb
+set "FABRIC=light"
 
 setlocal
 if not exist "%SVG2PES_DIR%\svg2pes.py" set "SVG2PES_DIR=D:\svg2pes"
@@ -44,5 +46,5 @@ goto args
 if "%COLORS%"=="" set /p "COLORS=Numbers of thread colours, separated by spaces (e.g. 3 4 6) [4]: "
 if "%COLORS%"=="" set "COLORS=4"
 
-py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --colors %COLORS% --hoops %HOOPS% --shades %SHADES% --jobs %JOBS%
+py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --colors %COLORS% --hoops %HOOPS% --shades %SHADES% --fabric %FABRIC% --jobs %JOBS%
 pause
