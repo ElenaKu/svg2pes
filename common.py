@@ -67,3 +67,17 @@ def cross_passes(args, cell):
     if v not in ('2', '4'):
         raise SystemExit('--cross-passes must be auto, 2 or 4')
     return int(v)
+
+
+def fabric_dark(fabric):
+    """--fabric: True for dark fabric ('dark' or a #rrggbb colour with L* under 50); then the white
+    of the drawing is sewn in white thread instead of being left as bare fabric"""
+    f = str(fabric or 'light').strip().lower()
+    if f in ('light', 'white', ''):
+        return False
+    if f in ('dark', 'black'):
+        return True
+    try:
+        return float(rgb_to_lab(np.array([parse_hex(f)], float))[0][0]) < 50
+    except (ValueError, TypeError):
+        raise SystemExit(f'--fabric: light, dark or #rrggbb, not {fabric!r}')

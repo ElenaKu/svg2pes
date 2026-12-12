@@ -291,6 +291,64 @@ py svg2pes.py flower.svg --mode cross-lines --cross 1.5     # smaller crosses: m
 - with one colour there is nothing to hide travel under, so every separate piece needs a trim. While there are more than `--cross-max-trims` (10), the closest pieces are joined with a short staircase of extra crosses across the gap (up to `--cross-travel` mm, 10);
 - works with `--hoopings` too. A fine, detailed drawing looks coarse in 2 mm crosses: try `--cross 1.5` or a bigger `--size`.
 
+### Sketch style for engraving-and-watercolour drawings (`--style sketch`, `--clean-svg`)
+
+Drawings made for print (fine hatching, hair-thin shadow dashes, white highlights, watercolour
+roses with no ink line) give 20 000+ stitches and tiny stitches at 10 cm. `--clean-svg`
+(sketchprep.py) cleans the drawing first, every threshold in mm of the embroidery:
+white / light cream areas removed (L* > 88), dark grey areas join the lines (L* < 45), dense
+hatching closed into one shape (`--clean-close` 0.45 mm), ink bits under `--clean-ink-area`
+1.5 mm2 or `--clean-ink-size` 2.5 mm dropped, colours reduced to `--colors` (k-means in Lab,
+colour counts twice lightness), colour areas smoothed (gaps < 0.8 mm closed, tails < 0.6 mm cut),
+specks under `--clean-speck` 6 mm2 merged, and a line added round red / pink buds where the
+drawing has none (`--clean-rose-lines`). `py sketchprep.py in.svg out.svg --size 95` saves the
+cleaned SVG.
+
+The `sketch` style: cleaned drawing, 5 colours as light hatching (0.75 mm rows, 2.5 mm stitches,
+no underlay; colour thread never travels over other colours, only short hops of up to 8 mm under
+one line of the outline, `--travel-under short`, else a trim), then all lines in one dark graphite
+running stitch (2.2 mm, shorter on bends so the thread stays within 0.07 mm of the curve,
+strongly smoothed: `--smooth 14 --simplify 0.06 --tol 0.07`, no pearls), with extra lines along the shade borders inside the
+roses (petals), ties of 1 mm, no stitch under 0.9 mm. On the "romantic" drawings: 2 100 - 3 900
+stitches, 6 threads, 19 - 25 trims.
+
+Two variants of the sketch: `sketch-tatami` adds a soft tatami under the hatching (rows 0.55 mm,
+`--base light --base-spacing 0.55`): solid velvety colours, no stripes in the roses, about 1.5x the
+stitches. `sketch-crosshatch` hatches the colours twice, +45 and -45 degrees, rows 1.1 mm apart
+(`--angle 45 --spacing 1.1 --base light --base-angle -45 --base-spacing 1.1`): like light
+cross-stitch with smooth edges. With a base layer every colour piece gets its base and then its
+hatching before the next piece (base everywhere first would cross every piece twice and double the trims). Petal lines are added to every warm flower colour (red, pink, pale
+pink, peach: a* > 8, chroma > 12, hue -30 to 75 degrees).
+
+`--fabric light|dark|#rrggbb` (every mode): on light fabric (default) white areas of the drawing are
+paper and stay bare fabric; on dark fabric they are sewn in white, as a thread of their own
+(`--clean-svg` keeps them, `--cross-drop-white` and `--cross-background auto` leave them in).
+
+### Cross-stitch files for sale (styles `cross-sale`, `cross-sale-outline`, `cross-sale-half`)
+
+Limits for files sold to people with a home single-needle machine and a 4x4" hoop: 6 000 - 12 000
+stitches, 5 - 7 threads, few trims, no stitch shorter than 0.8 mm. The three "for sale" styles
+set these options (each also works on its own):
+
+| option | sale value | what it does |
+|---|---|---|
+| `--cross` | 2.2 | crosses of 2.2 mm: detail in 4x4 without a "pixel mess" |
+| `--cross-passes` | 2 | a double cross: each arm once, 30 - 40% fewer stitches than the bold 4-pass cross |
+| `--cross-overlap` | 0 | crosses in shared holes: no 0.4 mm hops between neighbours |
+| `--shades` | merge | fewer threads take the nearest kept thread, no blends |
+| `--cross-merge-de` | 12 | thread colours closer than Delta E 12 (Lab) become one thread |
+| `--cross-drop-white` | on | no crosses in white / light cream (L* > 88, almost no colour): the fabric shows |
+| `--cross-cover` | 0.6 | a cell gets a cross only when the drawing covers 60% of it: no corners sticking out of leaves |
+| `--cross-min-island` | 4 | pieces of fewer than 4 crosses (8-connected): left out on the edge, else the colour around them |
+| `--cross-max-trims` | 12 | trim budget of the crosses |
+| `--tie-len` | 1.0 | tie-in / tie-off stitches of 1 mm |
+| `--drop-short` | 0.9 | needle points that would make a stitch shorter than 0.9 mm are left out |
+| outline (`-outline`, `-half`) | `--outline-match off --outline-color #3b3230 --line run --stitch 2.5 --simplify 0.5` | all lines in one dark graphite running stitch, sewn last, smoothed (Douglas-Peucker 0.5 mm, then the corners rounded) |
+| `--cross-half` (`-half` only) | auto | light, pastel and grey colours as half crosses (one leg, along the top leg "\\" of the full crosses, 2 passes), the strong colours as full crosses |
+
+`qc.py design.pes` prints stitches, colours, trims and the shortest stitch and says PASS or REVIEW
+(limits: 13 000 stitches, 8 colours, 20 trims, 0.8 mm).
+
 ### Hand cross-stitch charts (Pattern Maker `.xsd`)
 
 A chart saved by Pattern Maker for Cross Stitch (`.xsd`) can be given instead of an SVG, on the command line and on the website. By default it is sewn as machine cross-stitch: one cross per chart cell, in the chart's own thread colours (the threads are listed with their numbers and names).
@@ -568,6 +626,15 @@ which runs several conversions at once.
 Each design is fitted to its hoop with `--fit-hoop` (4x4, 5x7, 6x10, 8x8, 8x12 or a field in
 mm): the size is set so the drawing fills the field, its long side along the long side of the
 hoop, 2.5 mm free on every side.
+
+### Files for sale with a quality check (`sale_folder.bat`)
+
+`batch/sale_folder.bat` (or `cross_batch.py FOLDER --sale`) makes the three "for sale" styles in
+5 colours for the 4x4 hoop (other colours: `sale_folder.bat "D:\my svgs" 4 6`) and checks every
+design: one within the limits goes into `drawing\ready\<FORMAT>\`, one that is not into
+`drawing\review\<FORMAT>\`; previews stay in `drawing\preview\`. `qc.csv` in the folder lists
+every design with its numbers and the reason it is in review. Limits: `--qc-stitches 13000
+--qc-colors 8 --qc-trims 20 --qc-min-stitch 0.8`; `--qc` adds the check to any batch.
 
 ### Looking through the results and deleting variants
 

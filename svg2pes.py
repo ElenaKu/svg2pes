@@ -89,6 +89,21 @@ def build_parser():
     ap.add_argument('--stitch', type=float, default=3.0, help='max running stitch length, mm (default 3.0)')
     ap.add_argument('--min-stitch', type=float, default=1.0, help='shortest stitch used on curves, mm (default 1.0)')
     ap.add_argument('--min-drop', type=float, default=1.0, help='stitches shorter than this are merged where the shape allows, mm')
+    ap.add_argument('--simplify', type=float, default=0.04,
+                    help='Douglas-Peucker tolerance for the lines before they become stitches, mm: corners and '
+                         'wiggles smaller than this are straightened, so there are no tiny stitches and jagged '
+                         'bits (default 0.04 = keep every detail; 0.5 = smooth lines for sale files)')
+    ap.add_argument('--tie-len', type=float, default=0.7,
+                    help='length of the small tie-in / tie-off stitches at the start and end of every thread run, mm '
+                         '(default 0.7; 0.8 or more = no stitch in the file shorter than 0.8 mm)')
+    ap.add_argument('--fabric', default='light',
+                    help='fabric the design is sewn on: light (default), dark, or its colour as #rrggbb. '
+                         'On light fabric white areas of the drawing are paper and are left bare; on dark '
+                         'fabric they are sewn in white thread')
+    ap.add_argument('--drop-short', type=float, default=0.0,
+                    help='at the end, leave out every needle point that would make a stitch '
+                         'shorter than this, mm (the first and last point of every run stay). 0.8 = no tiny '
+                         'stitches that make thread nests or fray the thread (default 0 = off)')
     ap.add_argument('--tol', type=float, default=0.15, help='max deviation of a stitch from the curve, mm')
     ap.add_argument('--bridge', type=float, default=1000.0, help='longest stitched connection between separate pieces, mm. Default: unlimited = no jumps at all. E.g. 1.0 = bridge only invisible gaps, longer gaps become jump+trim')
     ap.add_argument('--blob-width', type=float, default=0.9, help='ink areas wider than this get outlined instead of centre line, mm')
@@ -123,6 +138,8 @@ def build_parser():
     handfill.add_arguments(ap)
     import crossstitch
     crossstitch.add_arguments(ap)
+    import sketchprep
+    sketchprep.add_arguments(ap)
     import crewel
     crewel.add_arguments(ap)
     import jacobean
@@ -219,6 +236,8 @@ def convert(svg_path, **options):
     opts.update(options)
     import randsatin
     randsatin.configure_from(opts)
+    pesio.TIE_MM = float(opts.get('tie_len') or 0.7)
+    pesio.DROP_SHORT = float(opts.get('drop_short') or 0.0)
     import crossstitch
     import chart
     if chart.is_chart(svg_path):
@@ -240,6 +259,14 @@ def convert(svg_path, **options):
                                                                     opts['fills_layer']),
                                      opts['outline_source'])
     try:
+        import sketchprep
+        clean, rep = sketchprep.clean_for(opts, src)
+        if clean:
+            if tmp:
+                os.remove(tmp)
+            tmp = src = clean
+            if rep.get('white_sewn_mm2'):       # dark fabric: white is a thread of its own
+                opts['colors'] = int(opts.get('colors') or 5) + 1
         mod = mode_module(opts['mode'])
         if mod is not None:
             res = mod.convert(src, **opts)
@@ -322,6 +349,8 @@ def main():
 def _main(args):
     import randsatin
     randsatin.configure_from(args)
+    pesio.TIE_MM = float(getattr(args, 'tie_len', 0.7) or 0.7)
+    pesio.DROP_SHORT = float(getattr(args, 'drop_short', 0) or 0.0)
     if (args.hoopings or args.tiles) and args.mode == 'jacobean':
         raise SystemExit('a la Jacobean is sewn in one hooping: leave out --hoopings / --tiles')
     if args.hoopings and args.mode == 'lace':
@@ -365,6 +394,15 @@ def _main(args):
             import hooping
             args.size = hooping.fit_size(args, args.input, args.fit_hoop)
             print(f'--fit-hoop {args.fit_hoop}: size {args.size:.1f} mm on the long side')
+        import sketchprep
+        clean, rep = sketchprep.clean_for(args, args.input)
+        if clean:
+            print(f'--clean-svg: {rep}')
+            if tmp:
+                os.remove(tmp)
+            tmp = args.input = clean
+            if rep.get('white_sewn_mm2'):       # dark fabric: white is a thread of its own
+                args.colors = int(args.colors or 5) + 1
         mod = mode_module(args.mode)
         if mod is not None:
             return mod.run_cli(args)
