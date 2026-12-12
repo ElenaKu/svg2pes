@@ -97,7 +97,7 @@ def build_parser():
                     help='length of the small tie-in / tie-off stitches at the start and end of every thread run, mm '
                          '(default 0.7; 0.8 or more = no stitch in the file shorter than 0.8 mm)')
     ap.add_argument('--drop-short', type=float, default=0.0,
-                    help='cross-stitch modes: at the end, leave out every needle point that would make a stitch '
+                    help='at the end, leave out every needle point that would make a stitch '
                          'shorter than this, mm (the first and last point of every run stay). 0.8 = no tiny '
                          'stitches that make thread nests or fray the thread (default 0 = off)')
     ap.add_argument('--tol', type=float, default=0.15, help='max deviation of a stitch from the curve, mm')
@@ -134,6 +134,8 @@ def build_parser():
     handfill.add_arguments(ap)
     import crossstitch
     crossstitch.add_arguments(ap)
+    import sketchprep
+    sketchprep.add_arguments(ap)
     import crewel
     crewel.add_arguments(ap)
     import jacobean
@@ -231,6 +233,7 @@ def convert(svg_path, **options):
     import randsatin
     randsatin.configure_from(opts)
     pesio.TIE_MM = float(opts.get('tie_len') or 0.7)
+    pesio.DROP_SHORT = float(opts.get('drop_short') or 0.0)
     import crossstitch
     import chart
     if chart.is_chart(svg_path):
@@ -252,6 +255,12 @@ def convert(svg_path, **options):
                                                                     opts['fills_layer']),
                                      opts['outline_source'])
     try:
+        import sketchprep
+        clean, rep = sketchprep.clean_for(opts, src)
+        if clean:
+            if tmp:
+                os.remove(tmp)
+            tmp = src = clean
         mod = mode_module(opts['mode'])
         if mod is not None:
             res = mod.convert(src, **opts)
@@ -335,6 +344,7 @@ def _main(args):
     import randsatin
     randsatin.configure_from(args)
     pesio.TIE_MM = float(getattr(args, 'tie_len', 0.7) or 0.7)
+    pesio.DROP_SHORT = float(getattr(args, 'drop_short', 0) or 0.0)
     if (args.hoopings or args.tiles) and args.mode == 'jacobean':
         raise SystemExit('a la Jacobean is sewn in one hooping: leave out --hoopings / --tiles')
     if args.hoopings and args.mode == 'lace':
@@ -378,6 +388,13 @@ def _main(args):
             import hooping
             args.size = hooping.fit_size(args, args.input, args.fit_hoop)
             print(f'--fit-hoop {args.fit_hoop}: size {args.size:.1f} mm on the long side')
+        import sketchprep
+        clean, rep = sketchprep.clean_for(args, args.input)
+        if clean:
+            print(f'--clean-svg: {rep}')
+            if tmp:
+                os.remove(tmp)
+            tmp = args.input = clean
         mod = mode_module(args.mode)
         if mod is not None:
             return mod.run_cli(args)

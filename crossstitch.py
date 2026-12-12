@@ -1471,14 +1471,6 @@ def build_chart(args):
 
 
 def _build_any(args):
-    res = _build_kind(args)
-    n = pesio.drop_short(res[0], float(getattr(args, 'drop_short', 0) or 0))
-    if n:
-        res[3]['short_dropped'] = n
-    return res
-
-
-def _build_kind(args):
     if chart.is_chart(args.input):
         return build_chart(args)
     mode = getattr(args, 'mode', 'cross')

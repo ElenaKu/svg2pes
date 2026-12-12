@@ -1,6 +1,6 @@
 @echo off
-rem Makes files for sale from every SVG in a folder: the 3 "for sale" cross-stitch styles
-rem (cross-sale, cross-sale-outline, cross-sale-half), 5 thread colours, hoop 4x4, every format,
+rem Makes files for sale from every SVG in a folder: the 4 "for sale" styles
+rem (sketch, cross-sale, cross-sale-outline, cross-sale-half), 5 thread colours, hoop 4x4, every format,
 rem and checks each design: the ones within the limits go into drawing\ready\<FORMAT>,
 rem the others into drawing\review\<FORMAT>; qc.csv in the folder lists the numbers and why.
 rem Limits: 13000 stitches, 8 colours, 20 trims, no stitch shorter than 0.8 mm.

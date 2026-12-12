@@ -563,3 +563,20 @@ def test_drop_short_and_qc():
     assert xs[0] == 0 and xs[-3] == 72 and xs[-2:] == [200, 230]
     m = qc.measure(pat)
     assert m['short'] == 0 and m['min_stitch'] >= 0.8 and not qc.check(m)
+
+
+def test_clean_svg_sketch(tmp_path):
+    """sketchprep.clean writes fills / outlines layers in mm; the sketch style converts it within the QC limits"""
+    import io
+    import pyembroidery as pe
+    import handfill
+    import qc
+    import sketchprep
+    import svg2pes
+    src = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
+    out, rep = sketchprep.clean(src, 95.0, 4, out_path=str(tmp_path / 'clean.svg'))
+    groups = handfill.fill_groups(out)
+    assert 1 <= len(groups) <= 4 and rep['colours'] <= 4
+    res = svg2pes.convert(src, style='sketch')
+    m = qc.measure(pe.read_pes(io.BytesIO(res['pes'])))
+    assert m['min_stitch'] >= 0.8 and m['stitches'] > 100

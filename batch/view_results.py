@@ -26,8 +26,8 @@ DELETED = '_deleted'
 QC_PLACES = ('ready', 'review')
 STYLE_NAMES = {'cross': 'Cross-stitch', 'cross-big': 'Big crosses', 'cross-small': 'Small crosses',
                'cross-outline': 'With outline', 'cross-lines': 'Lines of crosses',
-               'cross-sale': 'For sale', 'cross-sale-outline': 'For sale, outline', 'cross-sale-half': 'For sale, half crosses'}
-TAG_RE = re.compile(r'^(?P<name>.+)_(?P<style>cross(?:-[a-z]+)*)(?:_(?P<colors>\d+)col)?(?:_(?P<shades>blend|nearest))?_(?P<hoop>\d+x\d+)$')
+               'cross-sale': 'For sale', 'cross-sale-outline': 'For sale, outline', 'cross-sale-half': 'For sale, half crosses', 'sketch': 'Sketch'}
+TAG_RE = re.compile(r'^(?P<name>.+)_(?P<style>cross(?:-[a-z]+)*|sketch)(?:_(?P<colors>\d+)col)?(?:_(?P<shades>blend|nearest))?_(?P<hoop>\d+x\d+)$')
 
 
 class Store:

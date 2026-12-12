@@ -84,6 +84,13 @@ STYLES = [
          about='As "Cross-stitch for sale, with outline", but the light, pastel and grey colours (leaves, shadows, '
                'haze) are half crosses and only the strong colours full crosses: depth, about half the stitches.',
          options=dict(SALE_OUTLINE, cross_half='auto')),
+    dict(id='sketch', kind='svg', name='Sketch (engraving and watercolour)',
+         about='For engraving-like drawings with watercolour: the drawing is cleaned for a small hoop (no white, '
+               'no tiny hatching or specks, a line round rose buds), the colours as light airy hatching, then all '
+               'the lines in one dark graphite running stitch. Few stitches, 5 threads plus the line.',
+         options=dict(mode='both', clean_svg=True, colors=5, hand_style='hatch', white_inside='empty',
+                      outline_match='off', outline_color='#3b3230', line='run', stitch=2.5, min_stitch=1.0,
+                      min_drop=1.0, simplify=0.5, pearl=0, tie_len=1.0, drop_short=0.9, max_trims=18)),
     dict(id='cross-lines', kind='svg', name='Lines of crosses',
          about='Only the lines of the drawing, one cross wide.',
          options=dict(mode='cross-lines')),

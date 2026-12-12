@@ -289,6 +289,23 @@ py svg2pes.py flower.svg --mode cross-lines --cross 1.5     # smaller crosses: m
 - with one colour there is nothing to hide travel under, so every separate piece needs a trim. While there are more than `--cross-max-trims` (10), the closest pieces are joined with a short staircase of extra crosses across the gap (up to `--cross-travel` mm, 10);
 - works with `--hoopings` too. A fine, detailed drawing looks coarse in 2 mm crosses: try `--cross 1.5` or a bigger `--size`.
 
+### Sketch style for engraving-and-watercolour drawings (`--style sketch`, `--clean-svg`)
+
+Drawings made for print (fine hatching, hair-thin shadow dashes, white highlights, watercolour
+roses with no ink line) give 20 000+ stitches and tiny stitches at 10 cm. `--clean-svg`
+(sketchprep.py) cleans the drawing first, every threshold in mm of the embroidery:
+white / light cream areas removed (L* > 88), dark grey areas join the lines (L* < 45), dense
+hatching closed into one shape (`--clean-close` 0.45 mm), ink bits under `--clean-ink-area`
+1.5 mm2 or `--clean-ink-size` 2.5 mm dropped, colours reduced to `--colors` (k-means in Lab,
+colour counts twice lightness), colour areas smoothed (gaps < 0.8 mm closed, tails < 0.6 mm cut),
+specks under `--clean-speck` 6 mm2 merged, and a line added round red / pink buds where the
+drawing has none (`--clean-rose-lines`). `py sketchprep.py in.svg out.svg --size 95` saves the
+cleaned SVG.
+
+The `sketch` style: cleaned drawing, 5 colours as light airy hatching (1 mm rows, no underlay),
+then all lines in one dark graphite running stitch (2.5 mm, smoothed, no pearls), ties of 1 mm,
+no stitch under 0.9 mm. On the "romantic" drawings: 2 000 - 4 600 stitches, 6 threads, 5 - 13 trims.
+
 ### Cross-stitch files for sale (styles `cross-sale`, `cross-sale-outline`, `cross-sale-half`)
 
 Limits for files sold to people with a home single-needle machine and a 4x4" hoop: 6 000 - 12 000

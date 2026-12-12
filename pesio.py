@@ -14,6 +14,8 @@ import threads
 
 # length of the tie stitches, mm (--tie-len sets it for one conversion)
 TIE_MM = 0.7
+# write_pes leaves out needle points that make stitches shorter than this, mm (--drop-short; 0 = off)
+DROP_SHORT = 0.0
 
 
 def lock(points, at_start, n=2, l=None):
@@ -91,6 +93,7 @@ def write_pes(pat, out, brand='design'):
     """write the PES (file path or stream) with the threads of --threads brand
     (threads.py); returns the thread list in sewing order"""
     th = threads.apply(pat, brand)
+    drop_short(pat, DROP_SHORT)
     pe.write_pes(pat, out, pes_settings())
     return th
 
