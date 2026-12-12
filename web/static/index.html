@@ -309,7 +309,20 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <div class="tabs" role="group" aria-label="View">
           <button id="vThread" aria-pressed="true">Embroidery</button>
           <button id="vRoute" aria-pressed="false">Route</button>
+          <button id="vReal" aria-pressed="false" title="How it will look sewn: shiny thread on fabric">Realistic</button>
         </div>
+        <label id="fabricBox" hidden>fabric
+          <select id="fabric">
+            <option value="white">white</option>
+            <option value="linen">linen</option>
+            <option value="black">black</option>
+            <option value="denim">denim</option>
+            <option value="red">red</option>
+            <option value="green">sage green</option>
+            <option value="custom">other…</option>
+          </select>
+          <input type="color" id="fabricCol" value="#e8dcc8" hidden aria-label="Fabric colour">
+        </label>
         <label><input type="checkbox" id="showHoop" checked> hoop</label>
         <label><input type="checkbox" id="showSrc"> source</label>
         <button class="small" id="tapBtn" type="button" style="display:none" aria-pressed="false"
