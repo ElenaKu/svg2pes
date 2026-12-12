@@ -2,6 +2,7 @@
 outlines.py - the default mode: the "outlines" layer as running stitch with a route
 that minimises jumps and trims (see svg2pes.py for the steps).
 """
+import argparse
 import heapq
 import math
 
@@ -665,6 +666,11 @@ def merge_short(pts, kinds, min_len, max_len, tol):
 def build(args):
     """the outlines layer as one colour of running stitch (or --line style): pat, stitch_pts, stats, mask"""
     g = build_graph(args)
+    if getattr(args, 'line', 'run') == 'taper' and not hasattr(args, 'bridge_cuts'):
+        # a straight running-stitch bridge shows beside fine satin: the trim budget
+        # goes to the longest ones instead
+        args = argparse.Namespace(**vars(args))
+        args.bridge_cuts = int(getattr(args, 'max_trims', 10) or 0)
     return sew_graph(args, g, g['G'])
 
 
@@ -673,7 +679,17 @@ def build_graph(args):
     from: dict(G, mask, skel, labels, n_labels, w_mm, h_mm, ppmm)"""
     ppmm = args.ppmm
     mask, w_mm, h_mm = raster.rasterize(args.input, args.layer, args.size, ppmm, getattr(args, 'bbox', None))
-    skel, loops, labels, n_labels = centerline(mask, ppmm, args.blob_width, args.speck)
+    blob_w = args.blob_width
+    if getattr(args, 'line', 'run') == 'taper':
+        # filigree satin follows the drawn line: bold lines get a centre line
+        # too; only real spots stay blobs (filled, see sew_graph)
+        # a satin column, not a centre line tangle: ink much thicker than the
+        # usual line of the drawing is a spot (and is filled)
+        dt = ndi.distance_transform_edt(mask) / ppmm
+        sk = skeletonize(mask)
+        med = float(np.median(2 * dt[sk])) if sk.any() else 0.5
+        blob_w = min(max(blob_w, 2.2 * med), styles.TAPER_BLOB)
+    skel, loops, labels, n_labels = centerline(mask, ppmm, blob_w, args.speck)
     G = skeleton_graph(skel)
     for c, lab in loops:
         n0 = tuple(c[0])
@@ -729,20 +745,23 @@ def sew_graph(args, g, G, thread=(0, 0, 0), name='Black', hide=None, start_xy=No
     stats = dict(total_mm=0.0, double_mm=0.0, bridge_mm=0.0, jumps=0, trims=0)
     stitch_pts = []   # for preview: (x, y, kind)
     prev_end = None; prev_pts = None
-    fill_on = args.fill != 'none'
+    line_style = getattr(args, 'line', 'run')
+    fill_on = args.fill != 'none' or line_style == 'taper'
+    fill_mode = args.fill if args.fill != 'none' else 'auto'   # taper: solid spots get a satin/tatami fill
     pearl_max = 0.0 if fill_on else getattr(args, 'pearl', 0.0)
     regions = fills.mask_regions(labels, n_labels, ppmm) if (fill_on or pearl_max > 0) else {}
     pearled = set()
     pearls = {lab for lab, pg in regions.items() if styles.pearl_ok(pg, pearl_max)} if pearl_max > 0 else set()
     filled = set()
-    line_style = getattr(args, 'line', 'run')
     width_at, wscale = None, 1.0
-    if line_style in ('satin-var', 'filigree'):
+    if line_style in ('satin-var', 'filigree', 'taper'):
         dt = ndi.distance_transform_edt(mask) / ppmm          # half thickness, mm
         dtm = ndi.maximum_filter(dt, size=3)
         sk = skel if skel.any() else mask
         med = float(np.median(2 * dtm[sk])) or 0.3
         wscale = args.line_width * (styles.FILIGREE_SCALE if line_style == 'filigree' else 1.0) / med
+        if line_style == 'taper':
+            wscale = 1.0 / med     # relative thickness: the median line is 1
 
         def width_at(x, y):
             r = min(max(int(round(y * ppmm)), 0), dtm.shape[0] - 1)
@@ -756,7 +775,7 @@ def sew_graph(args, g, G, thread=(0, 0, 0), name='Black', hide=None, start_xy=No
             p, dup, br, blob = sg['p'], sg['dup'], sg['bridge'], sg['blob']
             if fill_on and blob in regions and blob not in filled:
                 filled.add(blob)
-                fp, fk = fills.region_fill(regions[blob], p[0], mode=args.fill, satin_max=args.satin_max,
+                fp, fk = fills.region_fill(regions[blob], p[0], mode=fill_mode, satin_max=args.satin_max,
                                            density=args.density, tatami_stitch=args.tatami_stitch,
                                            pull_comp=args.pull_comp, underlay=not args.no_underlay,
                                            pattern_spacing=args.pattern_spacing,
@@ -794,7 +813,8 @@ def sew_graph(args, g, G, thread=(0, 0, 0), name='Black', hide=None, start_xy=No
                 # running stitch underneath it (they act as underlay)
                 dp = styles.decorate(p, style, width=args.line_width, step=args.deco_step,
                                      width_at=width_at, width_scale=wscale,
-                                     free0=sg['free0'], free1=sg['free1'])
+                                     free0=sg['free0'], free1=sg['free1'],
+                                     tip_pearl_d=getattr(args, 'tip_pearls', 0.0) or 0.0)
                 chunks.append((np.array(pts), kinds, False))
                 chunks.append((np.array(dp), ['deco'] * len(dp), True))
                 pts = [np.asarray(p[-1], float)]; kinds = []
