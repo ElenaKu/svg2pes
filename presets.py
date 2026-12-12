@@ -88,9 +88,10 @@ STYLES = [
          about='For engraving-like drawings with watercolour: the drawing is cleaned for a small hoop (no white, '
                'no tiny hatching or specks, a line round rose buds), the colours as light airy hatching, then all '
                'the lines in one dark graphite running stitch. Few stitches, 5 threads plus the line.',
-         options=dict(mode='both', clean_svg=True, colors=5, hand_style='hatch', white_inside='empty',
-                      outline_match='off', outline_color='#3b3230', line='run', stitch=2.5, min_stitch=1.0,
-                      min_drop=1.0, simplify=0.5, pearl=0, tie_len=1.0, drop_short=0.9, max_trims=18)),
+         options=dict(mode='both', clean_svg=True, colors=5, hand_style='hatch', spacing=0.75, hand_stitch=2.5, travel_under='none',
+                      white_inside='empty', outline_match='off', outline_color='#3b3230', line='run', stitch=2.5,
+                      min_stitch=1.0, min_drop=1.0, simplify=0.35, pearl=0, tie_len=1.0, drop_short=0.9,
+                      max_trims=20)),
     dict(id='cross-lines', kind='svg', name='Lines of crosses',
          about='Only the lines of the drawing, one cross wide.',
          options=dict(mode='cross-lines')),

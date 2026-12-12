@@ -61,7 +61,7 @@ MAX_VISIBLE_TRAVEL = 3.0   # mm of travel on top of sewn colours / bare fabric b
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('fills_layer', 'colors', 'hand_style', 'angle', 'spacing', 'hand_stitch',
                 'jitter', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed', 'outline_color', 'outline_match',
-                'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset', 'under_lines')
+                'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset', 'under_lines', 'travel_under')
 
 
 def add_arguments(ap):
@@ -87,6 +87,11 @@ def add_arguments(ap):
                    help='pieces closer than this, mm, are joined by a stitch instead of a jump+trim (default 2)')
     g.add_argument('--no-hidden-travel', dest='hidden_travel', action='store_false',
                    help='do not run travel stitches under colours sewn later (more trims)')
+    g.add_argument('--travel-under', choices=['all', 'lines', 'none'], default='all',
+                   help='where travel between pieces of a colour may hide: all = under colours sewn later and '
+                        'under the outlines (default); lines = only under the outlines sewn on top (light, open '
+                        'fills such as hatch do not cover a thread); none = nowhere: pieces more than a few mm '
+                        'apart get a trim, no thread runs beside a line or over another colour')
     g.add_argument('--outline-color', default='#000000',
                    help='thread colour of the outlines in --mode both (default #000000)')
     import outlinecolour
@@ -903,9 +908,12 @@ def build(args):
             tcost = np.full(cl.shape, np.inf)
             tcost[gap] = 40.0             # bare fabric: only narrow gaps, very expensive
             tcost[earlier] = 6.0          # on top of colours already sewn: visible, avoid
-            tcost[later] = 1.5            # under colours sewn later: hidden, cheap
-            if under is not None:         # under the outlines sewn last: hidden too
-                tcost[under] = np.minimum(tcost[under], 1.5)
+            if getattr(args, 'travel_under', 'all') == 'all':
+                tcost[later] = 1.5        # under colours sewn later: hidden, cheap
+            else:                         # light fills (sketch) do not hide a thread: visible
+                tcost[later] = 6.0
+            if under is not None and getattr(args, 'travel_under', 'all') != 'none':
+                tcost[under] = np.minimum(tcost[under], 1.5)   # under the outlines sewn last: hidden too
         later_set = set(order[ti + 1:])
         col = tuple(int(v) for v in palette[c])
         area = float(m.sum()) / ppmm ** 2

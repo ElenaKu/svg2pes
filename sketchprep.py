@@ -240,12 +240,22 @@ def clean(svg_path, size_mm, colors, close_mm=0.45, ink_area=1.5, ink_size=2.5, 
         if roses:
             bud = np.isin(lbl, roses).astype(np.uint8)
             bud = cv2.morphologyEx(bud, cv2.MORPH_OPEN, _disk(0.5 * PPMM))
-            darkest = min(roses, key=lambda c: pl[c][0])
             lines = np.zeros((h, w), np.uint8)
-            for mk in (bud, ((lbl == darkest) & (bud > 0)).astype(np.uint8)):
+            # the outer edge of every bud, and the borders between its shades (the petals)
+            masks = [bud] + [((lbl == c) & (bud > 0)).astype(np.uint8) for c in roses]
+            for mk in masks:
+                mk = cv2.morphologyEx(mk, cv2.MORPH_OPEN, _disk(0.4 * PPMM))
                 cs, _ = cv2.findContours(mk, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
                 cs = [c for c in cs if cv2.contourArea(c) * px2 >= speck]
                 cv2.drawContours(lines, cs, -1, 1, max(2, int(round(0.35 * PPMM))))
+            # a shade border on the outer edge of the bud is drawn once (the edge line)
+            edge = cv2.dilate((bud == 0).astype(np.uint8), _disk(0.3 * PPMM)) > 0
+            inner = (lines > 0) & ~edge
+            outer = np.zeros((h, w), np.uint8)
+            cs, _ = cv2.findContours(bud, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+            cs = [c for c in cs if cv2.contourArea(c) * px2 >= speck]
+            cv2.drawContours(outer, cs, -1, 1, max(2, int(round(0.35 * PPMM))))
+            lines = ((outer > 0) | inner).astype(np.uint8)
             # only where the drawing has no line of its own near
             near = cv2.dilate(inkm.astype(np.uint8), _disk(0.8 * PPMM)) > 0
             add = (lines > 0) & ~near
