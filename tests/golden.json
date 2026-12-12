@@ -103,9 +103,9 @@
   "stdout": "53898eee7b51bf79"
  },
  "cli-lace": {
-  "flower_layers_lace.pes": "c1040020bf57aabb",
-  "flower_layers_lace_preview.png": "36373231bde94c82",
-  "stdout": "dc593409f2008618"
+  "flower_layers_lace.pes": "21c2503051499bda",
+  "flower_layers_lace_preview.png": "3867e59cc461a910",
+  "stdout": "ec0077035c4ff95a"
  },
  "cli-outlines": {
   "flower_layers.pes": "1988862bbf0a329e",
@@ -350,21 +350,21 @@
   "xxx": "525893369fac6d46"
  },
  "lace": {
-  "dst": "dd9e8af8b719dda9",
-  "exp": "bdead6bf687128f8",
-  "jef": "495b70fd890dde69",
-  "json": "b2a6c8d157e89d1c",
-  "pec": "b29d334bd901a59f",
-  "pes": "c1040020bf57aabb",
+  "dst": "330d8311c604c408",
+  "exp": "d6a56e445e2ab80b",
+  "jef": "721b5a133b8f9185",
+  "json": "af7e2e2c7fe44fcf",
+  "pec": "37dc58e31fc5a799",
+  "pes": "21c2503051499bda",
   "summary": {
    "colors": 6,
-   "jumps": 9,
-   "stitches": 10171,
-   "trims": 9
+   "jumps": 5,
+   "stitches": 13778,
+   "trims": 5
   },
-  "view": "e6c71366a3a16b02",
-  "vp3": "4395f185c83eb48c",
-  "xxx": "652f60d3b72611a9"
+  "view": "a489166b6e9d0981",
+  "vp3": "057abe02c20c2636",
+  "xxx": "5fcfc72b97a4b28d"
  },
  "line-filigree": {
   "dst": "2385992c1ec1e77c",

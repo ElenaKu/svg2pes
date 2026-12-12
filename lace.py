@@ -109,7 +109,7 @@ def add_arguments(ap):
                         'in the middle of every line and narrows to sharp points at its ends (like '
                         'hand-digitised filigree scrolls), triple = bold triple-stitch cord, '
                         'satin = narrow satin cord, run = running stitch, none = not at all, auto = triple '
-                        'for a simple frame (outlines little longer than the outer edge), filigree satin for '
+                        'for a simple frame (outlines little longer than the outer edge), beads for '
                         'drawings (default)')
     g.add_argument('--lace-border-width', type=float, default=None,
                    help='width of the satin border, mm (default 1.2; filigree: widest part, default 0.9)')
@@ -536,14 +536,14 @@ def build(args):
         # a simple frame (outlines hardly longer than the outer edge): satin cord;
         # detailed line art stays running stitch (satin over every line is too heavy)
         perim = sum(p.length for p in sil_polys) or 1.0
-        border = 'triple' if st_o['total_mm'] <= 1.6 * perim else 'filigree'
-        if border == 'filigree':
-            bw = fw
+        border = 'triple' if st_o['total_mm'] <= 1.6 * perim else 'beads'
+        if border == 'beads':
+            bw = float(args.lace_border_width or BEAD_SIZE)
             edge_out = max(0.0, bw / 2 - line_c)
             edge_in = line_c + bw / 2
             d_out = edge_out + 0.15 + d / 2
             d_in = edge_in + 0.15 + d / 2
-        out_pat, sp_o, st_o, mask_o = outline(border)
+        out_pat, sp_o, st_o, mask_o = outline('run' if border == 'beads' else border)
         omask = cv2.resize(mask_o.astype(np.uint8), (W, H), interpolation=cv2.INTER_AREA) > 0
     # the net stops under the inner pearls (or under the border)
     keep_out = None

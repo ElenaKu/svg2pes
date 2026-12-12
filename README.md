@@ -330,7 +330,7 @@ edge of the design is framed with big and small star-stitch pearls in turn.
   `beads` = every line as a string of star-stitch beads (`--lace-border-width` = bead size, default 1.5 mm),
   `triple` = bold triple-stitch cord, `satin` = narrow
   satin of `--lace-border-width` mm, `run`, `none`. `auto` (default): triple for a
-  simple frame, filigree satin for drawings.
+  simple frame, beads for drawings.
 - **Pearls** (`--pearl-rows`, default outer): a row of star-stitch pearls just outside
   the border in `--pearl-color` (default taupe #6e6253); `both` / `inner` add a row
   inside in `--outline-color`. `--pearl-pattern alternate` (default) = big
