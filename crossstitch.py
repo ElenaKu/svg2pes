@@ -1167,7 +1167,7 @@ def _with_outlines(args):
         a2.bridge_cuts = max(0, args.max_trims - stats['jumps'])
     if getattr(args, 'outline_match', 'off') != 'off':
         import outlinecolour
-        if args.outline_match in ('same', 'darker'):
+        if args.outline_match == 'same':
             lines, st_o = outlinecolour.sew_inside(a2, pat, sp, ti, stats, rgb, mask_f, getattr(args, 'max_trims', 0))
         else:
             lines, st_o = outlinecolour.append(a2, pat, sp, ti, stats, rgb, mask_f, getattr(a2, 'bridge_cuts', 0))
