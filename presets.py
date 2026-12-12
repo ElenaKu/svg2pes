@@ -23,6 +23,11 @@ SALE_OUTLINE = dict(SALE, mode='cross-outline', outline_match='off', outline_col
                     stitch=2.5, min_stitch=1.0, min_drop=1.0, simplify=0.5, max_trims=18)
 
 
+SKETCH = dict(mode='both', clean_svg=True, colors=5, hand_style='hatch', spacing=0.75, hand_stitch=2.5,
+              travel_under='none', white_inside='empty', outline_match='off', outline_color='#3b3230', line='run',
+              stitch=2.5, min_stitch=1.0, min_drop=1.0, simplify=0.35, pearl=0, tie_len=1.0, drop_short=0.9,
+              max_trims=20)
+
 STYLES = [
     dict(id='lines', kind='svg', name='Line drawing',
          about='Running stitch along the black lines, no jumps. Light and quick, like a pen drawing.',
@@ -88,10 +93,15 @@ STYLES = [
          about='For engraving-like drawings with watercolour: the drawing is cleaned for a small hoop (no white, '
                'no tiny hatching or specks, a line round rose buds), the colours as light airy hatching, then all '
                'the lines in one dark graphite running stitch. Few stitches, 5 threads plus the line.',
-         options=dict(mode='both', clean_svg=True, colors=5, hand_style='hatch', spacing=0.75, hand_stitch=2.5, travel_under='none',
-                      white_inside='empty', outline_match='off', outline_color='#3b3230', line='run', stitch=2.5,
-                      min_stitch=1.0, min_drop=1.0, simplify=0.35, pearl=0, tie_len=1.0, drop_short=0.9,
-                      max_trims=20)),
+         options=SKETCH),
+    dict(id='sketch-tatami', kind='svg', name='Sketch, soft tatami',
+         about='As "Sketch", with a soft tatami (rows 0.55 mm) under the hatching: the colours are solid and '
+               'velvety, no stripes in the roses. About 1.5 times the stitches of "Sketch".',
+         options=dict(SKETCH, base='light', base_spacing=0.55, base_inset=0.2)),
+    dict(id='sketch-crosshatch', kind='svg', name='Sketch, cross-hatching',
+         about='As "Sketch", with the colours hatched twice, at +45 and -45 degrees, rows 1.1 mm apart: '
+               'looks like light cross-stitch, with smooth edges.',
+         options=dict(SKETCH, angle=45.0, spacing=1.1, base='light', base_angle=-45.0, base_spacing=1.1)),
     dict(id='cross-lines', kind='svg', name='Lines of crosses',
          about='Only the lines of the drawing, one cross wide.',
          options=dict(mode='cross-lines')),

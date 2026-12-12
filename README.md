@@ -311,6 +311,13 @@ simplified 0.35 mm and smoothed, no pearls), with extra lines along the shade bo
 roses (petals), ties of 1 mm, no stitch under 0.9 mm. On the "romantic" drawings: 2 100 - 3 900
 stitches, 6 threads, 19 - 25 trims.
 
+Two variants of the sketch: `sketch-tatami` adds a soft tatami under the hatching (rows 0.55 mm,
+`--base light --base-spacing 0.55`): solid velvety colours, no stripes in the roses, about 1.5x the
+stitches. `sketch-crosshatch` hatches the colours twice, +45 and -45 degrees, rows 1.1 mm apart
+(`--angle 45 --spacing 1.1 --base light --base-angle -45 --base-spacing 1.1`): like light
+cross-stitch with smooth edges. Petal lines are added to every warm flower colour (red, pink, pale
+pink, peach: a* > 8, chroma > 12, hue -30 to 75 degrees).
+
 `--fabric light|dark|#rrggbb` (every mode): on light fabric (default) white areas of the drawing are
 paper and stay bare fabric; on dark fabric they are sewn in white, as a thread of their own
 (`--clean-svg` keeps them, `--cross-drop-white` and `--cross-background auto` leave them in).

@@ -35,7 +35,8 @@ import raster
 PPMM = 10.0                      # raster resolution, px per mm
 WHITE_L, WHITE_C = 88.0, 12.0    # white / cream: L* above, chroma below (leaves of L* 85 stay)
 DARK_L, DARK_C = 45.0, 15.0      # ink-like dark grey: L* below, chroma below
-ROSE_A, ROSE_C = 20.0, 25.0      # a rose colour: a* (red) above and chroma above
+ROSE_A, ROSE_C = 8.0, 12.0       # a flower colour: a* (red) above and chroma above, warm hue (pale pink, peach too)
+ROSE_HUE = (-30.0, 75.0)         # hue angle of a flower colour, degrees (red ... peach / orange)
 
 
 def add_arguments(ap):
@@ -243,7 +244,8 @@ def clean(svg_path, size_mm, colors, close_mm=0.45, ink_area=1.5, ink_size=2.5, 
     rep['rose_line_mm'] = 0.0
     if rose_lines and palette:
         pl = common.rgb_to_lab(np.array(palette, float))
-        roses = [c for c in range(len(palette)) if pl[c][1] > ROSE_A and math.hypot(pl[c][1], pl[c][2]) > ROSE_C]
+        roses = [c for c in range(len(palette)) if pl[c][1] > ROSE_A and math.hypot(pl[c][1], pl[c][2]) > ROSE_C
+                 and ROSE_HUE[0] <= math.degrees(math.atan2(pl[c][2], pl[c][1])) <= ROSE_HUE[1]]
         if roses:
             bud = np.isin(lbl, roses).astype(np.uint8)
             bud = cv2.morphologyEx(bud, cv2.MORPH_OPEN, _disk(0.5 * PPMM))

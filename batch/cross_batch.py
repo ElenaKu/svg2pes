@@ -9,7 +9,7 @@ For drawing.svg the results go into FOLDER/drawing/, one subfolder per format:
     drawing/DST/drawing_cross_4col_5x7.dst
     ...
     drawing/preview/drawing_cross_4col_5x7.png
---sale: only the styles for sale files (sketch, cross-sale, cross-sale-outline, cross-sale-half), 5 colours
+--sale: only the styles for sale files (sketch, sketch-tatami, sketch-crosshatch, cross-sale, cross-sale-outline, cross-sale-half), 5 colours
 and the 4x4 hoop unless given, and every design is checked (qc.py): one that keeps the limits
 (13000 stitches, 8 colours, 20 trims, no stitch under 0.8 mm) goes into drawing/ready/<FORMAT>/,
 one that does not into drawing/review/<FORMAT>/; FOLDER/qc.csv lists every design with its
@@ -39,7 +39,7 @@ SVG2PES = os.path.join(ROOT, 'svg2pes.py')
 ONE_COLOUR = ('cross-lines',)
 
 
-SALE_STYLES = ('sketch', 'cross-sale', 'cross-sale-outline', 'cross-sale-half')
+SALE_STYLES = ('sketch', 'sketch-tatami', 'sketch-crosshatch', 'cross-sale', 'cross-sale-outline', 'cross-sale-half')
 
 
 def cross_styles(sale=False):
@@ -155,7 +155,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('folder', nargs='?', default='.', help='folder with the SVG files (default: current)')
     ap.add_argument('--sale', action='store_true',
-                    help='only the styles for sale files (sketch, cross-sale, cross-sale-outline, cross-sale-half), '
+                    help='only the styles for sale files (sketch, sketch-tatami, sketch-crosshatch, cross-sale, cross-sale-outline, cross-sale-half), '
                          'default 5 colours and the 4x4 hoop, checked against the limits (see --qc)')
     ap.add_argument('--qc', action=argparse.BooleanOptionalAction, default=None,
                     help='check every design (qc.py) and put it into <design>/ready/ or <design>/review/, '
