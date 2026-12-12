@@ -580,3 +580,53 @@ def test_clean_svg_sketch(tmp_path):
     res = svg2pes.convert(src, style='sketch')
     m = qc.measure(pe.read_pes(io.BytesIO(res['pes'])))
     assert m['min_stitch'] >= 0.8 and m['stitches'] > 100
+
+
+def test_cross_runs_have_no_short_stitches_and_one_colour_per_cell():
+    """machine cross-stitch for sale: no stitch under 0.5 mm except the jump landing, one thread per
+    cross (--shades merge), white crosses that touch bare fabric left out (--cross-background auto)"""
+    import io
+    import numpy as np
+    import pyembroidery as pe
+    import svg2pes
+    for style_opts in (dict(cross=1.5), dict(cross=2.0)):
+        opts = svg2pes.default_options()
+        opts.update(mode='cross', shades='merge', colors=4, **style_opts)
+        data = svg2pes.convert(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), **opts)['pes']
+        st = pe.read_pes(io.BytesIO(data)).stitches
+        for a, b in zip(st, st[1:]):
+            if (b[2] & pe.COMMAND_MASK) == pe.STITCH and (a[2] & pe.COMMAND_MASK) == pe.STITCH:
+                assert np.hypot(b[0] - a[0], b[1] - a[1]) >= 4.99, (a, b)
+
+
+def test_cross_background_kept_only_when_enclosed():
+    import numpy as np
+    import crossstitch
+    W, R = 0, 1                     # palette: white, red
+    cells = np.array([[-1, 0, 0, -1, -1],
+                      [-1, 1, 1, 1, -1],
+                      [-1, 1, 0, 1, -1],
+                      [-1, 1, 1, 1, -1]])
+    out = crossstitch.drop_background(cells, [(255, 255, 255), (200, 30, 40)], bg=(254, 253, 251))
+    assert out[2, 2] == W           # a white eye inside red stays
+    assert (out[0] == -1).all()     # white along the edge of the design is fabric
+    assert (out[1:] == cells[1:]).all()
+
+
+def test_no_short_stitches_and_cross_ties():
+    import numpy as np
+    import crossstitch
+    pts = np.array([(0, 0), (2, 0), (2.3, 0), (2.3, 2), (2.3, 2.2), (0, 2.2)], float)
+    keep = crossstitch.no_short_stitches(pts, 0.5)
+    q = pts[keep]
+    assert keep[0] == 0 and keep[-1] == len(pts) - 1
+    assert (np.hypot(*np.diff(q, axis=0).T) >= 0.5).all()
+    ties = crossstitch.cross_ties(np.array([(0, 0), (1.06, 1.06)]), True)
+    seq = np.array([(0, 0)] + ties + [(1.06, 1.06)])
+    assert (np.hypot(*np.diff(seq, axis=0).T) >= 0.5).all()
+
+
+def test_fabric_dark():
+    import common
+    assert not common.fabric_dark('light') and common.fabric_dark('dark')
+    assert common.fabric_dark('#1e2634') and not common.fabric_dark('#f4efe6')

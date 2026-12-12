@@ -95,6 +95,7 @@ CHOICE_LABELS = {
                          'stem': 'stem stitch along the lines', 'none': 'not sewn'},
     'cross_passes': {'auto': 'by cross size: bold from 2 mm, light below', '4': 'bold: each arm sewn 3 times, like floss',
                      '2': 'light: each arm once'},
+    'cross_background': {'auto': 'only where enclosed by the design', 'sew': 'sew them all'},
     'white_inside': {'empty': 'not sewn: bare fabric shows there',
                      'sew': 'sewn in white thread'},
     'under_lines': {'empty': 'not sewn: bare fabric shows there',
@@ -240,8 +241,14 @@ LABELS = {
                      'arms of crosses, so no travel lines are visible'),
     'cross_small_line': ('Outline on small crosses', 'With crosses under 2 mm the outline is sewn in this '
                          'stitch instead of the line style, so a fine line goes with fine crosses'),
-    'cross_overlap': ('Cross overlap, mm', 'Every cross reaches this far past its cell, so neighbouring crosses '
-                      'overlap and the fabric pulling in does not open thin bare lines between them. 0: exactly on the grid'),
+    'cross_overlap': ('Cross overlap, mm', 'Bold crosses: every cross reaches this far past its cell, so neighbouring crosses '
+                      'overlap and the fabric pulling in does not open thin bare lines between them. 0: exactly on the grid. '
+                      'Light crosses are always sewn exactly on the grid'),
+    'cross_min_stitch': ('Shortest stitch, mm', 'No stitch inside the crosses is shorter than this: very short stitches '
+                         'break and knot the thread. 0: keep them'),
+    'cross_background': ('White and background crosses', 'Crosses in white or in the background colour of the drawing look '
+                         'like the fabric. Auto: sewn only where crosses of other colours enclose them (a white eye, a '
+                         'highlight); sew: all of them'),
     'cross_spread': ('Wider legs, mm', 'Bold crosses: the three passes of each leg lie side by side this far '
                      'apart, so less fabric shows (at most 1/5 of the cross size). 0: all passes in the same holes'),
     'cross_underlay': ('Underlay "+" under every cross', 'A small plus in the same colour under each cross covers the '
@@ -361,7 +368,7 @@ def _modes(dest):
     if dest in crossstitch.OPTION_DESTS:
         if dest == 'cross_small_line':
             return ['cross-outline']
-        if dest in ('cross_cover', 'cross_min_piece'):
+        if dest in ('cross_cover', 'cross_min_piece', 'cross_background'):
             return ['cross', 'cross-outline']           # colour areas only
         return ['cross', 'cross-outline', 'cross-lines']
     if dest in handfill.OPTION_DESTS:

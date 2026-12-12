@@ -254,7 +254,9 @@ py crossstitch.py flower.svg                              # the same, directly
 The thread follows the structure of classic machine cross-stitch files:
 
 - every half-arm of every cross (grid corner to cell centre) is covered exactly 4 times (`--cross-passes 4`): each leg is sewn as three full diagonal stitches, the fourth pass is the thread travelling to the next cross. `--cross-passes 2` gives lighter crosses;
-- every cross reaches `--cross-overlap` mm (default 0.2) past its grid cell on each side, so neighbouring crosses overlap a little. Dense crosses pull the fabric in; without the overlap thin bare lines open along the cell edges. It also gives the four crosses around a grid corner four needle holes close together instead of one hole punched 16 times. `--cross-overlap 0` sews the crosses exactly on the grid;
+- every bold cross reaches `--cross-overlap` mm (default 0.2) past its grid cell on each side, so neighbouring crosses overlap a little. Dense crosses pull the fabric in; without the overlap thin bare lines open along the cell edges. It also gives the four crosses around a grid corner four needle holes close together instead of one hole punched 16 times. `--cross-overlap 0` sews the crosses exactly on the grid. Light crosses (2 passes, crosses under 2 mm) are always sewn exactly on the grid, in shared holes;
+- no stitch inside the crosses is shorter than `--cross-min-stitch` mm (default 0.5): a step from one cross's needle hole to its neighbour's is joined into the stitch before it, and the tie-in and tie-off stitches go back and forth along the first / last arm instead of into the corner hole (0 keeps the old short steps);
+- `--cross-background auto` (default): crosses in white or in the colour of the drawing's background layer (they look like the fabric) are sewn only where crosses of other colours enclose them (a white eye, a highlight); white that touches bare fabric or the edge of the design is left as fabric. `sew` sews them all;
 - `--cross-underlay` sews a small "+" (edge middle to edge middle) under every cross in the same colour: an "x" leaves the fabric bare only at the middles of the cell edges, and the "+" covers exactly those spots (about 45% more stitches). `--cross-spread 0.3` lays the three passes of each leg side by side instead of in the same holes, so the legs are wider and less fabric shows;
 - touching crosses of one colour (sharing an edge or a corner) are sewn in one continuous run that travels only along the arms of those crosses: no travel line is ever visible next to a cross and there are no jumps inside a piece;
 - every cross has the `\` leg on top;
@@ -302,9 +304,16 @@ specks under `--clean-speck` 6 mm2 merged, and a line added round red / pink bud
 drawing has none (`--clean-rose-lines`). `py sketchprep.py in.svg out.svg --size 95` saves the
 cleaned SVG.
 
-The `sketch` style: cleaned drawing, 5 colours as light airy hatching (1 mm rows, no underlay),
-then all lines in one dark graphite running stitch (2.5 mm, smoothed, no pearls), ties of 1 mm,
-no stitch under 0.9 mm. On the "romantic" drawings: 2 000 - 4 600 stitches, 6 threads, 5 - 13 trims.
+The `sketch` style: cleaned drawing, 5 colours as light hatching (0.75 mm rows, 2.5 mm stitches,
+no underlay; colour thread never travels over other colours or beside lines - it is trimmed
+instead, `--travel-under none`), then all lines in one dark graphite running stitch (2.5 mm,
+simplified 0.35 mm and smoothed, no pearls), with extra lines along the shade borders inside the
+roses (petals), ties of 1 mm, no stitch under 0.9 mm. On the "romantic" drawings: 2 100 - 3 900
+stitches, 6 threads, 19 - 25 trims.
+
+`--fabric light|dark|#rrggbb` (every mode): on light fabric (default) white areas of the drawing are
+paper and stay bare fabric; on dark fabric they are sewn in white, as a thread of their own
+(`--clean-svg` keeps them, `--cross-drop-white` and `--cross-background auto` leave them in).
 
 ### Cross-stitch files for sale (styles `cross-sale`, `cross-sale-outline`, `cross-sale-half`)
 

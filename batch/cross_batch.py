@@ -15,9 +15,9 @@ and the 4x4 hoop unless given, and every design is checked (qc.py): one that kee
 one that does not into drawing/review/<FORMAT>/; FOLDER/qc.csv lists every design with its
 numbers and why it is in review. --qc / --no-qc turn the check on or off for any batch.
 "Lines of crosses" (cross-lines) is sewn in one colour, so it is made once per hoop.
---shades: colours that lose their own thread are kept as blends of two threads (blend, the
-default), take the nearest thread (merge), or both versions are made (both: file names end
-in _blend / _nearest).
+--shades: colours that lose their own thread take the nearest thread (merge, the default:
+every cross is one thread, files for sale), are kept as blends of two threads sewn over the
+same crosses (blend), or both versions are made (both: file names end in _blend / _nearest).
 """
 import argparse
 import concurrent.futures as cf
@@ -55,7 +55,7 @@ def cross_styles(sale=False):
 SHADE_TAGS = {'blend': 'blend', 'merge': 'nearest'}
 
 
-def jobs(svg, colours, hoops, shades='blend', sale=False):
+def jobs(svg, colours, hoops, shades='merge', sale=False):
     name = os.path.splitext(os.path.basename(svg))[0]
     out = os.path.join(os.path.dirname(svg), name)
     for style in cross_styles(sale):
@@ -67,7 +67,7 @@ def jobs(svg, colours, hoops, shades='blend', sale=False):
                     yield svg, out, tag, style, k, hoop, sh
 
 
-def run(job, formats, check=False, limits=None):
+def run(job, formats, check=False, limits=None, fabric='light'):
     """make one design; with check, measure it (qc.py) and put its files into ready/ or review/.
     Returns (tag, error lines or None, qc row or None)"""
     svg, out, tag, style, k, hoop, shades = job
@@ -80,7 +80,7 @@ def run(job, formats, check=False, limits=None):
     os.makedirs(prev_dir, exist_ok=True)
     pes = os.path.join(pes_dir, tag + '.pes')
     cmd = [sys.executable, SVG2PES, svg, pes, '--style', style, '--fit-hoop', hoop,
-           '--preview', os.path.join(prev_dir, tag + '.png')]
+           '--preview', os.path.join(prev_dir, tag + '.png'), '--fabric', fabric]
     if k:
         cmd += ['--colors', str(k)]
         if style not in SALE_STYLES:        # the sale styles always take the nearest thread
@@ -167,10 +167,13 @@ def main():
                     help='QC: shortest stitch allowed, mm (default 0.8)')
     ap.add_argument('--colors', type=int, nargs='+', default=None,
                     help='numbers of thread colours, e.g. 3 4 6 (default 4; 5 with --sale)')
-    ap.add_argument('--shades', choices=['blend', 'merge', 'both'], default='blend',
-                    help='colours without their own thread: blend = blends of two kept threads (default), '
-                         'merge = the nearest kept thread, both = make both versions')
+    ap.add_argument('--shades', choices=['blend', 'merge', 'both'], default='merge',
+                    help='colours without their own thread: merge = the nearest kept thread, one thread per '
+                         'cross (default); blend = blends of two kept threads over the same crosses; '
+                         'both = make both versions')
     ap.add_argument('--hoops', nargs='+', default=None, help='hoops (default 4x4 5x7; 4x4 with --sale)')
+    ap.add_argument('--fabric', default='light',
+                    help='fabric: light (default; white areas left bare), dark (white areas sewn in white) or #rrggbb')
     ap.add_argument('--formats', nargs='+', choices=list(pesio.FORMATS), default=list(pesio.FORMATS),
                     help='output formats (default: all)')
     ap.add_argument('--jobs', '--workers', dest='jobs', type=int, default=0,
@@ -195,7 +198,7 @@ def main():
     # every conversion is its own python process (svg2pes.py); threads here only start and
     # wait for them, so the work really runs on all processor cores
     with cf.ThreadPoolExecutor(jobs_n) as ex:
-        futs = [ex.submit(run, j, a.formats, check, limits) for j in todo]
+        futs = [ex.submit(run, j, a.formats, check, limits, a.fabric) for j in todo]
         for n, fut in enumerate(cf.as_completed(futs), 1):
             tag, err, row = fut.result()
             el = time.time() - t0

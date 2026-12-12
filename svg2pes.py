@@ -96,6 +96,10 @@ def build_parser():
     ap.add_argument('--tie-len', type=float, default=0.7,
                     help='length of the small tie-in / tie-off stitches at the start and end of every thread run, mm '
                          '(default 0.7; 0.8 or more = no stitch in the file shorter than 0.8 mm)')
+    ap.add_argument('--fabric', default='light',
+                    help='fabric the design is sewn on: light (default), dark, or its colour as #rrggbb. '
+                         'On light fabric white areas of the drawing are paper and are left bare; on dark '
+                         'fabric they are sewn in white thread')
     ap.add_argument('--drop-short', type=float, default=0.0,
                     help='at the end, leave out every needle point that would make a stitch '
                          'shorter than this, mm (the first and last point of every run stay). 0.8 = no tiny '
@@ -261,6 +265,8 @@ def convert(svg_path, **options):
             if tmp:
                 os.remove(tmp)
             tmp = src = clean
+            if rep.get('white_sewn_mm2'):       # dark fabric: white is a thread of its own
+                opts['colors'] = int(opts.get('colors') or 5) + 1
         mod = mode_module(opts['mode'])
         if mod is not None:
             res = mod.convert(src, **opts)
@@ -395,6 +401,8 @@ def _main(args):
             if tmp:
                 os.remove(tmp)
             tmp = args.input = clean
+            if rep.get('white_sewn_mm2'):       # dark fabric: white is a thread of its own
+                args.colors = int(args.colors or 5) + 1
         mod = mode_module(args.mode)
         if mod is not None:
             return mod.run_cli(args)

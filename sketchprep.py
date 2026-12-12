@@ -41,7 +41,7 @@ ROSE_A, ROSE_C = 20.0, 25.0      # a rose colour: a* (red) above and chroma abov
 def add_arguments(ap):
     g = ap.add_argument_group('cleaning the SVG for a small hoop (--clean-svg)')
     g.add_argument('--clean-svg', action='store_true',
-                   help='clean the drawing before it is sewn (sketchprep.py): no white areas, dark areas '
+                   help='clean the drawing before it is sewn (sketchprep.py): no white areas (kept with --fabric dark), dark areas '
                         'join the lines, dense hatching becomes one shape, tiny ink bits and colour specks '
                         'go, colour areas smoothed, outlines added round rose buds. Thresholds in mm of '
                         'the embroidery')
@@ -135,7 +135,7 @@ def _d(rings):
 
 
 def clean(svg_path, size_mm, colors, close_mm=0.45, ink_area=1.5, ink_size=2.5, speck=6.0,
-          rose_lines=True, out_path=None, layer='outlines', fills_layer='fills'):
+          rose_lines=True, out_path=None, layer='outlines', fills_layer='fills', keep_white=False):
     """write the cleaned SVG (a temp file when out_path is None); returns (path, report dict)"""
     import cv2
     groups = handfill.fill_groups(svg_path, fills_layer)
@@ -173,6 +173,9 @@ def clean(svg_path, size_mm, colors, close_mm=0.45, ink_area=1.5, ink_size=2.5, 
     rep = dict(white_mm2=round(float(np.isin(lbl, white).sum() * px2), 1),
                dark_to_ink_mm2=round(float(np.isin(lbl, dark).sum() * px2), 1))
     ink |= np.isin(lbl, dark)
+    # white is the paper: left bare on light fabric; on dark fabric (--fabric dark) it is sewn in
+    # its own white thread, besides the k colours, so it does not wash out a pale pink
+    wmask = np.isin(lbl, white) if keep_white else None
     lbl[np.isin(lbl, white + dark)] = -1
 
     # colours -> k threads (k-means in Lab, weighted by area)
@@ -191,6 +194,10 @@ def clean(svg_path, size_mm, colors, close_mm=0.45, ink_area=1.5, ink_size=2.5, 
         palette = [_lab_to_rgb(c) for c in cen]
     else:
         palette = []
+    if wmask is not None and wmask.any():
+        palette.append((250, 250, 247))
+        lbl[wmask & ~ink] = len(palette) - 1
+        rep['white_sewn_mm2'], rep['white_mm2'] = rep['white_mm2'], 0.0
 
     # smooth every colour: close gaps < 0.8 mm, cut tails < 0.6 mm; bigger areas first
     k_close, k_open = _disk(0.4 * PPMM), _disk(0.3 * PPMM)
@@ -298,7 +305,8 @@ def clean_for(args_or_opts, src):
         return None, None
     return clean(src, float(g('size', 95.0)), int(g('colors', 5) or 5), float(g('clean_close', 0.45)),
                  float(g('clean_ink_area', 1.5)), float(g('clean_ink_size', 2.5)), float(g('clean_speck', 6.0)),
-                 bool(g('clean_rose_lines', True)), None, g('layer', 'outlines'), g('fills_layer', 'fills'))
+                 bool(g('clean_rose_lines', True)), None, g('layer', 'outlines'), g('fills_layer', 'fills'),
+                 common.fabric_dark(g('fabric', 'light')))
 
 
 def main():
