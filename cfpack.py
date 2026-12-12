@@ -5,19 +5,18 @@ choose, with everything the product page needs, in one ZIP.
     python svg2pes.py rose.svg --style painted --cf-pack 4x4,5x7 --cf-formats pes,dst,jef
 
 For every hoop the design is converted again at the size that fills that hoop (as
---fit-hoop does), so the stitches are made for that size, not scaled. The ZIP holds:
+--fit-hoop does), so the stitches are made for that size, not scaled. The pack is four
+files, each ready to upload as it is:
 
-    <name>_creative_fabrica/
-      embroidery_files/<name>_4x4.pes, <name>_4x4.dst, ...   drag them all into the upload
-                                                             field (no ZIP needed for embroidery)
-      <name>_sewing_info.pdf    the "sewing machine PDF" Creative Fabrica asks for: per size its
-                                width and height (in and mm), stitch count, an image of the
-                                stitching, colours, colour order and stitch lengths
-      previews/01_cover.jpg     1200 x 800 (3:2, Creative Fabrica's recommended product image)
-      previews/02_sizes.jpg     every size to scale, with inches, mm and stitch counts
-      previews/03_colours.jpg   the design with its thread colours in sewing order
-      listing.txt               title, description (sizes, stitch counts, colours, formats), tags
-      README.txt                how to upload
+    016_v01.zip                the embroidery files only: 016_v01_4x4.pes, 016_v01_4x4.dst, ...
+    016_v01_preview.jpg        the product picture, 1200 x 800 (3:2): the design and, beside it,
+                               every size in inches and mm with its stitch count
+    016_v01_sewing_info.pdf    the "sewing machine PDF": per size its width and height (in and mm),
+                               stitch count, an image of the stitching, colours, colour order and
+                               stitch lengths
+    016_v01_listing.txt        title, description (sizes, stitch counts, colours, formats), tags
+
+The name is the design number from the file name (--cf-name or the site's field to choose another).
 
 Creative Fabrica guidelines (help.creativefabrica.com, checked 2026-12): product images 3:2,
 1200 x 800 recommended, accurate, no prices; embroidery files are uploaded directly, not zipped;
@@ -64,7 +63,7 @@ MODE_WORDS = {
 }
 
 
-OPTION_DESTS = ('cf_pack', 'cf_formats', 'cf_title')    # command line only, not converter options
+OPTION_DESTS = ('cf_pack', 'cf_formats', 'cf_name', 'cf_title')    # command line only, not converter options
 
 
 def add_arguments(ap):
@@ -76,12 +75,16 @@ def add_arguments(ap):
                         'and the listing text')
     g.add_argument('--cf-formats', metavar='FORMATS', default=','.join(DEFAULT_FORMATS),
                    help='--cf-pack: file formats, comma separated (default %(default)s; also pec)')
+    g.add_argument('--cf-name', default=None,
+                   help='--cf-pack: file name of the pack; the files are <name>_4x4.pes and so on (default: the '
+                        'design number from the input name, e.g. 016_v01 for popval_016_..._v01_....svg)')
     g.add_argument('--cf-title', default=None,
                    help='--cf-pack: product title (default: made from the file name)')
 
 
 def run_cli(args, options):
-    """command line --cf-pack: write <input name>_creative_fabrica.zip (or --output if it ends in .zip)"""
+    """command line --cf-pack: write the pack's files into <name>_creative_fabrica/ next to the input
+    (or into the folder given as output)"""
     import svg2pes
     style = getattr(args, 'style', None)
     style_name = None
@@ -91,18 +94,19 @@ def run_cli(args, options):
     try:
         res = build(args.input, options, hoops=[h for h in args.cf_pack.split(',') if h.strip()],
                     formats=[f.strip() for f in args.cf_formats.split(',') if f.strip()],
-                    name=os.path.splitext(os.path.basename(args.input))[0], title=args.cf_title,
+                    name=args.cf_name, title=args.cf_title,
                     style_name=style_name, convert=svg2pes.convert,
                     progress=lambda what, i, n: print(f'Creative Fabrica pack: {what} ({i + 1}/{n + 1})'))
     except ValueError as e:
         raise SystemExit(str(e))
-    out = args.output if args.output and args.output.lower().endswith('.zip') else \
-        os.path.splitext(args.input)[0] + '_creative_fabrica.zip'
-    with open(out, 'wb') as f:
-        f.write(res['zip'])
+    out = args.output or os.path.join(os.path.dirname(os.path.abspath(args.input)), res['name'] + '_creative_fabrica')
+    os.makedirs(out, exist_ok=True)
+    for fname, data in res['files'].items():
+        with open(os.path.join(out, fname), 'wb') as f:
+            f.write(data)
     for s in res['sizes']:
         print(f'  {s["label"]} hoop: {size_text(s["w_mm"], s["h_mm"])}, {s["stitches"]:,} stitches, {s["colours"]} colours')
-    print(f'Creative Fabrica pack: {out}')
+    print(f'Creative Fabrica pack in {out}: ' + ', '.join(res['files']))
     return out
 
 
@@ -316,78 +320,63 @@ def _text_c(d, xy, text, font, fill):
     d.text((xy[0] - (r - l) / 2, xy[1]), text, font=font, fill=fill)
 
 
-def cover_image(info, pes, title):
-    """01: the design large on fabric"""
-    k = min((IMG_W - 160) / info['w'], (IMG_H - 120) / info['h'])
-    img = _fabric(IMG_W, IMG_H, ppmm=k).convert('RGBA')
-    _paste_centre(img, draw_design(info, k, pes), (40, 40, IMG_W - 40, IMG_H - 40))
-    return img.convert('RGB')
-
-
-def sizes_image(sizes, title):
-    """02: every size side by side, to scale, with inches, mm and stitch counts"""
-    gap = 24
-    top, bottom = 120, IMG_H - 150
-    avail = IMG_W - 40 - gap * (len(sizes) - 1)
-    lines = [(hoop_label(s['hoop']) + ' hoop',
-              f'{inches(s["info"]["w"]):.2f} x {inches(s["info"]["h"]):.2f} in ({s["info"]["w"]:.0f} x {s["info"]["h"]:.0f} mm)',
-              f'{s["info"]["stitches"]:,} stitches') for s in sizes]
-    probe = ImageDraw.Draw(Image.new('RGB', (1, 1)))
-    for fs in range(30, 11, -1):                 # labels as big as fit side by side
-        f1, f2 = _font(fs, True), _font(max(12, fs - 6))
-        label_w = [max(probe.textlength(t[0], font=f1), probe.textlength(t[1], font=f2)) + 16 for t in lines]
-        if sum(label_w) <= avail:
-            break
-    k = (bottom - top) / max(s['info']['h'] for s in sizes)
-    while k > 0.05 and sum(max(s['info']['w'] * k, lw) for s, lw in zip(sizes, label_w)) > avail:
-        k *= 0.97
-    cols = [max(s['info']['w'] * k, lw) for s, lw in zip(sizes, label_w)]
+def preview_image(sizes, title):
+    """the product picture, one file: the design large on fabric, and beside it every size
+    (hoop, inches, mm, stitches) and the number of colours"""
+    big = sizes[-1]
+    info = big['info']
+    left = (30, 30, 730, IMG_H - 30)
+    k = min((left[2] - left[0] - 30) / info['w'], (left[3] - left[1] - 30) / info['h'])
     img = _fabric(IMG_W, IMG_H, ppmm=k).convert('RGBA')
     d = ImageDraw.Draw(img)
-    _text_c(d, (IMG_W / 2, 34), 'Sizes included', _font(44, True), INK)
-    x = (IMG_W - sum(cols) - gap * (len(sizes) - 1)) / 2
-    lh = f2.size + 8 if hasattr(f2, 'size') else 28
-    for s, cw, t in zip(sizes, cols, lines):
+    _paste_centre(img, draw_design(info, k, big['pes']), left)
+    x0, right = 760, IMG_W - 30
+    avail = right - x0
+
+    def fit(text, size, bold=False, smallest=14):
+        f = _font(size, bold)
+        while d.textlength(text, font=f) > avail and size > smallest:
+            size -= 1
+            f = _font(size, bold)
+        return f
+
+    # the title, in up to two lines
+    words, lines_, cur = title.split(), [], ''
+    ft = _font(40, True)
+    for w in words:
+        t = (cur + ' ' + w).strip()
+        if d.textlength(t, font=ft) <= avail or not cur:
+            cur = t
+        else:
+            lines_.append(cur); cur = w
+    lines_.append(cur)
+    lines_ = lines_[:2]
+    y = 60
+    for ln in lines_:
+        f = fit(ln, 40, True, 24)
+        d.text((x0, y), ln, font=f, fill=INK)
+        y += f.size + 8 if hasattr(f, 'size') else 48
+    y += 14
+    d.line((x0, y, right, y), fill=(210, 200, 206), width=2)
+    y += 22
+    # every size: the more sizes, the smaller the rows
+    n = len(sizes)
+    room = IMG_H - 90 - y
+    row = min(150, room / max(n, 1))
+    f1s = int(max(18, min(32, row * 0.30)))
+    f2s = int(max(14, min(24, row * 0.22)))
+    for s in sizes:
         inf = s['info']
-        w, h = inf['w'] * k, inf['h'] * k
-        cx = x + cw / 2
-        art = draw_design(inf, k, s['pes'])
-        _paste_centre(img, art, (int(cx - w / 2 - 6), int(bottom - h - 6), int(cx + w / 2 + 6), int(bottom + 6)))
-        _text_c(d, (cx, bottom + 22), t[0], f1, ACCENT)
-        _text_c(d, (cx, bottom + 30 + (f1.size if hasattr(f1, 'size') else 30)), t[1], f2, INK)
-        _text_c(d, (cx, bottom + 30 + (f1.size if hasattr(f1, 'size') else 30) + lh), t[2], f2, MUTED)
-        x += cw + gap
-    return img.convert('RGB')
-
-
-def colours_image(info, pes, title):
-    """03: the design and its threads in sewing order"""
-    left = (40, 40, 700, IMG_H - 40)
-    k = min((left[2] - left[0] - 40) / info['w'], (left[3] - left[1] - 40) / info['h'])
-    img = _fabric(IMG_W, IMG_H, ppmm=k).convert('RGBA')
-    d = ImageDraw.Draw(img)
-    _paste_centre(img, draw_design(info, k, pes), left)
-    x0 = 730
-    d.text((x0, 50), 'Thread colours', font=_font(40, True), fill=INK)
-    d.text((x0, 102), f'{info["colours"]} colours · {info["stops"]} colour stops', font=_font(22), fill=MUTED)
-    rows = [t for t in info['threads'] if t['stitches']]
-    avail = IMG_H - 170 - 30
-    rh = min(56, avail // max(1, len(rows)))
-    fs = max(14, min(26, int(rh * 0.5)))
-    f, fsm = _font(fs, True), _font(max(12, fs - 4))
-    y = 160
-    for t in rows:
-        sw = max(14, rh - 12)
-        d.rounded_rectangle((x0, y, x0 + sw * 1.6, y + sw), radius=6, fill=t['rgb'], outline=_shade(t['rgb'], 0.7))
-        tx = x0 + sw * 1.6 + 16
-        label = f'{t["n"]}. ' + (t['short'] or t['hex'].upper())
-        ff = f
-        while d.textlength(label, font=ff) > IMG_W - 24 - tx and getattr(ff, 'size', 0) > 12:
-            ff = _font(ff.size - 1, True)
-        d.text((tx, y + 1), label, font=ff, fill=INK)
-        if t['name'] and not GENERIC.fullmatch(t['name']) and rh >= 34:
-            d.text((tx, y + fs + 4), t['name'], font=fsm, fill=MUTED)
-        y += rh
+        f1 = fit(hoop_label(s['hoop']) + ' hoop', f1s, True)
+        f2 = fit(f'{inches(inf["w"]):.2f} x {inches(inf["h"]):.2f} in  ({inf["w"]:.0f} x {inf["h"]:.0f} mm)', f2s)
+        d.text((x0, y), hoop_label(s['hoop']) + ' hoop', font=f1, fill=ACCENT)
+        y1 = y + f1s + 6
+        d.text((x0, y1), f'{inches(inf["w"]):.2f} x {inches(inf["h"]):.2f} in  ({inf["w"]:.0f} x {inf["h"]:.0f} mm)',
+               font=f2, fill=INK)
+        d.text((x0, y1 + f2s + 4), f'{inf["stitches"]:,} stitches', font=_font(f2s), fill=MUTED)
+        y += row
+    colours = big['info']['colours']
+    d.text((x0, IMG_H - 70), f'{colours} thread colour{"s" if colours != 1 else ""}', font=_font(22), fill=MUTED)
     return img.convert('RGB')
 
 
@@ -598,21 +587,6 @@ def listing_text(title, sizes, formats, mode, style_name=None):
     return '\r\n'.join(lines) + '\r\n'
 
 
-README = """Creative Fabrica listing pack: {title}
-{rule}
-
-1. Product files: drag every file of embroidery_files/ into the upload field.
-   Creative Fabrica takes embroidery files one by one (no ZIP needed for embroidery).
-2. Sewing machine PDF: upload {pdf} (sizes, stitch counts, the stitching and the colour order).
-3. Product images: previews/*.jpg, 1200 x 800 (3:2, Creative Fabrica's recommended size).
-   Put 01_cover.jpg first. A photo of a real stitch-out builds trust: add one if you have it.
-4. Title, description and tags: copy them from listing.txt.
-
-Sizes: {sizes}
-Formats: {formats}
-"""
-
-
 # ----------------------------------------------------------------------------
 # the pack
 # ----------------------------------------------------------------------------
@@ -647,9 +621,25 @@ def convert_for_hoops(path, options, hoops, convert, progress=None):
     return out
 
 
+def default_name(path):
+    """the file name of the pack: the design number from the file name, with its version
+    ('popval_016_peonies_v01_seed_20430217.svg' -> '016_v01'), else the cleaned file name"""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    num = re.search(r'(?:^|[_\-\s])(\d{1,6})(?=[_\-\s]|$)', stem)
+    if num:
+        ver = re.search(r'(?:^|[_\-\s])(v\d{1,3})(?=[_\-\s]|$)', stem, re.I)
+        return num.group(1) + ('_' + ver.group(1).lower() if ver else '')
+    return re.sub(r'[^\w.-]+', '_', stem)[:60].strip('_') or 'design'
+
+
 def build(path, options, hoops=None, formats=None, name=None, title=None, style_name=None,
           convert=None, progress=None):
-    """the whole pack. Returns dict(zip=bytes, name=folder name, sizes=[...], listing=text)"""
+    """the whole pack, as separate files ready to upload:
+       <name>.zip               the embroidery files only, <name>_<hoop>.<format>
+       <name>_preview.jpg       the product picture (design and sizes)
+       <name>_sewing_info.pdf   the sewing machine PDF
+       <name>_listing.txt       title, description, tags
+    Returns dict(files={file name: bytes} in that order, name, sizes=[...], listing, title)"""
     if convert is None:
         import svg2pes
         convert = svg2pes.convert
@@ -662,35 +652,27 @@ def build(path, options, hoops=None, formats=None, name=None, title=None, style_
         raise ValueError('Choose at least one hoop size and one file format')
     for h in hoops:
         hooping.parse_hoop(h)
-    base = re.sub(r'[^\w.-]+', '_', name or os.path.splitext(os.path.basename(path))[0])[:60].strip('_') or 'design'
-    title = (title or '').strip() or nice_title(base)
+    base = re.sub(r'[^\w.-]+', '_', (name or '').strip())[:60].strip('_') or default_name(path)
+    title = (title or '').strip() or nice_title(os.path.basename(path))
     sizes = convert_for_hoops(path, options, hoops, convert, progress)
     sizes.sort(key=lambda s: s['info']['w'] * s['info']['h'])
     for s in sizes:
         s['file'] = f'{base}_{hoop_tag(s["hoop"])}'
     mode = options.get('mode', 'outlines')
-    root = f'{base}_creative_fabrica'
     if progress:
-        progress('pictures and PDF', len(hoops), len(hoops))
-    big = sizes[-1]
+        progress('picture and PDF', len(hoops), len(hoops))
     listing = listing_text(title, sizes, formats, mode, style_name)
-    pdf_name = f'{base}_sewing_info.pdf'
     buf = io.BytesIO()
-    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:      # only what the buyer downloads
         for s in sizes:
             for f in formats:
-                z.writestr(f'{root}/embroidery_files/{s["file"]}.{f}', pesio.export(s['pes'], f))
-        z.writestr(f'{root}/{pdf_name}', sewing_pdf(title, sizes, formats))
-        z.writestr(f'{root}/previews/01_cover.jpg', jpeg(cover_image(big['info'], big['pes'], title)))
-        z.writestr(f'{root}/previews/02_sizes.jpg', jpeg(sizes_image(sizes, title)))
-        z.writestr(f'{root}/previews/03_colours.jpg', jpeg(colours_image(big['info'], big['pes'], title)))
-        z.writestr(f'{root}/listing.txt', listing)
-        z.writestr(f'{root}/README.txt', README.format(
-            title=title, rule='=' * (32 + len(title)), pdf=pdf_name,
-            sizes='; '.join(f'{hoop_label(s["hoop"])} {size_text(s["info"]["w"], s["info"]["h"])}' for s in sizes),
-            formats=', '.join(f.upper() for f in formats)).replace('\n', '\r\n'))
+                z.writestr(f'{s["file"]}.{f}', pesio.export(s['pes'], f))
+    files = {f'{base}.zip': buf.getvalue(),
+             f'{base}_preview.jpg': jpeg(preview_image(sizes, title)),
+             f'{base}_sewing_info.pdf': sewing_pdf(title, sizes, formats),
+             f'{base}_listing.txt': listing.encode('utf-8')}
     summary = [dict(hoop=s['hoop'], label=hoop_label(s['hoop']), w_mm=round(s['info']['w'], 1),
                     h_mm=round(s['info']['h'], 1), w_in=round(inches(s['info']['w']), 2),
                     h_in=round(inches(s['info']['h']), 2), stitches=s['info']['stitches'],
                     colours=s['info']['colours'], file=s['file']) for s in sizes]
-    return dict(zip=buf.getvalue(), name=root, sizes=summary, listing=listing, title=title)
+    return dict(files=files, name=base, sizes=summary, listing=listing, title=title)

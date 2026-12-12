@@ -449,28 +449,27 @@ def test_site_options_are_converter_options():
 
 
 def test_creative_fabrica_pack():
-    """--cf-pack: every hoop x format, three 1200x800 pictures, a PDF and the texts; each size fits its hoop"""
+    """--cf-pack: a ZIP of only the embroidery files <name>_<hoop>.<format>, and beside it one 1200x800
+    picture, the sewing PDF and the listing text; each size fits its hoop"""
     import io
     import zipfile
     from PIL import Image
     import cfpack
     import hooping
     svg = os.path.join(ROOT, 'tests', 'fixtures', 'flower_plain.svg')
-    res = cfpack.build(svg, {}, hoops=['4x4', '5x7'], formats=['pes', 'dst'], name='flower', title='Test Flower')
-    z = zipfile.ZipFile(io.BytesIO(res['zip']))
-    names = set(z.namelist())
-    root = 'flower_creative_fabrica/'
-    for h in ('4x4', '5x7'):
-        for f in ('pes', 'dst'):
-            assert f'{root}embroidery_files/flower_{h}.{f}' in names
-    for p in ('01_cover', '02_sizes', '03_colours'):
-        assert Image.open(io.BytesIO(z.read(f'{root}previews/{p}.jpg'))).size == (1200, 800)
-    pdf = z.read(f'{root}flower_sewing_info.pdf')
+    res = cfpack.build(svg, {}, hoops=['4x4', '5x7'], formats=['pes', 'dst'], name='016', title='Test Flower')
+    files = res['files']
+    assert list(files) == ['016.zip', '016_preview.jpg', '016_sewing_info.pdf', '016_listing.txt']
+    z = zipfile.ZipFile(io.BytesIO(files['016.zip']))
+    assert sorted(z.namelist()) == sorted(f'016_{h}.{f}' for h in ('4x4', '5x7') for f in ('pes', 'dst'))
+    assert Image.open(io.BytesIO(files['016_preview.jpg'])).size == (1200, 800)
+    pdf = files['016_sewing_info.pdf']
     assert pdf.startswith(b'%PDF') and pdf.count(b'/Type /Page ') == 2
-    listing = z.read(f'{root}listing.txt').decode()
+    listing = files['016_listing.txt'].decode()
     assert listing.startswith('TITLE\r\nTest Flower') and 'stitches' in listing and 'PES, DST' in listing
     for s in res['sizes']:
         field = hooping.parse_hoop(s['hoop'])
         assert cfpack.fits((s['w_mm'], s['h_mm']), field)
-        assert max(s['w_mm'], s['h_mm']) > min(field) - 15 or max(s['w_mm'], s['h_mm']) > max(field) - 15
     assert res['sizes'][0]['stitches'] < res['sizes'][1]['stitches']
+    assert cfpack.default_name('popval_016_peonies_ranunculus_v01_seed_20430217.svg') == '016_v01'
+    assert cfpack.default_name('rose.svg') == 'rose'

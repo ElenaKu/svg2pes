@@ -1244,11 +1244,24 @@ $('dlPes').onclick = () => {
 // The drawing is converted again for every ticked hoop with the options of the result shown,
 // then every file format, pictures, PDF and texts go into one ZIP (cfpack.py).
 function packUsable() { return !!(result && !result.viewed && !result.hoopings && file && !file._pes && !isChart(file)); }
+function packDefaultName() {
+  const stem = file ? file.name.replace(/\.[^.]+$/, '') : 'design';
+  const num = stem.match(/(?:^|[_\-\s])(\d{1,6})(?=[_\-\s]|$)/);
+  if (num) { const v = stem.match(/(?:^|[_\-\s])(v\d{1,3})(?=[_\-\s]|$)/i); return num[1] + (v ? '_' + v[1].toLowerCase() : ''); }
+  return stem.replace(/[^\w.-]+/g, '_').slice(0, 60) || 'design';
+}
+function packNameHint() {
+  const n = $('packName').value.trim() || packDefaultName();
+  $('packName').placeholder = packDefaultName();
+  $('packNameHint').textContent = `Files: ${n}.zip with ${n}_4x4.pes, ${n}_5x7.pes… and ${n}_preview.jpg, ${n}_sewing_info.pdf, ${n}_listing.txt`;
+}
+$('packName').addEventListener('input', packNameHint);
 function packTicked(id) { return [...$(id).querySelectorAll('input:checked')].map(i => i.value); }
 function packButton() {
+  packNameHint();
   const ok = packUsable(), h = packTicked('packHoops').length, f = packTicked('packFormats').length;
   $('packGo').disabled = !ok || !h || !f;
-  $('packGo').textContent = h && f ? `Make the pack: ${h} size${h > 1 ? 's' : ''} × ${f} format${f > 1 ? 's' : ''} (ZIP)` : 'Make the pack (ZIP)';
+  $('packGo').textContent = h && f ? `Make the pack: ${h} size${h > 1 ? 's' : ''} × ${f} format${f > 1 ? 's' : ''}` : 'Make the pack';
   const why = !ok ? (file && isChart(file) ? 'The pack is made from SVG drawings, not from charts.'
     : result && result.hoopings
       ? 'The pack is made of designs that fit one hoop: switch off several hoopings / separate squares and convert again.'
@@ -1271,18 +1284,26 @@ $('packGo').onclick = async () => {
   if (!packUsable() || packBusy) return;
   const hoops = packTicked('packHoops'), formats = packTicked('packFormats');
   const req = { options: Object.assign({}, result.options), hoops, formats, title: $('packTitle').value.trim(),
-                style: styleId, name: baseName() };
+                style: styleId, name: $('packName').value.trim(), file: file.name };
   packBusy = true; $('packGo').disabled = true; $('packSummary').innerHTML = '';
   const t0 = Date.now();
   const tick = setInterval(() => {
-    $('packState').textContent = `Making ${hoops.length} size${hoops.length > 1 ? 's' : ''} and the pictures… `
+    $('packState').textContent = `Making ${hoops.length} size${hoops.length > 1 ? 's' : ''} and the picture… `
       + `${Math.round((Date.now() - t0) / 1000)} s (one conversion per size)`;
   }, 500);
   try {
     const out = await api.cfpack(file, req);
-    download(new Blob([b64bytes(out.data)], { type: 'application/zip' }), out.name);
-    $('packState').textContent = `Done in ${Math.round((Date.now() - t0) / 1000)} s: ${out.name}`;
-    $('packSummary').innerHTML = '<table><tr><th>Hoop</th><th>Size</th><th>Stitches</th><th>Colours</th></tr>'
+    const TYPES = { zip: 'application/zip', jpg: 'image/jpeg', pdf: 'application/pdf', txt: 'text/plain' };
+    const blobs = out.files.map(f => ({ name: f.name, blob: new Blob([b64bytes(f.data)], { type: TYPES[f.name.split('.').pop()] || 'application/octet-stream' }) }));
+    for (const [i, f] of blobs.entries()) {          // one after another: browsers drop downloads started together
+      if (i) await new Promise(r => setTimeout(r, 400));
+      download(f.blob, f.name);
+    }
+    $('packState').textContent = `Done in ${Math.round((Date.now() - t0) / 1000)} s: ${blobs.length} files downloaded. `
+      + 'If your browser asked whether to allow several downloads, allow it, or save each file below.';
+    $('packSummary').innerHTML = '<ul style="margin:8px 0;padding-left:18px">'
+      + blobs.map(f => `<li><a href="${URL.createObjectURL(f.blob)}" download="${esc(f.name)}">${esc(f.name)}</a></li>`).join('')
+      + '</ul><table><tr><th>Hoop</th><th>Size</th><th>Stitches</th><th>Colours</th></tr>'
       + out.sizes.map(s => `<tr><td>${esc(s.label)}</td><td>${s.w_in.toFixed(2)} × ${s.h_in.toFixed(2)} in `
         + `(${Math.round(s.w_mm)} × ${Math.round(s.h_mm)} mm)</td><td>${s.stitches.toLocaleString('en')}</td><td>${s.colours}</td></tr>`).join('')
       + '</table>';

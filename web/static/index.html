@@ -363,10 +363,10 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
       </div>
       <details id="packBox">
         <summary>Creative Fabrica listing pack</summary>
-        <div class="hint">One ZIP for a product page on Creative Fabrica: the design made again to fill each hoop size you
-          tick (new stitches for every size, not scaled), in every format you tick, three product pictures
-          1200×800, the sewing information PDF (sizes, stitch counts, colour order) and a ready title, description and tags.
-          Uses the style and options of the result above.</div>
+        <div class="hint">Everything for a product page on Creative Fabrica, as four files ready to upload: a ZIP with
+          only the embroidery files (the design made again to fill each hoop size you tick, in every format you tick),
+          the product picture 1200×800 with the design and its sizes, the sewing information PDF (sizes, stitch counts,
+          colour order) and a text file with the title, description and tags. Uses the style and options of the result above.</div>
         <div style="margin-top:8px;font-weight:550">Sizes</div>
         <div class="checks" id="packHoops">
           <label><input type="checkbox" value="4x4"> 4×4″</label>
@@ -385,10 +385,13 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
           <label><input type="checkbox" value="xxx"> XXX</label>
           <label><input type="checkbox" value="pec"> PEC</label>
         </div>
+        <label for="packName" style="font-weight:550">File name</label>
+        <input type="text" id="packName" maxlength="60" aria-describedby="packNameHint">
+        <div class="hint" id="packNameHint" style="margin-bottom:8px"></div>
         <label for="packTitle" style="font-weight:550">Product title</label>
         <input type="text" id="packTitle" maxlength="120" placeholder="made from the file name">
         <div class="dl" style="margin-top:10px">
-          <button class="go" id="packGo" disabled>Make the pack (ZIP)</button>
+          <button class="go" id="packGo" disabled>Make the pack</button>
           <div class="hint" id="packState" role="status"></div>
         </div>
         <div id="packSummary"></div>

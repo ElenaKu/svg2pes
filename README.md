@@ -427,31 +427,32 @@ no new conversion.
 
 ## Creative Fabrica listing pack (`--cf-pack` option)
 
-One ZIP with everything a product page on [Creative Fabrica](https://www.creativefabrica.com/embroidery/)
+Everything a product page on [Creative Fabrica](https://www.creativefabrica.com/embroidery/)
 needs. Pick the hoop sizes and the file formats; the design is converted again for every hoop at the size
 that fills it (as `--fit-hoop` does, so the stitches are made for that size, not scaled), then written in
 every format.
 
 ```
 py svg2pes.py rose.svg --style painted --cf-pack 4x4,5x7,6x10 --cf-formats pes,dst,jef,exp,vp3,xxx --cf-title "Romantic Rose"
+# the files go into <name>_creative_fabrica\ next to the SVG
 ```
 
+Four files, each ready to upload as it is (`016_v01` is the design number from the file name;
+`--cf-name` or the site's "File name" field choose another):
+
 ```
-rose_creative_fabrica/
-  embroidery_files/rose_4x4.pes, rose_4x4.dst, ...   drag them all into the upload field
-  rose_sewing_info.pdf     the "sewing machine PDF": per size width x height (in and mm), stitch count,
-                           a picture of the stitching, colours, colour order, shortest/longest stitch
-  previews/01_cover.jpg    1200 x 800 (3:2, Creative Fabrica's recommended product picture)
-  previews/02_sizes.jpg    every size side by side, to scale, with inches, mm and stitch counts
-  previews/03_colours.jpg  the design with its threads in sewing order
-  listing.txt              title, description (sizes, stitch counts, colours, formats) and tags
-  README.txt               the upload steps
+016_v01.zip               only the embroidery files: 016_v01_4x4.pes, 016_v01_4x4.dst, 016_v01_5x7.pes ...
+016_v01_preview.jpg       the product picture, 1200 x 800 (3:2, Creative Fabrica's recommended size):
+                          the design, and beside it every size in inches and mm with its stitch count
+016_v01_sewing_info.pdf   the "sewing machine PDF": per size width x height (in and mm), stitch count,
+                          a picture of the stitching, colours, colour order, shortest/longest stitch
+016_v01_listing.txt       title, description (sizes, stitch counts, colours, formats) and tags
 ```
 
 It follows Creative Fabrica's guidelines: product pictures 3:2 (1200 x 800); embroidery files uploaded one
 by one, not zipped; one sewing PDF with the sizes, the total stitch count and a picture of the stitching.
 Creative Fabrica lists the formats and sizes on the page by itself and asks not to repeat them by hand, so
-`listing.txt` ends with a note on which lines to delete if a reviewer asks. When `realistic.py` is present
+the listing text ends with a note on which lines to delete if a reviewer asks. When `realistic.py` is present
 the pictures show the embroidered look on fabric, otherwise a plain drawing of the threads.
 
 On the website, open "Creative Fabrica listing pack" under the result, tick the sizes and formats and press
