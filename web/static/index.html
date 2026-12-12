@@ -199,6 +199,15 @@ button.small { padding: 4px 9px; font-size: 13px; }
 #colours .crossas .caItem, #colours .crossas .caStep { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 #colours .crossas .caRow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 #colours .crossas .sw { display: inline-block; width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(0,0,0,.3); vertical-align: middle; }
+#colours .orderList { list-style: none; margin: 4px 0 8px; padding: 0; max-width: 460px; display: flex; flex-direction: column; gap: 6px; }
+#colours .orderList li { display: flex; align-items: center; gap: 8px; }
+#colours .orderList .onum { width: 1.6em; text-align: right; font-weight: bold; color: var(--muted); }
+#colours .orderList .colsw { width: 30px; height: 30px; cursor: default; flex: none; }
+#colours .orderList .oname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#colours .orderList button { min-width: 38px; }
+#colours .orderRep { margin-top: 6px; font-size: 13px; }
+#colours .orderRep.warn { color: var(--warn); }
+#colours .orderRep .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0,0,0,.3); vertical-align: middle; }
 #colours .colsw input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .dl { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
 .dl label.fmt { display: flex; gap: 6px; align-items: center; font-size: 14px; white-space: nowrap; }

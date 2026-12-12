@@ -500,3 +500,24 @@ def test_creative_fabrica_pack():
         assert cfpack.fits((s['w_mm'], s['h_mm']), field)
         assert max(s['w_mm'], s['h_mm']) > min(field) - 15 or max(s['w_mm'], s['h_mm']) > max(field) - 15
     assert res['sizes'][0]['stitches'] < res['sizes'][1]['stitches']
+
+
+def test_sewing_order_keeps_every_colour_block(tmp_path):
+    """sewingorder.reorder: the blocks move with their threads, unchanged; back again gives the same file"""
+    import io
+    import pyembroidery as pe
+    import svg2pes
+    import sewingorder
+    opts = svg2pes.default_options(); opts['mode'] = 'both'
+    data = svg2pes.convert(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), **opts)['pes']
+    pat = pe.read_pes(io.BytesIO(data)); bl = sewingorder.blocks(pat)
+    n = len(pat.threadlist)
+    order = [n - 1] + list(range(n - 1))           # the outline first
+    new, th, rep = sewingorder.reorder(data, order)
+    back = pe.read_pes(io.BytesIO(new))
+    assert [b for b in sewingorder.blocks(back)] == [bl[b] for b in order]
+    assert th[0]['hex'] == pat.threadlist[n - 1].hex_color()
+    assert rep['trims'] == rep['trims_before'] and rep['buried_mm'] > 100   # the outline now lies under the fill
+    again, _, rep2 = sewingorder.reorder(new, [order.index(i) for i in range(n)], base=rep['base'])
+    assert again == data and rep2['exposed_mm'] == rep2['buried_mm'] == 0
+    assert sewingorder.parse_order('#000000', [{'hex': t.hex_color()} for t in pat.threadlist])[0] == n - 1
