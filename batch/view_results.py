@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 DELETED = '_deleted'
 STYLE_NAMES = {'cross': 'Cross-stitch', 'cross-big': 'Big crosses', 'cross-small': 'Small crosses',
                'cross-outline': 'With outline', 'cross-lines': 'Lines of crosses'}
-TAG_RE = re.compile(r'^(?P<name>.+)_(?P<style>cross(?:-[a-z]+)?)(?:_(?P<colors>\d+)col)?_(?P<hoop>\d+x\d+)$')
+TAG_RE = re.compile(r'^(?P<name>.+)_(?P<style>cross(?:-[a-z]+)?)(?:_(?P<colors>\d+)col)?(?:_(?P<shades>blend|nearest))?_(?P<hoop>\d+x\d+)$')
 
 
 class Store:
@@ -63,6 +63,7 @@ class Store:
                 variants.append(dict(tag=stem,
                                      style=m.group('style') if m else '',
                                      colors=int(m.group('colors')) if m and m.group('colors') else None,
+                                     shades=(m.group('shades') or '') if m else '',
                                      hoop=m.group('hoop') if m else ''))
             svg = entry + '.svg'
             deleted = os.path.join(self.root, entry, DELETED, 'preview')
@@ -165,7 +166,7 @@ button:disabled { opacity:.45; cursor:default; }
 <div id="toast"></div>
 <script>
 let data = null, cur = null, shown = [], lbi = -1;
-const F = { style: new Set(), colors: new Set(), hoop: new Set() };
+const F = { style: new Set(), colors: new Set(), shades: new Set(), hoop: new Set() };
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const img = (d, t) => '/img/' + encodeURIComponent(d) + '/' + encodeURIComponent(t) + '.png';
@@ -193,15 +194,16 @@ function show() {
     '<div class="empty">Run view_results.bat in the folder where you ran cross_folder.bat.</div>'; return; }
   const uniq = k => [...new Set(d.variants.map(v => v[k]).filter(v => v !== null && v !== ''))].sort((a, b) => a > b ? 1 : -1);
   shown = d.variants.filter(v => (!F.style.size || F.style.has(v.style)) &&
-    (!F.colors.size || F.colors.has(String(v.colors)) || v.colors === null) && (!F.hoop.size || F.hoop.has(v.hoop)));
+    (!F.colors.size || F.colors.has(String(v.colors)) || v.colors === null) &&
+    (!F.shades.size || F.shades.has(v.shades) || !v.shades) && (!F.hoop.size || F.hoop.has(v.hoop)));
   $('bar').innerHTML = `<h2>${d.svg ? `<img src="/svg/${encodeURIComponent(d.svg)}" alt="">` : ''}${esc(d.name)}
     <span style="font-weight:400;color:var(--mute);font-size:13px">${shown.length} of ${d.variants.length} shown${d.deleted ? ', ' + d.deleted + ' deleted' : ''}</span></h2>
-    <div class="row">${chips('style', uniq('style'), 'Style')}${chips('colors', uniq('colors'), 'Colours')}${chips('hoop', uniq('hoop'), 'Hoop')}
+    <div class="row">${chips('style', uniq('style'), 'Style')}${chips('colors', uniq('colors'), 'Colours')}${chips('shades', uniq('shades'), 'Lost colours')}${chips('hoop', uniq('hoop'), 'Hoop')}
     <div class="grp"><b>Size</b><input type="range" id="sz" min="140" max="520" value="${parseInt(getComputedStyle($('grid')).getPropertyValue('--w')) || 240}"></div>
     <button id="undo"${data.can_undo ? '' : ' disabled'}>Undo delete</button></div>`;
   $('grid').innerHTML = shown.map((v, i) => `<div class="card"><img loading="lazy" src="${img(d.name, v.tag)}" data-i="${i}" alt="">
     <button class="del" data-t="${esc(v.tag)}" title="Delete this variant in every format">&times;</button>
-    <div class="lab">${esc(data.styles[v.style] || v.style || v.tag)}<span>${v.colors ? v.colors + ' col · ' : ''}${esc(v.hoop)}</span></div></div>`).join('')
+    <div class="lab">${esc(data.styles[v.style] || v.style || v.tag)}<span>${v.colors ? v.colors + ' col · ' : ''}${v.shades ? esc(v.shades) + ' · ' : ''}${esc(v.hoop)}</span></div></div>`).join('')
     || '<div class="empty">No variants match the filters.</div>';
 }
 function toast(t) { const e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 2500); }

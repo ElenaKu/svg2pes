@@ -197,7 +197,7 @@ function applyMode() {
 }
 // "Stitch style for the chart" is shown only for charts; in a style other than cross-stitch the
 // cross-only fields are hidden, and the chart is sewn in one hooping (part or whole)
-const CROSS_ONLY = ['cross_passes', 'cross_cover', 'cross_travel', 'cross_min_piece', 'cross_max_trims', 'chart_blends'];
+const CROSS_ONLY = ['cross_passes', 'cross_cover', 'cross_travel', 'cross_min_piece', 'cross_max_trims', 'chart_blends', 'shades'];
 function chartStyle() { return chart && $('opt_chart_style') ? $('opt_chart_style').value : 'cross'; }
 function chartStyleFields() {
   const el = $('opt_chart_style');
