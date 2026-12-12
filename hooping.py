@@ -364,9 +364,10 @@ def _assign_line(block, x1, y1, x2, y2):
     return best
 
 
-def split_cross(args, cells, palette, cell, lines=(), knots=(), outline=None):
+def split_cross(args, cells, palette, cell, lines=(), knots=(), outline=None, blends=None):
     """Sew a grid of crosses (colour per cell, -1 empty) in several hoopings.
     lines / knots: back stitches and knots in cell units (charts).
+    blends: {colour: [(rgb, name), ...]} sewn with each thread in turn (see crossstitch.sew_cells).
     outline: function(rect_mm) -> (pattern, centre_mm) or None, for --mode cross-outline:
     the outlines of one part, clipped to rect (x0, y0, x1, y1) in grid mm.
     Returns a list of parts, see split()."""
@@ -456,7 +457,8 @@ def split_cross(args, cells, palette, cell, lines=(), knots=(), outline=None):
         shape = (int(math.ceil((h_mm + 2) * ppmm)), int(math.ceil((w_mm + 2) * ppmm)))
         if (sub >= 0).any():
             pat, sp, _, st, _, _ = crossstitch.sew_cells(a, sub, palette, cell, passes, ppmm, 1.0, 1.0, w_mm, h_mm,
-                                                         shape, pl, pk, keep_crosses=True, kinds=kinds)
+                                                         shape, pl, pk, keep_crosses=True, kinds=kinds,
+                                                         blends=blends)
             for x, y, kind in sp:
                 if kind == 'travel':
                     qx, qy = int(round((x - 1.0) * 2 / cell)), int(round((y - 1.0) * 2 / cell))
@@ -484,10 +486,12 @@ def split_cross(args, cells, palette, cell, lines=(), knots=(), outline=None):
                 tl = (i * cell, j * cell); br = ((i + 1) * cell, (j + 1) * cell)
                 groups.setdefault(c, []).append([tl, br, tl, br])
         for c, runs in groups.items():
-            prelude.append((palette[c], runs))
+            # a blend colour is no thread of its own: its first thread
+            prelude.append((blends[c][0][0] if blends and c in blends else palette[c], runs))
         marks_in = [p for _, pts in r['marks_in'] for p in pts]
         if marks_in:
-            col = palette[int(np.bincount(sub[sub >= 0]).argmax())] if (sub >= 0).any() else (0, 0, 0)
+            cm = int(np.bincount(sub[sub >= 0]).argmax()) if (sub >= 0).any() else None
+            col = (0, 0, 0) if cm is None else blends[cm][0][0] if blends and cm in blends else palette[cm]
             prelude.append((col, [mark_points(x, y) for x, y in marks_in]))
         final, n_pre = finish_part(pat, centre, prelude, r['marks_out'])
         parts.append(dict(block=b, centre=centre, rect=rect, pattern=final, check_threads=n_pre,
@@ -549,7 +553,7 @@ def _svg_cross(args, src):
         on, _, _ = crossstitch.line_cells(mask, ppmm, cell, w_mm, h_mm, args)
         if not on.any():
             raise SystemExit('nothing to embroider in the outlines layer (try a smaller --cross)')
-        return np.where(on, 0, -1).astype(np.int32), [tuple(common.parse_hex(args.outline_color))], cell, None
+        return np.where(on, 0, -1).astype(np.int32), [tuple(common.parse_hex(args.outline_color))], cell, None, {}
     groups = handfill.fill_groups(src, args.fills_layer)
     try:
         opolys, _ = raster.outline_polygons(src, args.layer)
@@ -562,7 +566,7 @@ def _svg_cross(args, src):
     else:
         g = np.vstack([p for _, ps in groups for p in ps])
         bbox = (*g.min(0), *g.max(0))
-    cl, palette, w_mm, h_mm, _ = handfill.label_map(groups, args.size, ppmm, max(1, args.colors), args.min_area,
+    cl, palette, w_mm, h_mm, _ = handfill.label_map(groups, args.size, ppmm, crossstitch.shade_count(args), args.min_area,
                                                     args.grow, args.seed, bbox, opolys)
     grid, gx, gy = crossstitch.cell_grid(cl, len(palette), ppmm, cell, w_mm, h_mm,
                                          min(1.0, max(0.05, float(args.cross_cover))))
@@ -571,6 +575,7 @@ def _svg_cross(args, src):
     if not (grid >= 0).any():
         raise SystemExit('nothing to embroider in the fills layer (try a smaller --cross)')
     palette = [tuple(int(v) for v in p) for p in palette]
+    grid, palette, blends = crossstitch.svg_shades(grid, palette, args)
     outline = None
     if args.mode == 'cross-outline' and opolys:
         scale = args.size / max(bbox[2] - bbox[0], bbox[3] - bbox[1])
@@ -585,7 +590,7 @@ def _svg_cross(args, src):
             o = argparse.Namespace(**vars(args))
             o.line = 'run'
             return _outline_part(o, opolys, r_svg, scale, ((x0 + x1) / 2, (y0 + y1) / 2))
-    return grid, palette, cell, outline
+    return grid, palette, cell, outline, blends
 
 
 def _grow_rect(rect, ov, b, nbx, nby):
@@ -844,15 +849,16 @@ def split(args):
     if chart.is_chart(args.input):
         args.mode = 'cross'
         d = chart.chart_data(args)
-        parts, info = split_cross(args, d['cells'], d['palette'], float(args.cross), d['lines'], d['knots'])
+        parts, info = split_cross(args, d['cells'], d['palette'], float(args.cross), d['lines'], d['knots'],
+                                  blends=d['blends'])
         info['chart'] = [int(d['chart']['width']), int(d['chart']['height'])]
     else:
         src, notes, tmp = layers.prepare(args.input, layers.needed_layers(args.mode, args.layer, args.fills_layer),
                                          args.outline_source)
         try:
             if args.mode in CROSS_MODES:
-                grid, palette, cell, outline = _svg_cross(args, src)
-                parts, info = split_cross(args, grid, palette, cell, outline=outline)
+                grid, palette, cell, outline, blends = _svg_cross(args, src)
+                parts, info = split_cross(args, grid, palette, cell, outline=outline, blends=blends)
             else:
                 parts, info = split_svg(args, src)
         finally:

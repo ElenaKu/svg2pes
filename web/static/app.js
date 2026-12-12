@@ -68,6 +68,7 @@ const api = BROWSER ? {
   async view(f) { return wcall('view', { pes: new Uint8Array(await f.arrayBuffer()) }); },
   async export(req) { return wcall('export', { req }); },
   async recolour(req) { return wcall('recolour', { req }); },
+  async cfpack(f, req) { return wcall('cfpack', { svg: await fileData(f), req }); },
 } : {
   async options() { return (await fetch('api/options')).json(); },
   async inspect(f, layer, fills_layer, mode) {
@@ -82,6 +83,10 @@ const api = BROWSER ? {
   async view(f) { const fd = new FormData(); fd.append('file', f); return post('api/view', fd); },
   async export(req) { return postJson('api/export', req); },
   async recolour(req) { return postJson('api/recolour', req); },
+  async cfpack(f, req) {
+    const fd = new FormData(); fd.append('file', f); fd.append('req', JSON.stringify(req));
+    return post('api/cfpack', fd);
+  },
 };
 // cross-stitch charts (.xsd) are binary: sent to the worker as bytes, SVGs as text
 // a chart is recognised by its first bytes (phones may hand over files without the .xsd ending)
@@ -197,7 +202,7 @@ function applyMode() {
 }
 // "Stitch style for the chart" is shown only for charts; in a style other than cross-stitch the
 // cross-only fields are hidden, and the chart is sewn in one hooping (part or whole)
-const CROSS_ONLY = ['cross_passes', 'cross_cover', 'cross_travel', 'cross_min_piece', 'cross_max_trims', 'chart_blends'];
+const CROSS_ONLY = ['cross_passes', 'cross_cover', 'cross_travel', 'cross_min_piece', 'cross_max_trims', 'chart_blends', 'shades'];
 function chartStyle() { return chart && $('opt_chart_style') ? $('opt_chart_style').value : 'cross'; }
 function chartStyleFields() {
   const el = $('opt_chart_style');
@@ -425,7 +430,7 @@ async function pick(f) {
     setMsgs([['err', `“${esc(f.name)}” is not an SVG drawing, an XSD cross-stitch chart or a PES embroidery file. Choose an .svg, .xsd or .pes file.`]]);
     return;
   }
-  file = f; result = null; showColours(); allButton();
+  file = f; result = null; showColours(); allButton(); packButton();
   $('go').style.display = f._pes ? 'none' : '';
   editReset(f);
   $('fname').textContent = f.name;
@@ -874,7 +879,7 @@ function showResult(j) {
   const n = j.path.x.length;
   $('prog').max = n; $('prog').value = n; $('prog').disabled = false; $('play').disabled = false;
   $('dlPes').disabled = false; $('dlPng').disabled = false;
-  dlLabel();
+  dlLabel(); packButton();
   maskImg = null;
   if (j.mask) { maskImg = new Image(); maskImg.onload = draw; maskImg.src = j.mask; }
   showStats(); resetView(); draw();
@@ -1059,6 +1064,12 @@ function showStats() {
   else if (s.jumps === 0) msgs.push(['ok', `Done in ${fmt(result.secs, 0)} s. No jumps: everything is sewn in one continuous thread.`]);
   else msgs.push(['warn', `Done in ${fmt(result.secs, 0)} s. Jumps with trims: ${s.jumps}. They are shown as red dashes on the route.`]);
   for (const n of s.layer_notes || []) msgs.push(['ok', 'Layers: ' + esc(n)]);
+  if (s.outline_threads) {
+    const reuse = s.outline_threads - s.outline_threads_new;
+    msgs.push(['ok', `Threads: ${s.cross_threads} for the crosses + ${s.outline_threads_new} darker one(s) only for the outline`
+      + ` = ${s.cross_threads + s.outline_threads_new} spools` + (reuse ? ` (${reuse} outline thread(s) are threads of the crosses)` : '')
+      + `. The outline threads come after all the crosses: stop the machine there to leave the outline out. A spool can come up in the list of thread changes more than once.`]);
+  }
   if (s.budget_note) msgs.push(['ok', 'Fewer trims: ' + esc(s.budget_note) + '.']);
   if (s.chart) {
     if (s.chart_style && s.chart_style !== 'cross') msgs.push(['ok', `Chart ${s.chart[0]} × ${s.chart[1]} sewn in ${s.chart_style === 'satin' ? 'satin and tatami' : 'stem stitch with a light fill'}: one chart cell is ${fmt(s.chart_cell_mm, 2)} mm. Touching cells of one colour are merged into smooth areas; single cells are round dots.`]);
@@ -1227,6 +1238,59 @@ $('dlPes').onclick = () => {
   }
   exportAndDownload({ pes: result.pes }, baseName());
 };
+// ------------------------------------------------------------------ Creative Fabrica listing pack
+// The drawing is converted again for every ticked hoop with the options of the result shown,
+// then every file format, pictures, PDF and texts go into one ZIP (cfpack.py).
+function packUsable() { return !!(result && !result.viewed && !result.hoopings && file && !file._pes && !isChart(file)); }
+function packTicked(id) { return [...$(id).querySelectorAll('input:checked')].map(i => i.value); }
+function packButton() {
+  const ok = packUsable(), h = packTicked('packHoops').length, f = packTicked('packFormats').length;
+  $('packGo').disabled = !ok || !h || !f;
+  $('packGo').textContent = h && f ? `Make the pack: ${h} size${h > 1 ? 's' : ''} × ${f} format${f > 1 ? 's' : ''} (ZIP)` : 'Make the pack (ZIP)';
+  const why = !ok ? (file && isChart(file) ? 'The pack is made from SVG drawings, not from charts.'
+    : result && result.hoopings
+      ? 'The pack is made of designs that fit one hoop: switch off several hoopings / separate squares and convert again.'
+      : 'Convert a drawing first.')
+    : !h || !f ? 'Tick at least one size and one format.' : '';
+  if (why) { $('packState').textContent = why; packWhy = true; }
+  else if (packWhy && !packBusy) { $('packState').textContent = ''; packWhy = false; }
+}
+let packBusy = false, packWhy = false;
+(function packInit() {
+  const saved = load('cfpack') || { hoops: ['4x4', '5x7'], formats: ['pes', 'dst', 'jef', 'exp', 'vp3', 'xxx'] };
+  for (const [id, key] of [['packHoops', 'hoops'], ['packFormats', 'formats']])
+    $(id).querySelectorAll('input').forEach(i => {
+      i.checked = (saved[key] || []).includes(i.value);
+      i.onchange = () => { store('cfpack', { hoops: packTicked('packHoops'), formats: packTicked('packFormats') }); packButton(); };
+    });
+  packButton();
+})();
+$('packGo').onclick = async () => {
+  if (!packUsable() || packBusy) return;
+  const hoops = packTicked('packHoops'), formats = packTicked('packFormats');
+  const req = { options: Object.assign({}, result.options), hoops, formats, title: $('packTitle').value.trim(),
+                style: styleId, name: baseName() };
+  packBusy = true; $('packGo').disabled = true; $('packSummary').innerHTML = '';
+  const t0 = Date.now();
+  const tick = setInterval(() => {
+    $('packState').textContent = `Making ${hoops.length} size${hoops.length > 1 ? 's' : ''} and the pictures… `
+      + `${Math.round((Date.now() - t0) / 1000)} s (one conversion per size)`;
+  }, 500);
+  try {
+    const out = await api.cfpack(file, req);
+    download(new Blob([b64bytes(out.data)], { type: 'application/zip' }), out.name);
+    $('packState').textContent = `Done in ${Math.round((Date.now() - t0) / 1000)} s: ${out.name}`;
+    $('packSummary').innerHTML = '<table><tr><th>Hoop</th><th>Size</th><th>Stitches</th><th>Colours</th></tr>'
+      + out.sizes.map(s => `<tr><td>${esc(s.label)}</td><td>${s.w_in.toFixed(2)} × ${s.h_in.toFixed(2)} in `
+        + `(${Math.round(s.w_mm)} × ${Math.round(s.h_mm)} mm)</td><td>${s.stitches.toLocaleString('en')}</td><td>${s.colours}</td></tr>`).join('')
+      + '</table>';
+  } catch (e) {
+    $('packState').textContent = e.message;
+  } finally {
+    clearInterval(tick); packBusy = false; packButton();
+  }
+};
+
 $('dlPng').onclick = () => cv.toBlob(b => download(b, baseName() + (view === 'route' ? '_route' : '') + '.png'));
 
 // ------------------------------------------------------------------ preview

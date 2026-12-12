@@ -15,6 +15,7 @@ Endpoints
                          stitch path for the preview
   POST /api/export       JSON {format, pes} or {format, base, hoopings}: the result as
                          DST, JEF, EXP, VP3, XXX or PEC (base64)
+  POST /api/cfpack       multipart `file` + `req` (JSON): Creative Fabrica listing pack ZIP
   POST /api/recolour     JSON {pes, colours {index: '#rrggbb'}, threads}: the same PES with
                          other thread colours (base64) and its thread list
   GET  /healthz          liveness probe for hosting platforms
@@ -134,6 +135,23 @@ async def api_export(req: dict = Body(...)):
     """the PES of a finished conversion in another format: {format, pes} or
     {format, base, hoopings}; returns {name, data (base64)}"""
     return await _call(core.export, req)
+
+
+@app.post('/api/cfpack')
+async def api_cfpack(file: UploadFile = File(...), req: str = Form('{}')):
+    """Creative Fabrica listing pack: multipart `file` + `req` (JSON {options, hoops, formats,
+    title, style, name}); returns {name, data (base64 ZIP), sizes, listing}"""
+    try:
+        body = json.loads(req)
+        assert isinstance(body, dict)
+    except (ValueError, AssertionError):
+        raise HTTPException(400, 'req must be a JSON object')
+    path = await _save_upload(file)
+    try:
+        async with _jobs:
+            return JSONResponse(await _call(core.cf_pack, path, body))
+    finally:
+        os.unlink(path)
 
 
 @app.post('/api/recolour')

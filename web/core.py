@@ -32,6 +32,7 @@ import common  # noqa: E402
 import hooping  # noqa: E402
 import tiles  # noqa: E402
 import presets  # noqa: E402
+import cfpack  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'size_mm_hoopings': 600.0, 'ppmm': 30.0}
 
@@ -46,11 +47,12 @@ class UserError(Exception):
 # options that are internal to the CLI and never shown in the form
 HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
           'hoop', 'fit_hoop',   # the hoop comes from the page's hoop picker; fit_hoop is CLI only
+          'cf_pack', 'cf_formats', 'cf_title',   # the page has its own Creative Fabrica pack panel
           'style'}  # the page sets a style's options itself (style cards, presets.py)
 # shown at the top of the form under the style cards, in this order: what every style needs
 # (the size, the hoop, how many threads). Everything else, the mode included, is fine-tuning
 # under "advanced": a ready-made style (presets.py) sets it.
-PRIMARY = ['size', 'hoopings', 'tiles', 'colors', 'crewel_colors', 'jacobean_colors', 'threads']
+PRIMARY = ['size', 'hoopings', 'tiles', 'colors', 'shades', 'crewel_colors', 'jacobean_colors', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
 SHARED = {'mode', 'size', 'ppmm', 'threads', 'random_satin', 'random_satin_seed'}
@@ -63,6 +65,7 @@ CHOICE_LABELS = {
     'chart_style': {'cross': 'machine cross-stitch, one cross per cell',
                     'satin': 'satin and tatami: dense machine fill, thin lines as narrow satin',
                     'stem': 'stem stitch and a light sparse fill, like hand embroidery'},
+    'shades': {'blend': 'keep them as blends of two kept threads', 'merge': 'use the nearest kept thread'},
     'chart_blends': {'split': 'split: sew both threads (like a hand blend)', 'mixed': 'mixed: one thread of the mixed colour'},
     'mode': {'outlines': 'outlines: running stitch along the outlines layer',
              'handfill': 'colour hand-style fill from the fills layer',
@@ -71,7 +74,7 @@ CHOICE_LABELS = {
              'cross-outline': 'cross-stitch and outline: crosses first, then outlines on top',
              'cross-lines': 'outlines only, as lines of crosses',
              'crewel': 'crewel: long-and-short along the form, knots, stem-stitch outlines',
-             'jacobean': 'à la Jacobean: every part in its own stitch (trellis, seeding, brick, fishbone, knots...)',
+             'jacobean': 'à la Jacobean: every colour in its own stitch (trellis, seeding, brick, fishbone, knots...)',
              'lace': 'lace: tied diamond net, cord border, big and small pearls along the edge'},
     'lace_border': {'auto': 'auto: triple-stitch cord for a simple frame, filigree satin for drawings',
                     'filigree': 'filigree satin: swells in the middle, sharp points at the ends',
@@ -86,6 +89,8 @@ CHOICE_LABELS = {
                        'lattice': 'lattice tied with French knots everywhere it fits',
                        'brick': 'brick (small satin blocks) everywhere it fits',
                        'seeding': 'seeding everywhere it fits', 'none': 'none: long-and-short everywhere'},
+    'jacobean_by': {'colour': 'by colour: every area of one colour the same filling, each colour its own',
+                    'part': 'by part: every part its own filling, neighbouring parts different'},
     'jacobean_outline': {'satin': 'bold lines filled with satin, thin lines as running stitch',
                          'filigree': 'filigree satin: swells in the middle, sharp points at the ends',
                          'stem': 'stem stitch along the lines', 'none': 'not sewn'},
@@ -124,6 +129,8 @@ CHOICE_LABELS = {
              'blanket': 'blanket stitch', 'wave': 'wave'},
 }
 # form labels and hints; options without a label here show their --help text
+CHOICE_LABELS['cross_small_line'] = {'same': 'the same as the line style', **CHOICE_LABELS['line']}
+
 LABELS = {
     'threads': ('Thread brand', 'Every colour is replaced by the nearest thread of this brand. Its number and name go into '
                 'the PES thread list, and the page lists the threads to buy. The colours on screen are approximate: '
@@ -189,7 +196,12 @@ LABELS = {
     # hand-stitch fill mode (handfill.py)
     'fills_layer': ('Fills layer', 'Coloured areas, usually "fills"'),
     'colors': ('Thread colours', 'Similar shades are merged into this many colours. Cross-stitch charts (.xsd): '
-               'starts at the number of colours in the chart; a smaller number merges similar threads'),
+               'starts at the number of threads in the chart; with fewer threads the colours that lose their '
+               'thread are made as blends of two kept threads (see "Colours without their own thread")'),
+    'shades': ('Colours without their own thread', 'Machine cross-stitch, when there are fewer threads than colours. '
+               'Blend: such a colour is made of two kept threads, both sewn over the same crosses (2 passes each), '
+               'or for a shade close to one thread, every other cross in that thread alone. No extra thread changes: '
+               'every thread is still sewn once. Nearest: the colour takes the closest kept thread'),
     'hand_style': ('Stitch style', 'All styles are soft, not a dense machine fill'),
     'angle': ('Stitch angle, °', 'From horizontal. Plus: slanting right to left (top of the stitch on the left, like \\), '
               'minus: the other way (/)'),
@@ -228,6 +240,8 @@ LABELS = {
     'cross': ('Cross size, mm', 'Grid step: one cross per cell. 2 mm gives about 47 crosses across a 4x4" hoop'),
     'cross_passes': ('Cross thickness', 'How many times each arm is covered. The thread travels only along the '
                      'arms of crosses, so no travel lines are visible'),
+    'cross_small_line': ('Outline on small crosses', 'With crosses under 2 mm the outline is sewn in this '
+                         'stitch instead of the line style, so a fine line goes with fine crosses'),
     'cross_overlap': ('Cross overlap, mm', 'Every cross reaches this far past its cell, so neighbouring crosses '
                       'overlap and the fabric pulling in does not open thin bare lines between them. 0: exactly on the grid'),
     'cross_spread': ('Wider legs, mm', 'Bold crosses: the three passes of each leg lie side by side this far '
@@ -244,9 +258,9 @@ LABELS = {
                   'top, the trims left over cut its long straight bridges, so they do not show as lines. 0: no limit'),
     'cross_max_trims': ('Most trims', 'When a design needs more jumps with trims, travel is hidden further '
                         'and then small pieces are merged until it fits. 0: no limit'),
-    'chart_colors': ('Merge chart colours down to', 'Cross-stitch charts (.xsd) only: similar threads are '
-                     'merged into this many colours, each group takes its most used thread. Starts at the number '
-                     'of colours in the chart (all of them are kept); lower it for fewer thread changes and trims'),
+    'chart_colors': ('Sew the chart with threads', 'Cross-stitch charts (.xsd) only: this many of the chart\'s '
+                     'threads are kept, chosen so that every colour of the chart stays as close as possible; the '
+                     'others are made as blends of two kept threads. Starts at the number of threads in the chart'),
     'chart_style': ('Stitch style for the chart',
                     'Cross-stitch charts (.xsd) only. Besides cross-stitch, touching cells of one colour are '
                     'merged into smooth areas and sewn in another style; lines one cell wide are sewn along '
@@ -254,7 +268,7 @@ LABELS = {
                     'are for cross-stitch only'),
     'chart_blends': ('Blends in charts', 'Cross-stitch charts (.xsd) only. A blend is two threads in one needle. '
                      'Split: each blended cross is sewn with both threads, one after the other, so both colours show; '
-                     'one more thread change per blend. Mixed: one thread of the mixed colour'),
+                     'each thread is sewn once with all its crosses. Mixed: one thread of the mixed colour'),
     'chart_erase': ('Parts of the chart not to sew', 'Cross-stitch charts (.xsd) only: set by the chart editor '
                     '(the Edit button under the chart): erased cells and thread colours'),
     'chart_region': ('Part of the chart to sew', 'Cross-stitch charts (.xsd) only: column, row, width, height in '
@@ -270,9 +284,11 @@ LABELS = {
                        'without one the dark lines are sewn as a fill colour'),
     # a la Jacobean mode (jacobean.py)
     'jacobean_colors': ('Thread colours', 'Similar shades are merged into this many fill colours'),
+    'jacobean_by': ('One filling per', 'Colour: all areas of one thread colour are sewn in the same filling and '
+                    'the colours get different ones. Part: every part of the drawing gets its own filling'),
     'jacobean_stitches': ('Fillings to use', 'Comma separated, from: ' + ', '.join(jacobean.STITCHES) + '. '
-                          '"all": every one. Each part of the drawing gets one of them, neighbouring parts always '
-                          'different ones. Change "Random pattern variant" for another choice'),
+                          '"all": every one. Each colour (or part) gets one of them, touching ones always '
+                          'different. Change "Random pattern variant" for another choice'),
     'jacobean_outline': ('Outlines on top', 'How the outlines layer is sewn over the fillings'),
     # lace mode (lace.py)
     'lace_spacing': ('Net spacing, mm', 'Distance between the lines of the diamond net'),
@@ -343,6 +359,8 @@ def _modes(dest):
     if dest == 'chart_style':
         return ['cross']                                # the page shows it only for charts
     if dest in crossstitch.OPTION_DESTS:
+        if dest == 'cross_small_line':
+            return ['cross-outline']
         if dest in ('cross_cover', 'cross_min_piece'):
             return ['cross', 'cross-outline']           # colour areas only
         return ['cross', 'cross-outline', 'cross-lines']
@@ -515,9 +533,9 @@ def _chart_info(path):
     img.save(buf, 'PNG', optimize=True)
     used_set = (set(cells[cells >= 0].ravel().tolist()) | {l[-1] for l in ch['lines']}
                 | {k[-1] for k in ch['knots']})
-    used = len(used_set)
+    used = len(chart.chart_threads(ch['palette'], used_set)[0])     # real threads, each once
     nbl = sum(1 for i in used_set if len(ch['palette'][i].get('blend') or []) > 1)
-    note = (f'Cross-stitch chart: {w} × {h} crosses, {used} thread colours'
+    note = (f'Cross-stitch chart: {w} × {h} crosses, {used} threads'
             + (f', {nbl} of them blends (two threads in one needle)' if nbl else '')
             + (f', {len(ch["lines"])} back stitches' if ch['lines'] else '')
             + (f', {len(ch["knots"])} french knots' if ch['knots'] else '')
@@ -827,3 +845,35 @@ def export(req):
     except (KeyError, TypeError, ValueError) as e:
         raise UserError(400, f'Could not make the {fmt.upper()} file: {e}')
     return {'name': '.' + fmt, 'data': base64.b64encode(data).decode()}
+
+
+def cf_pack(path, req):
+    """a Creative Fabrica listing pack (cfpack.py): the design fitted to every chosen hoop, in every
+    chosen format, with preview images, the sewing information PDF and the listing text, in a ZIP.
+    req: {options (as for convert), hoops [..], formats [..], title, style (style id), name}.
+    Returns {name: ZIP file name, data: base64, sizes: [...], listing: text}"""
+    if chart.is_chart(path):
+        raise UserError(422, 'The Creative Fabrica pack is made from SVG drawings; a cross-stitch chart keeps its own size')
+    opts = clean_options(dict(req.get('options') or {}))
+    opts.pop('name', None)
+    if opts.get('hoopings') or opts.get('tiles'):
+        raise UserError(422, 'A Creative Fabrica pack is made of designs that fit one hoop: '
+                             'switch off "several hoopings" and "separate squares" first')
+    hoops = [str(h) for h in (req.get('hoops') or [])][:8]
+    formats = [str(f).lower() for f in (req.get('formats') or [])][:len(pesio.FORMATS)]
+    for h in hoops:
+        try:
+            w, hh = hooping.parse_hoop(h)
+        except SystemExit as e:
+            raise UserError(400, str(e))
+        if max(w, hh) > LIMITS['size_mm']:
+            raise UserError(400, f'The hoop {h} is bigger than this site makes ({LIMITS["size_mm"]:.0f} mm)')
+    style = next((s['name'] for s in presets.STYLES if s['id'] == req.get('style')), None)
+    name = re.sub(r'[^\w.-]+', '_', str(req.get('name') or 'design'))[:60] or 'design'
+    try:
+        res = run(cfpack.build, path, opts, hoops=hoops, formats=formats, name=name,
+                  title=str(req.get('title') or '')[:120], style_name=style)
+    except ValueError as e:
+        raise UserError(422, str(e))
+    return {'name': res['name'] + '.zip', 'data': base64.b64encode(res['zip']).decode(),
+            'sizes': res['sizes'], 'listing': res['listing'], 'title': res['title']}

@@ -7,6 +7,8 @@ import math
 
 import numpy as np
 
+import common
+
 CHART_EXTS = ('.xsd',)
 
 
@@ -21,25 +23,63 @@ def chart_cell(width, height, cross, size):
     return min(float(cross), float(size) / max(width, height))
 
 
-def merge_chart_colours(palette, cells, lines, knots, k):
-    """Map every chart colour to the most used colour of its group when the chart uses
-    more than k colours (weighted k-means in CIELAB). Returns an index array or None."""
+def chart_use(palette, cells, lines, knots):
+    """how much each chart colour is used: crosses, plus half a cross per back stitch and knot"""
     use = np.bincount(cells[cells >= 0].ravel(), minlength=len(palette)).astype(float)
     for *_, p in lines:
         use[p] += 0.5
     for *_, p in knots:
         use[p] += 0.5
+    return use
+
+
+def chart_threads(palette, used, split=True):
+    """the real threads of the chart colours `used` (palette indices): plain colours and, with
+    split blends, the threads of the blends; a thread listed several times in the chart (for
+    crosses, half crosses, one strand...) counts once. Returns (rgb list, {rgb: name})."""
+    own = blend_threads(palette) if split else {}
+    cands, cname = [], {}
+
+    def add(rgb, name):
+        rgb = tuple(int(v) for v in rgb)
+        if rgb not in cname:
+            cands.append(rgb)
+            cname[rgb] = name
+    for i in sorted(int(i) for i in used):
+        if i in own:
+            for rgb, name in own[i]:
+                add(rgb, name)
+        else:
+            add(palette[i]['rgb'], (palette[i]['number'] + ' ' + palette[i]['name']).strip())
+    return cands, cname
+
+
+def reduce_chart(palette, cells, lines, knots, k, shades='blend', split=True):
+    """A chart in more threads than k (--chart-colors): choose k of its threads and make
+    every chart colour with one of them or, when that is clearly closer, with a blend of
+    two of them (--shades blend, see shades.py); --shades merge only replaces lost colours
+    by the nearest kept thread. The chart's own blends (split) are blends of their threads.
+    Returns None when the chart has no more than k threads, else dict(cells, lines, knots,
+    palette (rgb list: the k threads first, blend colours after them), blends, names)."""
+    import shades as sh
+    use = chart_use(palette, cells, lines, knots)
     present = np.flatnonzero(use > 0)
-    if k <= 0 or len(present) <= k:
+    cands, cname = chart_threads(palette, present, split)
+    if k <= 0 or len(cands) <= k:
         return None
-    import handfill
-    a, _ = handfill.reduce_palette([palette[i]['rgb'] for i in present], use[present], k)
-    remap = np.arange(len(palette))
-    for g in set(a.tolist()):
-        members = present[a == g]
-        head = members[np.argmax(use[members])]
-        remap[members] = head
-    return remap
+    targets = [tuple(int(v) for v in palette[i]['rgb']) for i in present]
+    weights = use[present]
+    sel, recipes = sh.choose(targets, weights, cands, k, blends=(shades == 'blend'))
+    cells, out_pal, blends = sh.apply_recipes(cells, {int(i): r for i, r in zip(present, recipes)}, cands, sel,
+                                              cname)
+    # back stitches and knots in one thread: the nearest kept one
+    lab_sel = common.rgb_to_lab(np.array(out_pal[:len(sel)], float))
+    lab_p = common.rgb_to_lab(np.array([p['rgb'] for p in palette], float))
+    line_map = {int(i): int(np.argmin(((lab_sel - lab_p[i]) ** 2).sum(-1))) for i in present}
+    lines = [(a, b, c, d, line_map[p]) for a, b, c, d, p in lines]
+    knots = [(a, b, line_map[p]) for a, b, p in knots]
+    names = {common.hex_color(c).lower(): cname[c] for c in out_pal[:len(sel)] if cname.get(c)}
+    return dict(cells=cells, lines=lines, knots=knots, palette=out_pal, blends=blends, names=names)
 
 
 def parse_region(text):
@@ -229,10 +269,13 @@ def blend_threads(palette):
     return out
 
 
-def chart_data(args):
+def chart_data(args, blends_ok=True):
     """Read a hand cross-stitch chart (.xsd), cut the chosen part (--chart-region), crop it
-    to what is stitched and merge colours (--chart-colors). Returns dict(cells, lines,
-    knots, palette (rgb list), chart (as read), region)."""
+    to what is stitched and bring it down to --chart-colors threads (reduce_chart).
+    blends_ok: the result is sewn as crosses, where two threads can share a cross.
+    Returns dict(cells, lines, knots, palette (rgb list), blends ({colour: [(rgb, name),
+    ...]} sewn with one thread after the other), names ({hex: thread name} besides the
+    chart's), chart (as read), region)."""
     import xsdpattern
     with open(args.input, 'rb') as f:
         try:
@@ -269,14 +312,17 @@ def chart_data(args):
     cells = cells[y0:y1_, x0:x1_]
     lines = [(a - x0, b - y0, c - x0, d - y0, p) for a, b, c, d, p in lines]
     knots = [(a - x0, b - y0, p) for a, b, p in knots]
-    merged = merge_chart_colours(chart['palette'], cells, lines, knots, int(getattr(args, 'chart_colors', 0) or 0))
-    if merged is not None:
-        remap = merged
-        cells = np.where(cells >= 0, remap[np.clip(cells, 0, None)], -1)
-        lines = [(a, b, c, d, int(remap[p])) for a, b, c, d, p in lines]
-        knots = [(a, b, int(remap[p])) for a, b, p in knots]
+    split = getattr(args, 'chart_blends', 'split') == 'split'
+    shades = getattr(args, 'shades', 'blend') if blends_ok else 'merge'
+    red = reduce_chart(chart['palette'], cells, lines, knots, int(getattr(args, 'chart_colors', 0) or 0),
+                       shades, split and blends_ok)
+    if red:
+        return dict(cells=red['cells'], lines=red['lines'], knots=red['knots'], palette=red['palette'],
+                    blends=red['blends'], names=red['names'], chart=chart, region=region)
     palette = [p['rgb'] for p in chart['palette']] or [(0, 0, 0)]
-    return dict(cells=cells, lines=lines, knots=knots, palette=palette, chart=chart, region=region)
+    blends = blend_threads(chart['palette']) if split and blends_ok else {}
+    return dict(cells=cells, lines=lines, knots=knots, palette=palette, blends=blends, names={},
+                chart=chart, region=region)
 
 
 def chart_names(chart):

@@ -97,6 +97,35 @@ def test_route_does_not_depend_on_the_hash_seed(tmp_path):
     assert len(digests) == 1
 
 
+def test_fewer_threads_keep_colours_as_blends():
+    """a colour between two kept threads is made as their blend, not dropped (shades.py)"""
+    import numpy as np
+    import shades
+    white, blue, mid = (240, 240, 240), (70, 110, 190), shades.mix([(240, 240, 240), (70, 110, 190)])
+    sel, rec = shades.choose([white, blue, mid], [10, 10, 10], [white, blue, mid], 2)
+    assert sorted(sel) == [0, 1] and rec[2] == (0, 1)
+    cells = np.array([[0, 1, 2, 2], [0, 1, 2, 2]])
+    out, pal, blends = shades.reduce_cells(cells, [white, blue, mid], 2)
+    assert len(pal) == 3 and list(blends) == [2] and [r for r, _ in blends[2]] == [white, blue]
+    out, pal, blends = shades.reduce_cells(cells, [white, blue, mid], 2, mode='merge')
+    assert len(pal) == 2 and not blends
+
+
+def test_each_thread_is_sewn_once_with_blends():
+    """a blend's threads are sewn together with the plain crosses of the same thread: no extra stops"""
+    import argparse
+    import numpy as np
+    import crossstitch
+    cells = np.array([[0, 0, 2, 2, 1, 1]] * 3)
+    pal = [(240, 240, 240), (40, 80, 160), (150, 160, 200)]
+    blends = {2: [(pal[0], 'white'), (pal[1], 'blue')]}
+    a = argparse.Namespace(cross_max_trims=10, cross_min_piece=1, cross_travel=10.0)
+    _, _, _, st, _, _ = crossstitch.sew_cells(a, cells, pal, 2.0, 4, 6.0, 1.0, 1.0, 12.0, 6.0, (50, 86),
+                                              keep_crosses=True, blends=blends)
+    assert st['colors'] == 2 and st['blends'] == 1
+    assert sorted(p['crosses'] for p in st['palette']) == [12, 12]
+
+
 def test_random_satin():
     import numpy as np
     import randsatin
@@ -173,6 +202,28 @@ def test_jacobean_fillings_and_neighbours():
     assert jacobean.parse_stitches('satin, knots') == ['satin', 'knots']
     with pytest.raises(ValueError):
         jacobean.parse_stitches('satin,nope')
+
+
+def test_jacobean_one_filling_per_colour():
+    """every part of one colour gets the same filling, the colours get different ones"""
+    import numpy as np
+    import jacobean
+    ppmm = jacobean.PPMM
+    # six squares in a row, three colours alternating, divided by ink lines
+    cl = np.zeros((20 * ppmm, 120 * ppmm), np.int32)
+    ink = np.zeros(cl.shape, bool)
+    for k in range(6):
+        cl[:, k * 20 * ppmm:(k + 1) * 20 * ppmm] = k % 3
+        if k:
+            ink[:, k * 20 * ppmm - 8:k * 20 * ppmm + 8] = True
+    sec = jacobean.sectors(cl, ink, ppmm, min_sector=8.0, split_from=0.0, split_piece=8.0)
+    nb = jacobean.neighbours(sec, ppmm)
+    choice, _, by_col = jacobean.assign_by_colour(sec, nb, cl, jacobean.parse_stitches('all'),
+                                                  np.random.default_rng(0), ppmm)
+    assert len(choice) == 6 and len(by_col) == 3
+    pcol = jacobean.part_colours(sec, cl)
+    assert all(choice[i] == by_col[pcol[i]] for i in choice)
+    assert len(set(by_col.values())) == 3
 
 
 def test_chain_stitch_line():
@@ -395,3 +446,31 @@ def test_site_options_are_converter_options():
     import svg2pes
     opts = svg2pes.default_options()
     assert [o['name'] for o in core.option_schema() if o['name'] not in opts] == []
+
+
+def test_creative_fabrica_pack():
+    """--cf-pack: every hoop x format, three 1200x800 pictures, a PDF and the texts; each size fits its hoop"""
+    import io
+    import zipfile
+    from PIL import Image
+    import cfpack
+    import hooping
+    svg = os.path.join(ROOT, 'tests', 'fixtures', 'flower_plain.svg')
+    res = cfpack.build(svg, {}, hoops=['4x4', '5x7'], formats=['pes', 'dst'], name='flower', title='Test Flower')
+    z = zipfile.ZipFile(io.BytesIO(res['zip']))
+    names = set(z.namelist())
+    root = 'flower_creative_fabrica/'
+    for h in ('4x4', '5x7'):
+        for f in ('pes', 'dst'):
+            assert f'{root}embroidery_files/flower_{h}.{f}' in names
+    for p in ('01_cover', '02_sizes', '03_colours'):
+        assert Image.open(io.BytesIO(z.read(f'{root}previews/{p}.jpg'))).size == (1200, 800)
+    pdf = z.read(f'{root}flower_sewing_info.pdf')
+    assert pdf.startswith(b'%PDF') and pdf.count(b'/Type /Page ') == 2
+    listing = z.read(f'{root}listing.txt').decode()
+    assert listing.startswith('TITLE\r\nTest Flower') and 'stitches' in listing and 'PES, DST' in listing
+    for s in res['sizes']:
+        field = hooping.parse_hoop(s['hoop'])
+        assert cfpack.fits((s['w_mm'], s['h_mm']), field)
+        assert max(s['w_mm'], s['h_mm']) > min(field) - 15 or max(s['w_mm'], s['h_mm']) > max(field) - 15
+    assert res['sizes'][0]['stitches'] < res['sizes'][1]['stitches']

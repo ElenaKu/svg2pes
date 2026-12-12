@@ -2,6 +2,7 @@
 thread colours, two hoops and every machine format (used by cross_folder.bat).
 
     py batch/cross_batch.py FOLDER --colors 3 4 6 [--hoops 4x4 5x7] [--formats pes dst ...]
+                            [--shades blend|merge|both]
 
 For drawing.svg the results go into FOLDER/drawing/, one subfolder per format:
     drawing/PES/drawing_cross_4col_5x7.pes
@@ -9,6 +10,9 @@ For drawing.svg the results go into FOLDER/drawing/, one subfolder per format:
     ...
     drawing/preview/drawing_cross_4col_5x7.png
 "Lines of crosses" (cross-lines) is sewn in one colour, so it is made once per hoop.
+--shades: colours that lose their own thread are kept as blends of two threads (blend, the
+default), take the nearest thread (merge), or both versions are made (both: file names end
+in _blend / _nearest).
 """
 import argparse
 import concurrent.futures as cf
@@ -35,18 +39,23 @@ def cross_styles():
             if s['kind'] == 'svg' and str(s['options'].get('mode', '')).startswith('cross')]
 
 
-def jobs(svg, colours, hoops):
+SHADE_TAGS = {'blend': 'blend', 'merge': 'nearest'}
+
+
+def jobs(svg, colours, hoops, shades='blend'):
     name = os.path.splitext(os.path.basename(svg))[0]
     out = os.path.join(os.path.dirname(svg), name)
     for style in cross_styles():
         for k in ([None] if style in ONE_COLOUR else colours):
-            for hoop in hoops:
-                tag = f'{name}_{style}' + (f'_{k}col' if k else '') + f'_{hoop}'
-                yield svg, out, tag, style, k, hoop
+            for sh in (['blend'] if not k else ['blend', 'merge'] if shades == 'both' else [shades]):
+                for hoop in hoops:
+                    tag = (f'{name}_{style}' + (f'_{k}col' if k else '')
+                           + (f'_{SHADE_TAGS[sh]}' if k and shades == 'both' else '') + f'_{hoop}')
+                    yield svg, out, tag, style, k, hoop, sh
 
 
 def run(job, formats):
-    svg, out, tag, style, k, hoop = job
+    svg, out, tag, style, k, hoop, shades = job
     pes_dir = os.path.join(out, 'PES')
     prev_dir = os.path.join(out, 'preview')
     os.makedirs(pes_dir, exist_ok=True)
@@ -55,7 +64,7 @@ def run(job, formats):
     cmd = [sys.executable, SVG2PES, svg, pes, '--style', style, '--fit-hoop', hoop,
            '--preview', os.path.join(prev_dir, tag + '.png')]
     if k:
-        cmd += ['--colors', str(k)]
+        cmd += ['--colors', str(k), '--shades', shades]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0 or not os.path.exists(pes):
         return tag, (r.stderr or r.stdout).strip().splitlines()[-1:] or ['failed']
@@ -82,6 +91,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('folder', nargs='?', default='.', help='folder with the SVG files (default: current)')
     ap.add_argument('--colors', type=int, nargs='+', default=[4], help='numbers of thread colours, e.g. 3 4 6')
+    ap.add_argument('--shades', choices=['blend', 'merge', 'both'], default='blend',
+                    help='colours without their own thread: blend = blends of two kept threads (default), '
+                         'merge = the nearest kept thread, both = make both versions')
     ap.add_argument('--hoops', nargs='+', default=['4x4', '5x7'], help='hoops (default 4x4 5x7)')
     ap.add_argument('--formats', nargs='+', choices=list(pesio.FORMATS), default=list(pesio.FORMATS),
                     help='output formats (default: all)')
@@ -92,9 +104,9 @@ def main():
     svgs = sorted(glob.glob(os.path.join(os.path.abspath(a.folder), '*.svg')))
     if not svgs:
         raise SystemExit(f'no SVG files in {os.path.abspath(a.folder)}')
-    todo = [j for s in svgs for j in jobs(s, a.colors, a.hoops)]
+    todo = [j for s in svgs for j in jobs(s, a.colors, a.hoops, a.shades)]
     print(f'{len(svgs)} SVG file(s), {len(todo)} designs, styles: {", ".join(cross_styles())}, '
-          f'colours: {" ".join(map(str, a.colors))}, hoops: {" ".join(a.hoops)}, '
+          f'colours: {" ".join(map(str, a.colors))} ({a.shades}), hoops: {" ".join(a.hoops)}, '
           f'formats: {" ".join(f.upper() for f in a.formats)}')
     jobs_n = a.jobs if a.jobs > 0 else (os.cpu_count() or 2)
     print(f'{jobs_n} conversions at the same time (--jobs); each line appears when its design is ready')

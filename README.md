@@ -24,7 +24,7 @@ py presets.py                                            # list the styles and t
 | `fluffy` | Fluffy fill, chain outline: Dense fluffy satin colour with ragged fur-like edges, outlined in chain stitch; black areas in fluffy black satin. |
 | `colour-only` | Colour only, no outline: Soft long-and-short colour over a light base; the black lines and spots are covered by the colour around them. |
 | `crewel` | Crewel: Long-and-short stitches following the shapes, French knots in round centres, stem-stitch outlines. Takes a minute or two. |
-| `jacobean` | À la Jacobean: Every part of the drawing in its own filling (trellis, seeding, brick, fishbone, knots...), neighbouring parts always different, satin outlines. |
+| `jacobean` | À la Jacobean: Every thread colour in its own filling (trellis, seeding, brick, waves, knots...): all areas of one colour look the same, the colours differ. Satin outlines. |
 | `cross` | Cross-stitch: The colours as a grid of bold machine crosses, 2 mm each. |
 | `cross-big` | Big crosses: Machine cross-stitch with 3 mm crosses: bold and simple, quick to sew. |
 | `cross-small` | Small crosses: Machine cross-stitch with 1.5 mm crosses: more detail, lighter crosses. |
@@ -97,11 +97,12 @@ py handfill.py flower.svg                                # the same, directly
 
 ### À la Jacobean (`--mode jacobean`)
 
-Like Jacobean crewel work: every part of the drawing is sewn in its own filling, and parts that touch (also across an outline) never get the same one. The parts are the areas the outlines enclose (outline lines that stop short are drawn on until they meet another line; big areas are also split by colour; spots inside a part do not divide it). Painterly drawings without an outlines layer (the outlines are then made from their dark colours) are handled differently: the parts are the petals and leaves, wide dark areas are parts with fillings of their own, each part is sewn in one thread (its main colour) and gets an outline along its border, so every part is clearly a shape of its own. Each part gets a filling that suits its size and shape, the one used least so far, so the whole catalogue shows up: long-and-short, satin, stem-rows, knots, dots, seeding, brick, trellis, lattice, triangles, laid (laid and couched), fishbone, chevron, waves, contour. Colours are sewn light to dark, the outlines on top; travel hides under the outlines and under parts covered later.
+Like Jacobean crewel work, every thread colour is sewn in its own filling: all areas of one colour get the same filling, different colours get different ones (colours that touch always do; when there are more colours than fillings that suit them, a far-away colour may repeat one). A colour gets the filling that fits most of its area, open decorative ones (trellis, brick, waves...) where there is room, covering ones (satin, long-and-short, stem-rows) for thin streaks and leaves. With `--jacobean-by part` every part of the drawing gets its own filling instead, and parts that touch (also across an outline) never get the same one. The parts are the areas the outlines enclose (outline lines that stop short are drawn on until they meet another line; big areas are also split by colour; spots inside a part do not divide it). Painterly drawings without an outlines layer (the outlines are then made from their dark colours) are handled differently: the parts are the petals and leaves, wide dark areas are parts with fillings of their own, each part is sewn in one thread (its main colour) and gets an outline along its border, so every part is clearly a shape of its own. Each part gets a filling that suits its size and shape, the one used least so far, so the whole catalogue shows up: long-and-short, satin, stem-rows, knots, dots, seeding, brick, trellis, lattice, triangles, laid (laid and couched), fishbone, chevron, waves, contour. Colours are sewn light to dark, the outlines on top; travel hides under the outlines and under parts covered later.
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--jacobean-colors` | 6 | Fill thread colours (similar shades merged) |
+| `--jacobean-by` | `colour` | `colour`: one filling per thread colour; `part`: one filling per part, neighbouring parts different |
 | `--jacobean-stitches` | `all` | Fillings to use, comma separated, e.g. `satin,knots,trellis,brick,fishbone` |
 | `--jacobean-outline` | `satin` | Outlines layer on top: `satin` (bold lines filled with satin), `stem`, `none` |
 | `--seed` | 1 | Another number gives another choice of fillings |
@@ -111,6 +112,7 @@ The command line also writes `<out>_stitches.png`, a map of which filling went w
 ```
 py svg2pes.py flower.svg --mode jacobean
 py svg2pes.py flower.svg --mode jacobean --seed 4 --jacobean-outline stem
+py svg2pes.py flower.svg --mode jacobean --jacobean-by part
 ```
 
 The same `--base`, `--base-tone`, `--base-spacing` and `--base-inset` work in `--mode crewel`: the base rows follow the crewel direction field (no angle), even 2.5–3.5 mm stitches, no ragged overshoot; knots and open fillings get no base.
@@ -220,10 +222,10 @@ py svg2pes.py flower.svg --mode both --line triple --outline-color #4a2f27
 - Fill colours are grown under the outlines (up to 1.5 mm) so the fabric does not show along the lines.
 - Fill travel can also hide under the future outlines. A long visible travel stitch (over 3 mm across sewn areas or bare fabric) is replaced by a jump with a trim.
 
-Outline in the colour of its area: `--outline-match same` sews every piece of a line in the thread of the colour area it lies in or borders (green on the green leaf, pink on the pink petal) instead of one black thread, right after that colour with the same thread, so there is no extra thread change. A line on the border of two colours takes the colour sewn later, so that area cannot cover it. A bold `--line` (triple, chain) makes a same-colour line stand out. `--outline-match darker` uses a deeper shade of the thread instead, sewn at the end (one more thread change per colour). The lines of each colour are joined by bridges, and the longest of those become trims while `--max-trims` allows. In `cross-outline` no bridge is a straight line across the design: a bridge longer than 3 mm, and the way from a colour's last cross to its outline, run like the travel between crosses, along the arms of crosses sewn later (they cover the thread); where there are none it is a trim instead. Works in `both` and `cross-outline` (the "Cross-stitch with outline" style uses `same` with triple stitch).
+Outline in the colour of its area: `--outline-match same` sews every piece of a line in the thread of the colour area it lies in or borders (green on the green leaf, pink on the pink petal) instead of one black thread, right after that colour with the same thread, so there is no extra thread change. A line on the border of two colours takes the colour sewn later, so that area cannot cover it. A bold `--line` (triple, chain) makes a same-colour line stand out. `--outline-match darker` uses a deeper shade of the thread instead, sewn after all the areas, so the machine can be stopped there to leave the outline out. In `cross-outline` a thread of the design that is a close darker shade is used again and alike new shades are one thread; nothing is sewn after it to hide a bridge under, so every bridge over 3 mm is a trim (more trims than `same`; the crosses are made again with fewer trims to make room). The lines of each colour are joined by bridges, and the longest of those become trims while `--max-trims` allows. In `cross-outline` no bridge is a straight line across the design: a bridge longer than 3 mm, and the way from a colour's last cross to its outline, run like the travel between crosses, along the arms of crosses sewn later (they cover the thread); where there are none it is a trim instead. Works in `both` and `cross-outline` (the "Cross-stitch with outline" style uses `darker` with triple stitch: dark green on green, dark pink on pink). On crosses smaller than 2 mm (`--cross 1.5`) the outline of `cross-outline` is sewn in `--cross-small-line` (default `stem`: a fine line for fine crosses) instead of `--line`; `--cross-small-line same` keeps `--line`..
 
 ```
-py svg2pes.py flower.svg --mode cross-outline --outline-match same --line triple
+py svg2pes.py flower.svg --mode cross-outline --outline-match darker --line triple
 ```
 
 ## SVGs without the standard layers
@@ -293,7 +295,7 @@ A chart saved by Pattern Maker for Cross Stitch (`.xsd`) can be given instead of
 
 ```
 py svg2pes.py chart.xsd                        # -> chart_cross.pes and chart_cross_preview.png
-py svg2pes.py chart.xsd --chart-colors 6       # merge similar threads into 6 colours: fewer trims
+py svg2pes.py chart.xsd --chart-colors 6       # sew with 6 threads, lost colours as blends of them
 py svg2pes.py chart.xsd --size 175             # 5x7" hoop: crosses up to --cross (2 mm)
 py svg2pes.py chart.xsd --chart-region 10,0,47,47   # only a 47 x 47 part in 2 mm crosses (fills a 4x4" hoop)
 py svg2pes.py chart.xsd --chart-erase "0,0,20,10;c3;c5/l"   # leave out a 20 x 10 corner, colour 3, back stitches of colour 5
@@ -306,10 +308,10 @@ py svg2pes.py chart.xsd --chart-style stem     # not crosses: stem-stitch lines 
 
 - crosses are `--cross` mm (2), made smaller when the chart would not fit `--size` (95 mm, the 4x4" hoop): a 74-cell-tall chart gets 1.3 mm crosses in a 4x4" hoop and 2 mm crosses in a 5x7" hoop. Below 1 mm the program asks for a bigger size;
 - a chart bigger than the hoop can be sewn in parts: `--chart-region X,Y,W,H` (column and row of the top-left cell, counted from 0, width and height in cells) sews only that part, with crosses of exactly `--cross` mm. On the website a frame the size of the hoop appears over the chart picture when the chart does not fit at the chosen cross size; drag it to the part you want (arrow keys move it one cell, Shift+arrow ten). Its corner handle (or the mouse wheel, a two-finger pinch, the + and − keys, the "Bigger part" / "Smaller part" buttons) changes the size of the part: the part always fills the hoop, so a bigger part gets smaller crosses, from the cross size setting (2 mm) down to 1 mm. Or choose "Sew the whole chart with smaller crosses";
-- blends (two threads in one needle, e.g. DMC 310 + 3799) are sewn with both threads: every blended cross is sewn once with each thread, with 2 passes each instead of 4, so both colours show in every cross like in a hand blend. The colour of each thread comes from the plain colour with the same number in the chart. `--chart-blends mixed` sews one thread of the blend's mixed colour instead (one thread change less per blend). Where a blend thread is the same as the colour sewn just before or after it, the machine does not stop for it;
+- blends (two threads in one needle, e.g. DMC 310 + 3799) are sewn with both threads: every blended cross is sewn once with each thread, with 2 passes each instead of 4, so both colours show in every cross like in a hand blend. The colour of each thread comes from the plain colour with the same number in the chart. `--chart-blends mixed` sews one thread of the blend's mixed colour instead (one thread change less per blend). Every thread is sewn once: its plain crosses and its share of the blends together, so a blend adds no thread change;
 - half, quarter and petite stitches become full crosses (machine crosses can not be split);
 - back stitches are sewn as running stitch, one continuous run per connected group of lines. The back stitches of a colour follow its own crosses in the same thread (no thread change) as soon as every cross under them is sewn; the colour order is chosen for that too (a thread change counts as 2 trims). Only back stitches that would lie under later crosses wait until the end, in their own thread change; french knots become two small five-point stars (1.6 mm across, no needle hole used twice);
-- every cross is kept (no merging of single crosses, they are usually eyes and highlights). A chart with many colours can need many trims; `--chart-colors N` merges similar threads (each group takes its most used thread), and with 6 colours or fewer the sewing order is also optimised for the fewest trims;
+- every cross is kept (no merging of single crosses, they are usually eyes and highlights). A chart with many colours can need many trims; `--chart-colors N` sews it with N of its threads, chosen so that every colour of the chart stays as close as possible. Fewer threads does not mean fewer colours: a colour that loses its thread is made as a blend of two kept threads (both over the same crosses, 2 passes each) or, for a shade close to one thread, a mix of crosses (every other cross that thread alone, the others the blend). `--shades merge` gives such a colour the nearest kept thread instead. The same applies to `--colors` in `--mode cross` for SVG drawings (the fills are reduced to twice as many shades first). A thread the chart lists several times (crosses, half crosses, one strand) counts once. With 6 threads or fewer the sewing order is also optimised for the fewest trims;
 - only Pattern Maker v4 and newer files are read. The layout of the format follows the reverse-engineered description by the [Embroiderly](https://github.com/embroidery-space/embroiderly) project. `.saga` files from the Cross Stitch Saga app are encrypted and can not be read.
 
 ## Lace: tied net with pearl borders (`--mode lace`)
@@ -426,6 +428,41 @@ the machine cuts the thread there anyway. Bernina's ART and the old Husqvarna HU
 and can not be written. On the website, pick the format next to the Download button; changing it needs
 no new conversion.
 
+## Creative Fabrica listing pack (`--cf-pack` option)
+
+One ZIP with everything a product page on [Creative Fabrica](https://www.creativefabrica.com/embroidery/)
+needs. Pick the hoop sizes and the file formats; the design is converted again for every hoop at the size
+that fills it (as `--fit-hoop` does, so the stitches are made for that size, not scaled), then written in
+every format.
+
+```
+py svg2pes.py rose.svg --style painted --cf-pack 4x4,5x7,6x10 --cf-formats pes,dst,jef,exp,vp3,xxx --cf-title "Romantic Rose"
+```
+
+```
+rose_creative_fabrica/
+  embroidery_files/rose_4x4.pes, rose_4x4.dst, ...   drag them all into the upload field
+  rose_sewing_info.pdf     the "sewing machine PDF": per size width x height (in and mm), stitch count,
+                           a picture of the stitching, colours, colour order, shortest/longest stitch
+  previews/01_cover.jpg    1200 x 800 (3:2, Creative Fabrica's recommended product picture)
+  previews/02_sizes.jpg    every size side by side, to scale, with inches, mm and stitch counts
+  previews/03_colours.jpg  the design with its threads in sewing order
+  listing.txt              title, description (sizes, stitch counts, colours, formats) and tags
+  README.txt               the upload steps
+```
+
+It follows Creative Fabrica's guidelines: product pictures 3:2 (1200 x 800); embroidery files uploaded one
+by one, not zipped; one sewing PDF with the sizes, the total stitch count and a picture of the stitching.
+Creative Fabrica lists the formats and sizes on the page by itself and asks not to repeat them by hand, so
+`listing.txt` ends with a note on which lines to delete if a reviewer asks. When `realistic.py` is present
+the pictures show the embroidered look on fabric, otherwise a plain drawing of the threads.
+
+On the website, open "Creative Fabrica listing pack" under the result, tick the sizes and formats and press
+"Make the pack". It uses the style and options of the result shown (one conversion per size: a crewel or
+lace design takes a while). A pack is made from SVG drawings in one hooping (not from charts, several
+hoopings or separate squares). Colours changed on the result with the swatches are not carried over:
+the pack is converted from the drawing again.
+
 ## Web interface
 
 In the browser: load an SVG, choose the hoop and settings, view the preview and the route, download the PES.
@@ -466,6 +503,7 @@ Plain Python modules in the repository root, loaded the same way by the command 
 | `chart.py`, `xsdpattern.py`, `chartstyles.py` | Pattern Maker charts: reading, region / erase / colours, other styles |
 | `hooping.py`, `tiles.py` | designs bigger than the hoop |
 | `areas.py`, `layers.py`, `threads.py` | per-area stitch styles, missing SVG layers, thread brands |
+| `cfpack.py` | Creative Fabrica listing pack: every hoop size x format, pictures, sewing PDF, listing text (`--cf-pack`) |
 | `web/core.py` | what the website calls (server and browser alike); `web/build_pages.py` builds the GitHub Pages site and lists the Python files it loads |
 
 Tests:
@@ -526,6 +564,15 @@ which runs several conversions at once.
 Each design is fitted to its hoop with `--fit-hoop` (4x4, 5x7, 6x10, 8x8, 8x12 or a field in
 mm): the size is set so the drawing fills the field, its long side along the long side of the
 hoop, 2.5 mm free on every side.
+
+### Looking through the results and deleting variants
+
+`batch/view_results.bat` (run in the same folder, or drag the folder onto it) opens a page in the
+browser with every drawing's variants as a grid of previews, filters by style, number of colours
+and hoop, and a size slider. Click a preview to see it big (arrow keys go to the next one). The ×
+button or the Del key deletes a variant: its files of every format and its preview are moved to
+`drawing\_deleted\`, and "Undo delete" puts the last one back. The page only runs on this
+computer (127.0.0.1); close the window to stop it.
 
 ## Developer tools (not part of the site)
 
