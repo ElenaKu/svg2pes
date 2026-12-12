@@ -6,6 +6,7 @@
 //   {id, cmd: 'options'}                 option schema (same as GET /api/options)
 //   {id, cmd: 'inspect', svg, layer, fills_layer, mode}   (same as POST /api/inspect)
 //   {id, cmd: 'convert', svg, options}   (same as POST /api/convert)
+//   {id, cmd: 'recolour', req}           (same as POST /api/recolour)
 //   {id, cmd: 'view', pes}               PES bytes for the viewer (same as POST /api/view)
 // svg is the SVG text, or a Uint8Array with a Pattern Maker .xsd chart.
 // Replies: {id, ok: true, result} | {id, ok: false, error}; while loading also
@@ -64,6 +65,9 @@ _view = core.view_pes
 def _export(raw):
     return core.export(json.loads(raw))
 
+def _recolour(raw):
+    return core.recolour(json.loads(raw))
+
 def _clean_and_convert(path, raw):
     return core.convert(path, core.clean_options(json.loads(raw)))
 `);
@@ -119,7 +123,7 @@ onmessage = async ({ data: m }) => {
       if (!loading) throw new Error('worker not initialised');
       await loading;
       if (m.cmd === 'options') {
-        result = { options: JSON.parse(py.runPython('json.dumps(core.option_schema())')) };
+        result = JSON.parse(py.runPython('json.dumps(core.options_payload())'));
       } else if (m.cmd === 'inspect') {
         result = call('_inspect', writeSvg(m.svg), m.layer || '', m.fills_layer || '', m.mode || 'outlines');
       } else if (m.cmd === 'view') {
@@ -130,6 +134,8 @@ onmessage = async ({ data: m }) => {
         result = call('_view', '/tmp/in.pes');
       } else if (m.cmd === 'convert') {
         result = call('_clean_and_convert', writeSvg(m.svg), JSON.stringify(m.options || {}));
+      } else if (m.cmd === 'recolour') {
+        result = call('_recolour', JSON.stringify(m.req || {}));
       } else if (m.cmd === 'export') {
         result = call('_export', JSON.stringify(m.req || {}));
       } else {

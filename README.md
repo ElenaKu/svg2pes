@@ -1,8 +1,39 @@
 # SVG to PES embroidery converter (free, online)
 
-Convert SVG line art into a PES embroidery file for Brother and Baby Lock machines: running-stitch outlines with no jumps, plus line styles, fills, hand-style colour fill, machine cross-stitch, crewel and lace with pearl borders. Hand cross-stitch charts from Pattern Maker (`.xsd`) are turned into machine cross-stitch too, or into satin and tatami, or stem stitch with a light fill. The website also opens ready PES files to look at them: embroidery and route preview, size, stitches, threads with their names, colour changes, trims and jumps.
+Convert SVG line art into a PES embroidery file for Brother and Baby Lock machines: running-stitch outlines with no jumps, plus line styles, fills, hand-style colour fill, machine cross-stitch, crewel, à la Jacobean (every part of the drawing in its own filling stitch) and lace with pearl borders. Hand cross-stitch charts from Pattern Maker (`.xsd`) are turned into machine cross-stitch too, or into satin and tatami, or stem stitch with a light fill. The website also opens ready PES files to look at them: embroidery and route preview, size, stitches, threads with their names, colour changes, trims and jumps. After a conversion (or on an opened PES) tap a thread colour above the result to pick another one: the preview and the file to download change at once, with no new conversion; with a thread brand the nearest thread of that brand is used. The choices are kept when the same drawing is converted again with other settings.
 
 **Use it online, no install:** https://elenaku.github.io/svg2pes/ (free, runs entirely in your browser, works on a phone too; your files are never uploaded).
+
+## Ready-made styles (`--style`)
+
+The easiest way: pick a style, a tested set of options that work well together. On the website these are the picture buttons under "2. Style" (each shows the style on a test flower, made at every build), and "Try every style on my drawing" converts the loaded SVG in all of them and shows the results side by side; everything else is under "Fine-tune the style (advanced)". On the command line:
+
+```
+py svg2pes.py flower.svg --style fluffy                  # fluffy fill with chain outline
+py svg2pes.py flower.svg --style fluffy --colors 6       # options given by hand win over the style
+py presets.py                                            # list the styles and their options
+```
+
+| Style | What it looks like |
+|---|---|
+| `lines` | Line drawing: Running stitch along the black lines, no jumps. Light and quick, like a pen drawing. |
+| `bold-lines` | Bold lines (redwork): Every line sewn exactly twice in the same holes, so all lines are equally bold. |
+| `lines-filled` | Lines and solid black: Running-stitch lines; wide black areas filled with satin or tatami. |
+| `filigree` | Filigree: Airy open satin along the lines, small dots as star pearls. For scrolls and thin line art. |
+| `painted` | Painted, with outline: Soft long-and-short colour over a light base, then the black lines in running stitch. |
+| `fluffy` | Fluffy fill, chain outline: Dense fluffy satin colour with ragged fur-like edges, outlined in chain stitch; black areas in fluffy black satin. |
+| `colour-only` | Colour only, no outline: Soft long-and-short colour over a light base; the black lines and spots are covered by the colour around them. |
+| `crewel` | Crewel: Long-and-short stitches following the shapes, French knots in round centres, stem-stitch outlines. Takes a minute or two. |
+| `jacobean` | À la Jacobean: Every thread colour in its own filling (trellis, seeding, brick, waves, knots...): all areas of one colour look the same, the colours differ. Satin outlines. |
+| `cross` | Cross-stitch: The colours as a grid of bold machine crosses, 2 mm each. |
+| `cross-big` | Big crosses: Machine cross-stitch with 3 mm crosses: bold and simple, quick to sew. |
+| `cross-small` | Small crosses: Machine cross-stitch with 1.5 mm crosses: more detail, lighter crosses. |
+| `cross-outline` | Cross-stitch with outline: Crosses first, then the black lines in running stitch on top. |
+| `cross-lines` | Lines of crosses: Only the lines of the drawing, one cross wide. |
+| `lace` | Lace: See-through tied diamond net in the colour areas, cord along the lines, big and small pearls round the edge. Sew on water-soluble stabiliser. |
+| `chart-cross` | Cross-stitch (.xsd charts): One bold machine cross per chart cell. |
+| `chart-satin` | Satin and tatami (.xsd charts): Cells of one colour merged into smooth areas, sewn as a dense machine fill. |
+| `chart-stem` | Stem stitch, hand look (.xsd charts): Stem-stitch lines and a light sparse fill, like hand embroidery. |
 
 ## Quality criteria built into the program
 
@@ -61,6 +92,30 @@ py handfill.py flower.svg                                # the same, directly
 | `--base` | `none` | Base layer sewn first under the hand stitches of each colour, so the fabric does not show between them (painterly look: smooth base, textured stitches on top). `light`: rows 0.55 mm, `dense`: rows 0.35 mm, like tatami. Rows follow the stitch angle, stitch 3 mm with a random stagger |
 | `--base-tone` | `same` | `same`: the base is sewn in the same thread right before the hand stitches, joined by hidden travel (no extra thread change, no extra trim). `lighter` / `darker`: the base gets its own shade, one more thread change per colour |
 | `--base-angle`, `--base-spacing`, `--base-inset` | angle, by base, 0.3 mm | Direction and row spacing of the base; the base stays this far inside each colour so the hand stitches cover its edge. Pieces under 4 mm² get no base |
+| `--white-inside` | `empty` | colour modes (handfill, both, cross, cross-outline, lace): white paper showing inside the design (between painterly strokes, a white petal) is left as bare fabric. `sew`: it is sewn in white thread, so the stitching is even instead of scattered specks. White open to the outside is never sewn. The painted, fluffy, colour-only, cross and lace styles turn it on |
+| `--under-lines` | `empty` | `--mode handfill` only: the black lines and spots of the outlines layer (`--layer`) are not sewn and leave bare fabric. `fill`: the colours around them grow in (up to 1.5 mm, and every enclosed spot fully), so the whole shape is stitched; the design keeps the size of the full drawing |
+
+### À la Jacobean (`--mode jacobean`)
+
+Like Jacobean crewel work, every thread colour is sewn in its own filling: all areas of one colour get the same filling, different colours get different ones (colours that touch always do; when there are more colours than fillings that suit them, a far-away colour may repeat one). A colour gets the filling that fits most of its area, open decorative ones (trellis, brick, waves...) where there is room, covering ones (satin, long-and-short, stem-rows) for thin streaks and leaves. With `--jacobean-by part` every part of the drawing gets its own filling instead, and parts that touch (also across an outline) never get the same one. The parts are the areas the outlines enclose (outline lines that stop short are drawn on until they meet another line; big areas are also split by colour; spots inside a part do not divide it). Painterly drawings without an outlines layer (the outlines are then made from their dark colours) are handled differently: the parts are the petals and leaves, wide dark areas are parts with fillings of their own, each part is sewn in one thread (its main colour) and gets an outline along its border, so every part is clearly a shape of its own. Each part gets a filling that suits its size and shape, the one used least so far, so the whole catalogue shows up: long-and-short, satin, stem-rows, knots, dots, seeding, brick, trellis, lattice, triangles, laid (laid and couched), fishbone, chevron, waves, contour. Colours are sewn light to dark, the outlines on top; travel hides under the outlines and under parts covered later.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--jacobean-colors` | 6 | Fill thread colours (similar shades merged) |
+| `--jacobean-by` | `colour` | `colour`: one filling per thread colour; `part`: one filling per part, neighbouring parts different |
+| `--jacobean-stitches` | `all` | Fillings to use, comma separated, e.g. `satin,knots,trellis,brick,fishbone` |
+| `--jacobean-outline` | `satin` | Outlines layer on top: `satin` (bold lines filled with satin), `stem`, `none` |
+| `--seed` | 1 | Another number gives another choice of fillings |
+
+The command line also writes `<out>_stitches.png`, a map of which filling went where. One hooping only.
+
+```
+py svg2pes.py flower.svg --mode jacobean
+py svg2pes.py flower.svg --mode jacobean --seed 4 --jacobean-outline stem
+py svg2pes.py flower.svg --mode jacobean --jacobean-by part
+```
+
+The same `--base`, `--base-tone`, `--base-spacing` and `--base-inset` work in `--mode crewel`: the base rows follow the crewel direction field (no angle), even 2.5–3.5 mm stitches, no ragged overshoot; knots and open fillings get no base.
 
 ```
 py svg2pes.py flower.svg --mode both --base light                    # base in the same threads
@@ -95,6 +150,21 @@ Fill options: `--satin-max 7`, `--density 0.4`, `--tatami-stitch 3`, `--pull-com
 
 Limitation: satin is laid at one angle for the whole area. That suits blobs. A long curved band wider than `--satin-max` in that direction gets tatami.
 
+### Random satin
+
+`--random-satin light|medium|strong` (website: "Random satin") makes every satin look organic, like hand embroidery, fur or feathers, in the spirit of the Ink/Stitch random satin effect:
+
+- **ragged edges**: each stitch ends a random distance outside or inside the edge of the satin;
+- **uneven spacing**: the distance between neighbouring stitches varies;
+- **split stitches**: stitches longer than 4 / 3.5 / 3 mm (light / medium / strong) are split at random places, so wide satin gets a soft brushed texture instead of long loose floats. That is why, with random satin, wide areas stay satin even when `--satin-max` is smaller: up to 12 mm with light, any width with medium and strong (a wide area becomes a soft split satin, like fur, instead of tatami).
+
+It works on every satin: satin line styles (`satin`, `satin-var`, `filigree`), satin fills, satin areas (`--area-style`, "Stitch styles" on the website), charts in `--chart-style satin`, the satin border of lace and the colour hand-style fill (`--mode handfill` / `both`: the row ends reach a random way over the borders between colours, up to 2.5 mm, and the rows are unevenly spaced; past the outer edge of the design only 0.4 mm, so it keeps its size). The fur shows where the stitches cross a border: change `--angle` if the borders run along the stitches. Underlay, the hand-fill base and the appliqué cover satin stay even (the cover must hide the raw fabric edge). The result is repeatable; `--random-satin-seed N` gives another variant of the irregularities.
+
+```
+py svg2pes.py drawing.svg --fill satin --random-satin medium
+py svg2pes.py chart.xsd --chart-style satin --random-satin strong
+```
+
 ## Even line thickness (`--passes` option)
 
 By default (`--passes 1`) each line is sewn once, and a second pass appears only where the jump-free route needs it. So some lines end up one thread thick and some two, which is visible on fabric.
@@ -113,6 +183,8 @@ Example: `py svg2pes.py drawing.svg --passes 2`
 |---|---|
 | `run` (default) | running stitch |
 | `triple` | triple (bean) stitch: each stitch forward-back-forward, a thick crisp line |
+| `stem` | stem stitch: 2 steps forward, 1 back, like a twisted cord |
+| `chain` | chain stitch: a row of small oval loops `--line-width` wide (1–1.2 mm looks best), each loop starting inside the one before, like hand chain stitch. A bold, textured outline that does not get lost next to a hand-style fill |
 | `filigree` | filigree: sparse satin (stitches every 0.45 mm, no underlay); the width follows the line thickness, about 2.5 × `--line-width`, with tapered ends. Best with `--passes 2`: the first running-stitch pass hides under the satin |
 | `satin` | narrow satin `--line-width` wide (1 mm by default), tapered ends |
 | `satin-var` | variable-width satin, like the source drawing: thick parts thicker, thin parts thinner, free ends tapered (calligraphy) |
@@ -148,6 +220,12 @@ py svg2pes.py flower.svg --mode both --line triple --outline-color #4a2f27
 - Both layers are scaled by a common bounding box, so they match exactly.
 - Fill colours are grown under the outlines (up to 1.5 mm) so the fabric does not show along the lines.
 - Fill travel can also hide under the future outlines. A long visible travel stitch (over 3 mm across sewn areas or bare fabric) is replaced by a jump with a trim.
+
+Outline in the colour of its area: `--outline-match same` sews every piece of a line in the thread of the colour area it lies in or borders (green on the green leaf, pink on the pink petal) instead of one black thread, right after that colour with the same thread, so there is no extra thread change. A line on the border of two colours takes the colour sewn later, so that area cannot cover it. A bold `--line` (triple, chain) makes a same-colour line stand out. `--outline-match darker` uses a deeper shade of the thread instead, one more thread change per colour: in `both` sewn at the end, in `cross-outline` right after its colour (in the same order as `same`), its bridges hidden only under crosses sewn later; if the design then needs more than `--cross-max-trims` trims, the crosses are made again with fewer trims. The lines of each colour are joined by bridges, and the longest of those become trims while `--max-trims` allows. In `cross-outline` no bridge is a straight line across the design: a bridge longer than 3 mm, and the way from a colour's last cross to its outline, run like the travel between crosses, along the arms of crosses sewn later (they cover the thread); where there are none it is a trim instead. Works in `both` and `cross-outline` (the "Cross-stitch with outline" style uses `darker` with triple stitch: dark green on green, dark pink on pink). On crosses smaller than 2 mm (`--cross 1.5`) the outline of `cross-outline` is sewn in `--cross-small-line` (default `stem`: a fine line for fine crosses) instead of `--line`; `--cross-small-line same` keeps `--line`..
+
+```
+py svg2pes.py flower.svg --mode cross-outline --outline-match darker --line triple
+```
 
 ## SVGs without the standard layers
 
@@ -383,7 +461,7 @@ Plain Python modules in the repository root, loaded the same way by the command 
 | `pesio.py` | tie stitches, writing PES and the other formats, statistics of a finished file |
 | `common.py` | small shared helpers: colours, SVG tags, resampling |
 | `fills.py`, `styles.py` | fills (`--fill`) and line styles (`--line`) of the outline mode |
-| `handfill.py`, `crossstitch.py`, `crewel.py`, `lace.py` | the colour modes |
+| `handfill.py`, `crossstitch.py`, `crewel.py`, `jacobean.py`, `lace.py` | the colour modes |
 | `chart.py`, `xsdpattern.py`, `chartstyles.py` | Pattern Maker charts: reading, region / erase / colours, other styles |
 | `hooping.py`, `tiles.py` | designs bigger than the hoop |
 | `areas.py`, `layers.py`, `threads.py` | per-area stitch styles, missing SVG layers, thread brands |
@@ -424,3 +502,43 @@ Useful options:
 - `--layer outlines`: which SVG layer to use
 - `--outline-source auto|strokes|ink|edges`: how to make the outlines when the SVG has no `outlines` layer
 - `--save-layers out.svg`: also save the reorganized SVG
+
+## Converting a whole folder on Windows
+
+`batch/cross_folder.bat` converts every SVG in a folder to machine cross-stitch in all five
+cross-stitch styles (`cross`, `cross-big`, `cross-small`, `cross-outline`, `cross-lines`), for each
+number of thread colours you type (e.g. `3 4 6`), for the 4x4" and 5x7" hoops, in every format
+(PES, DST, JEF, EXP, VP3, XXX, PEC). The results of `drawing.svg` go into a folder `drawing` next to
+it, one subfolder per format plus `preview`:
+
+```
+drawing\PES\drawing_cross_4col_5x7.pes
+drawing\DST\drawing_cross_4col_5x7.dst
+drawing\preview\drawing_cross_4col_5x7.png
+```
+
+"Lines of crosses" is sewn in one colour, so it is made once per hoop. Run the bat in the folder
+with the SVGs (it asks for the numbers of colours), drag a folder onto it, or give the folder and
+colours as arguments: `cross_folder.bat "D:\my svgs" 3 4 6`. The bat calls `batch/cross_batch.py`,
+which runs several conversions at once.
+
+Each design is fitted to its hoop with `--fit-hoop` (4x4, 5x7, 6x10, 8x8, 8x12 or a field in
+mm): the size is set so the drawing fills the field, its long side along the long side of the
+hoop, 2.5 mm free on every side.
+
+### Looking through the results and deleting variants
+
+`batch/view_results.bat` (run in the same folder, or drag the folder onto it) opens a page in the
+browser with every drawing's variants as a grid of previews, filters by style, number of colours
+and hoop, and a size slider. Click a preview to see it big (arrow keys go to the next one). The ×
+button or the Del key deletes a variant: its files of every format and its preview are moved to
+`drawing\_deleted\`, and "Undo delete" puts the last one back. The page only runs on this
+computer (127.0.0.1); close the window to stop it.
+
+## Developer tools (not part of the site)
+
+- `python devtools/variants_ui.py` opens a local page: pick drawings (files or a folder), tick the variants,
+  add extra options, Run. Each result is a row with the preview on the left and every option used on the right.
+  Results are kept in `devtools/output/<run>/` with the input's folder structure.
+- `python devtools/variants.py drawing.svg` does the same from the command line and writes `index.html`.
+

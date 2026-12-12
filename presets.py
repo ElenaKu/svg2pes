@@ -1,0 +1,128 @@
+"""
+Ready-made styles: tested combinations of options that give a good result together.
+
+A style is a short name for a set of options (--style on the command line, the style
+cards on the website). Every option a style does not name stays at its default, and any
+option given by hand wins over the style. So
+
+    python svg2pes.py rose.svg --style fluffy
+    python svg2pes.py rose.svg --style fluffy --colors 6
+
+are the same as writing all of the style's options out.
+
+Each style says what input it is for: 'svg' (a drawing) or 'chart' (a .xsd cross-stitch chart).
+
+    python presets.py        lists the styles and their options
+"""
+
+# id, name, what it looks like, input kind, options (by dest name)
+STYLES = [
+    dict(id='lines', kind='svg', name='Line drawing',
+         about='Running stitch along the black lines, no jumps. Light and quick, like a pen drawing.',
+         options=dict(mode='outlines')),
+    dict(id='bold-lines', kind='svg', name='Bold lines (redwork)',
+         about='Every line sewn exactly twice in the same holes, so all lines are equally bold.',
+         options=dict(mode='outlines', passes=2)),
+    dict(id='lines-filled', kind='svg', name='Lines and solid black',
+         about='Running-stitch lines; wide black areas filled with satin or tatami.',
+         options=dict(mode='outlines', fill='auto')),
+    dict(id='filigree', kind='svg', name='Filigree',
+         about='Airy open satin along the lines, small dots as star pearls. For scrolls and thin line art.',
+         options=dict(mode='outlines', line='filigree', passes=2)),
+    dict(id='painted', kind='svg', name='Painted, with outline',
+         about='Soft long-and-short colour over a light base, then the black lines in running stitch.',
+         options=dict(mode='both', white_inside='sew', hand_style='longshort', base='light')),
+    dict(id='fluffy', kind='svg', name='Fluffy fill, chain outline',
+         about='Dense fluffy satin colour with ragged fur-like edges, outlined in chain stitch; '
+               'black areas in fluffy black satin.',
+         options=dict(mode='both', white_inside='sew', hand_style='satin', hand_stitch=4.0, base='light', random_satin='strong',
+                      line='chain', line_width=1.0, fill='auto')),
+    dict(id='colour-only', kind='svg', name='Colour only, no outline',
+         about='Soft long-and-short colour over a light base; the black lines and spots are covered by the '
+               'colour around them.',
+         options=dict(mode='handfill', white_inside='sew', hand_style='longshort', base='light', under_lines='fill')),
+    dict(id='crewel', kind='svg', name='Crewel',
+         about='Long-and-short stitches following the shapes, French knots in round centres, '
+               'stem-stitch outlines. Takes a minute or two.',
+         options=dict(mode='crewel', base='light')),
+    dict(id='jacobean', kind='svg', name='À la Jacobean',
+         about='Every thread colour in its own filling (trellis, seeding, brick, waves, knots...): '
+               'all areas of one colour look the same, the colours differ. Satin outlines.',
+         options=dict(mode='jacobean')),
+    dict(id='cross', kind='svg', name='Cross-stitch',
+         about='The colours as a grid of bold machine crosses, 2 mm each.',
+         options=dict(mode='cross', white_inside='sew')),
+    dict(id='cross-big', kind='svg', name='Big crosses',
+         about='Machine cross-stitch with 3 mm crosses: bold and simple, quick to sew.',
+         options=dict(mode='cross', white_inside='sew', cross=3)),
+    dict(id='cross-small', kind='svg', name='Small crosses',
+         about='Machine cross-stitch with 1.5 mm crosses: more detail, lighter crosses.',
+         options=dict(mode='cross', white_inside='sew', cross=1.5)),
+    dict(id='cross-outline', kind='svg', name='Cross-stitch with outline',
+         about='The lines of the drawing in triple running stitch (fine stem stitch on crosses under 2 mm), each in '
+               'a darker shade of the colour it lies on (dark green on green, dark pink on pink), sewn right after that colour.',
+         options=dict(mode='cross-outline', white_inside='sew', outline_match='darker', line='triple')),
+    dict(id='cross-lines', kind='svg', name='Lines of crosses',
+         about='Only the lines of the drawing, one cross wide.',
+         options=dict(mode='cross-lines')),
+    dict(id='lace', kind='svg', name='Lace',
+         about='See-through tied diamond net in the colour areas, cord along the lines, '
+               'big and small pearls round the edge. Sew on water-soluble stabiliser.',
+         options=dict(mode='lace', white_inside='sew')),
+    # cross-stitch charts (.xsd)
+    dict(id='chart-cross', kind='chart', name='Cross-stitch',
+         about='One bold machine cross per chart cell.',
+         options=dict(mode='cross', chart_style='cross')),
+    dict(id='chart-satin', kind='chart', name='Satin and tatami',
+         about='Cells of one colour merged into smooth areas, sewn as a dense machine fill.',
+         options=dict(mode='cross', chart_style='satin')),
+    dict(id='chart-stem', kind='chart', name='Stem stitch, hand look',
+         about='Stem-stitch lines and a light sparse fill, like hand embroidery.',
+         options=dict(mode='cross', chart_style='stem')),
+]
+BY_ID = {s['id']: s for s in STYLES}
+DEFAULT = {'svg': 'lines', 'chart': 'chart-cross'}
+# options a style never changes: they belong to the file, the hoop or the shop, not to the look
+KEEP = {'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'hoop', 'threads', 'chart_region', 'chart_erase',
+        'outline_source', 'area_style'}
+
+
+def names():
+    return [s['id'] for s in STYLES]
+
+
+def options(style):
+    """the options of a style: {dest: value}. Unknown style -> ValueError"""
+    if style not in BY_ID:
+        raise ValueError(f'unknown style "{style}": choose from {", ".join(names())}')
+    return dict(BY_ID[style]['options'])
+
+
+def help_text():
+    return ('ready-made style, a tested set of options; options given by hand win over it: '
+            + '; '.join(f'{s["id"]} = {s["name"].lower()}' + (' (.xsd charts)' if s['kind'] == 'chart' else '')
+                        for s in STYLES))
+
+
+def web_list():
+    """the styles as the website shows them"""
+    return [dict(id=s['id'], kind=s['kind'], name=s['name'], about=s['about'], options=dict(s['options']))
+            for s in STYLES]
+
+
+def check():
+    """every style names only real options with allowed values (used by the tests)"""
+    import svg2pes
+    acts = {a.dest: a for a in svg2pes.build_parser()._actions}
+    for s in STYLES:
+        assert s['kind'] in DEFAULT, s['id']
+        for k, v in s['options'].items():
+            assert k in acts and k not in KEEP, (s['id'], k)
+            a = acts[k]
+            assert not a.choices or v in a.choices, (s['id'], k, v)
+
+
+if __name__ == '__main__':
+    for s in STYLES:
+        opts = ' '.join(f'--{k.replace("_", "-")} {v}' for k, v in s['options'].items())
+        print(f'{s["id"]:14} {s["kind"]:5} {s["name"]}\n{"":20} {opts}\n{"":20} {s["about"]}')

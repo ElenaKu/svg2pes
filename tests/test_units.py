@@ -124,3 +124,325 @@ def test_each_thread_is_sewn_once_with_blends():
                                               keep_crosses=True, blends=blends)
     assert st['colors'] == 2 and st['blends'] == 1
     assert sorted(p['crosses'] for p in st['palette']) == [12, 12]
+
+
+def test_random_satin():
+    import numpy as np
+    import randsatin
+    import styles
+    import fills
+    from shapely.geometry import Polygon
+    line = np.array([[0, 0], [20, 0], [30, 8]], float)
+    randsatin.configure('off')
+    even = styles.satin_column(line, 5.0)
+    randsatin.configure('strong', 3)
+    a = styles.satin_column(line, 5.0)
+    randsatin.configure('strong', 3)
+    b = styles.satin_column(line, 5.0)
+    randsatin.configure('strong', 4)
+    c = styles.satin_column(line, 5.0)
+    assert np.allclose(a, b)                        # same seed, same stitches
+    assert len(a) != len(c) or not np.allclose(a, c)
+    assert len(a) > len(even)                       # long stitches were split
+    assert np.allclose(a[-1], line[-1])             # still ends at the end of the line
+    pts = np.vstack([line[:1], a])
+    d = np.hypot(*np.diff(pts, axis=0).T)
+    lv = randsatin.LEVELS['strong']
+    assert d.max() <= lv['split'] * (1 + lv['jitter']) + 1e-6    # split points wander by the jitter
+    assert d.min() > 0.05
+    # applique cover stays even
+    randsatin.configure('strong', 3)
+    assert np.allclose(styles.satin_column(line, 5.0, random=False), even)
+    # a 10 mm wide band: tatami without random satin, satin with it (split stitches)
+    band = Polygon([(0, 0), (40, 0), (40, 10), (0, 10)])
+    randsatin.configure('off')
+    assert fills.region_fill(band, (0, 0))[1] == 'tatami'
+    randsatin.configure('medium', 1)
+    out, kind = fills.region_fill(band, (0, 0))
+    assert kind == 'satin'
+    sat = np.array([(x, y) for x, y, k in out if k == 'satin'])
+    assert np.hypot(*np.diff(sat, axis=0).T).max() < 12
+    randsatin.configure('off')
+
+
+def test_jacobean_fillings_and_neighbours():
+    """every filling sews something inside a plain part; touching parts never share a filling"""
+    import numpy as np
+    import pytest
+    import crewel
+    import jacobean
+    ppmm = jacobean.PPMM
+    yy, xx = np.mgrid[0:30 * ppmm, 0:40 * ppmm] / ppmm
+    leaf = ((xx - 20) / 17) ** 2 + ((yy - 15) / 10) ** 2 <= 1
+    rng = np.random.default_rng(1)
+    T = crewel.flow_field(np.where(leaf, 0, -1), ppmm)
+    ctx = dict(F=crewel.Field(T, ppmm), ppmm=ppmm, rng=rng, ink=np.zeros(leaf.shape, bool))
+    from scipy import ndimage as ndi
+    near = ndi.binary_dilation(leaf, iterations=ppmm // 2)      # satin edges sit on the border
+    for name, fn in jacobean.FILLERS.items():
+        lines, tops = fn(leaf, ctx)
+        pts = np.array([q[:2] for l in lines + tops for q in l])
+        assert len(pts) > 10, name
+        i = np.clip((pts[:, 1] * ppmm).astype(int), 0, leaf.shape[0] - 1)
+        j = np.clip((pts[:, 0] * ppmm).astype(int), 0, leaf.shape[1] - 1)
+        assert near[i, j].mean() > 0.97, name
+        steps = [np.hypot(*np.diff(np.array([q[:2] for q in l]), axis=0).T) for l in lines + tops if len(l) > 1]
+        assert max(s.max() for s in steps) <= 6.5, name       # no long floats
+    # a row of five touching squares, divided by ink lines: neighbours differ
+    cl = np.full((20 * ppmm, 100 * ppmm), 0, np.int32)
+    ink = np.zeros(cl.shape, bool)
+    for k in range(1, 5):
+        ink[:, k * 20 * ppmm - 8:k * 20 * ppmm + 8] = True
+    sec = jacobean.sectors(cl, ink, ppmm)
+    assert sec.max() == 5
+    nb = jacobean.neighbours(sec, ppmm)
+    choice, _ = jacobean.assign(sec, nb, jacobean.parse_stitches('all'), np.random.default_rng(0), ppmm)
+    assert all(choice[a] != choice[b] for a in nb for b in nb[a])
+    assert len(set(choice.values())) == 5
+    assert jacobean.parse_stitches('satin, knots') == ['satin', 'knots']
+    with pytest.raises(ValueError):
+        jacobean.parse_stitches('satin,nope')
+
+
+def test_jacobean_one_filling_per_colour():
+    """every part of one colour gets the same filling, the colours get different ones"""
+    import numpy as np
+    import jacobean
+    ppmm = jacobean.PPMM
+    # six squares in a row, three colours alternating, divided by ink lines
+    cl = np.zeros((20 * ppmm, 120 * ppmm), np.int32)
+    ink = np.zeros(cl.shape, bool)
+    for k in range(6):
+        cl[:, k * 20 * ppmm:(k + 1) * 20 * ppmm] = k % 3
+        if k:
+            ink[:, k * 20 * ppmm - 8:k * 20 * ppmm + 8] = True
+    sec = jacobean.sectors(cl, ink, ppmm, min_sector=8.0, split_from=0.0, split_piece=8.0)
+    nb = jacobean.neighbours(sec, ppmm)
+    choice, _, by_col = jacobean.assign_by_colour(sec, nb, cl, jacobean.parse_stitches('all'),
+                                                  np.random.default_rng(0), ppmm)
+    assert len(choice) == 6 and len(by_col) == 3
+    pcol = jacobean.part_colours(sec, cl)
+    assert all(choice[i] == by_col[pcol[i]] for i in choice)
+    assert len(set(by_col.values())) == 3
+
+
+def test_chain_stitch_line():
+    import numpy as np
+    import styles
+    p = np.array([[0.0, 0.0], [6.0, 0.0], [10.0, 3.0]])
+    out = np.array(styles.chain(p, width=1.2))
+    assert np.allclose(out[-1], p[-1])                       # ends where the line ends
+    seg = np.hypot(*np.diff(np.vstack([p[:1], out]), axis=0).T)
+    assert seg.max() < 1.5 and seg.min() > 0.05              # no long or zero stitches
+    assert np.abs(out[:, 1] - np.interp(out[:, 0], p[:, 0], p[:, 1])).max() > 0.4   # loops stand out
+    short = styles.chain(np.array([[0.0, 0.0], [0.8, 0.0]]), width=1.2)
+    assert len(short) == 1                                   # too short for a loop: one stitch
+
+
+def test_recolour_keeps_stitches():
+    import base64
+    import io
+    import core
+    import pyembroidery as pe
+    path = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
+    for brand in ('design', 'madeira-polyneon'):
+        r = core.convert(path, core.clean_options({'mode': 'cross', 'threads': brand}))
+        out = core.recolour({'pes': r['pes'], 'colours': {'0': '#8e24aa'}, 'threads': brand})
+        a = pe.read_pes(io.BytesIO(base64.b64decode(r['pes'])))
+        b = pe.read_pes(io.BytesIO(base64.b64decode(out['pes'])))
+        assert a.stitches == b.stitches
+        assert [t['hex'] for t in out['threads']][1:] == [t.hex_color() for t in a.threadlist][1:]
+        if brand == 'design':
+            assert b.threadlist[0].hex_color() == '#8e24aa'
+        else:
+            assert out['threads'][0]['number'] and out['threads'][0]['brand']
+    try:
+        core.recolour({'pes': r['pes'], 'colours': {'9': '#000000'}})
+        assert False, 'thread 10 does not exist'
+    except core.UserError:
+        pass
+
+
+def test_jacobean_dark_areas_are_parts_not_outlines():
+    """a drawing without an outlines layer: its dark colour becomes the outlines; wide dark
+    areas are still parts with fillings, only the thin strokes count as outlines"""
+    import numpy as np
+    import jacobean
+    ppmm = jacobean.PPMM
+    cl = np.zeros((30 * ppmm, 30 * ppmm), np.int32)
+    cl[:, 15 * ppmm:] = 1                              # right half dark
+    palette = np.array([[250, 130, 40], [5, 3, 3]])
+    ink = cl == 1
+    ink[:, 7 * ppmm:7 * ppmm + 4] = True               # a thin dark stroke on the left
+    painted = jacobean.painted_ink(ink, cl, palette, ppmm)
+    assert painted[:, 16 * ppmm:].all() and not painted[:, 7 * ppmm].any()
+    sec = jacobean.sectors(cl, ink & ~painted, ppmm, min_sector=jacobean.MIN_SECTOR_PAINTED, across=True)
+    assert len(np.unique(sec[sec > 0])) >= 2 and (sec[:, 20 * ppmm] > 0).all()
+    assert jacobean._borders(sec).any()
+
+
+def test_styles_name_real_options():
+    import presets
+    presets.check()
+    assert presets.DEFAULT['svg'] in presets.names() and presets.DEFAULT['chart'] in presets.names()
+
+
+def test_style_on_the_command_line_and_options_by_hand_win():
+    import svg2pes
+    a = svg2pes.parse_args(['x.svg', '--style', 'fluffy'])
+    assert (a.mode, a.line, a.random_satin, a.hand_style) == ('both', 'chain', 'strong', 'satin')
+    b = svg2pes.parse_args(['x.svg', '--style', 'fluffy', '--line', 'run', '--colors', '6'])
+    assert (b.mode, b.line, b.colors) == ('both', 'run', 6)
+    c = svg2pes.parse_args(['x.svg'])
+    assert c.style is None and c.mode == 'outlines'
+
+
+def test_web_payload_lists_styles():
+    import core
+    p = core.options_payload()
+    names = {o['name'] for o in p['options']}
+    assert 'style' not in names and 'mode' in names
+    assert {s['id'] for s in p['styles']} >= {'lines', 'fluffy', 'jacobean', 'chart-cross'}
+    for s in p['styles']:
+        assert set(s['options']) <= names
+
+
+def test_trim_budget_merges_until_it_fits_but_keeps_every_colour():
+    import argparse
+    import budget
+
+    def build(a):            # fewer trims for bigger merged pieces; at 30 mm2 the blue goes
+        pal = [dict(hex='#ff0000', area_mm2=900.0), dict(hex='#0000ff', area_mm2=100.0)]
+        if a.min_area >= 30:
+            pal = pal[:1]
+        return (None, dict(palette=pal, trims={3: 25, 12: 14, 30: 4}[a.min_area]))
+    res, v = budget.fit(build, argparse.Namespace(min_area=3, max_trims=10), lambda r: r[1]['trims'])
+    assert v == 12 and res[1]['trims'] == 14          # the blue stays, at the cost of 4 more trims
+    res, v = budget.fit(build, argparse.Namespace(min_area=3, max_trims=0), lambda r: r[1]['trims'])
+    assert v == 3                                       # no limit: built once
+
+
+def test_bridge_cuts_turn_the_longest_bridges_into_jumps():
+    import networkx as nx
+    import numpy as np
+    import outlines
+    G = nx.MultiGraph()
+    for x in (0.0, 10.0, 12.5):                         # three short lines: gaps of 9 mm and 1.5 mm
+        G.add_edge((0.0, x), (0.0, x + 1.0), pts=np.array([[0.0, x], [0.0, x + 1.0]]))
+    nb, comps = outlines.add_bridges(G, 1000, 1.0)
+    assert nb == 2 and len(comps) == 1
+    G2 = nx.MultiGraph()
+    for x in (0.0, 10.0, 12.5):
+        G2.add_edge((0.0, x), (0.0, x + 1.0), pts=np.array([[0.0, x], [0.0, x + 1.0]]))
+    nb, comps = outlines.add_bridges(G2, 1000, 1.0, cuts=5)
+    assert nb == 1 and len(comps) == 2                  # the 9 mm bridge is cut, the 1.5 mm one stays
+
+
+def test_white_inside_sews_enclosed_paper_only():
+    """a red ring around white paper with pink dashes in it: the paper inside becomes white
+    thread, the outside stays bare; a clean white hole (background between stems) stays bare"""
+    import numpy as np
+    import handfill
+    sq = lambda a, b: np.array([[a, a], [b, a], [b, b], [a, b]], float)
+    ring = [sq(0, 100), sq(30, 70)[::-1]]          # outer square and its hole (opposite direction)
+    dashes = [sq(x, x + 3) + [0, 6] for x in range(34, 66, 8)] + [sq(x, x + 3) - [0, 6] for x in range(34, 66, 8)]
+    groups = [((200, 30, 30), ring), ((240, 150, 200), dashes)]
+    cl, pal, *_ = handfill.label_map(groups, 50, 4, 4, 0.5, 0.0, 1)
+    h, w = cl.shape
+    assert cl[h // 2, w // 2] == -1 and len(pal) == 2
+    cl, pal, *_ = handfill.label_map(groups, 50, 4, 4, 0.5, 0.0, 1, white_inside=True)
+    assert len(pal) == 3 and tuple(pal[cl[h // 2, w // 2]]) == (255, 255, 255)
+    assert cl[0, 0] == -1 and cl[h // 2, w // 2] != cl[h // 2, 6]
+    cl, pal, *_ = handfill.label_map(groups[:1], 50, 4, 4, 0.5, 0.0, 1, white_inside=True)
+    assert len(pal) == 1 and cl[h // 2, w // 2] == -1
+
+
+def test_outline_colour_runs_are_evened_out():
+    """a line on the border of two colours must not flicker between them"""
+    import outlinecolour
+    labs = [0] * 20 + [1, 1] + [0] * 5 + [1] * 30
+    out = outlinecolour._even_out(labs, 0.25, 3.0)
+    assert out == [0] * 27 + [1] * 30
+
+
+def test_outline_colour_darker_shade():
+    import common
+    import outlinecolour
+    g = outlinecolour.darker((63, 143, 71))
+    assert common.rgb_to_lab([g])[0][0] < common.rgb_to_lab([(63, 143, 71)])[0][0] - 10
+    assert g[1] > g[0] and g[1] > g[2]          # still green
+
+
+def test_outline_match_both_modes():
+    """--outline-match sews one outline block per area colour, in that colour, within the trim budget"""
+    import argparse
+    import svg2pes
+    import crossstitch
+    import pyembroidery as pe
+    svg = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
+    args = svg2pes.build_parser().parse_args([svg, '--mode', 'cross-outline', '--outline-match', 'same'])
+    args.ppmm = getattr(args, 'ppmm', 10)
+    pat, sp, ti, stats, mask, rgb = crossstitch.build_with_outlines(args)
+    # same thread right after each colour: no outline palette entries, no extra colour change
+    assert not [p for p in stats['palette'] if p.get('outline')]
+    cmds = [s[2] & pe.COMMAND_MASK for s in pat.stitches]
+    assert cmds.count(pe.COLOR_CHANGE) == len(pat.threadlist) - 1
+    assert stats['outline_mm'] > 0 and stats['trims'] <= 10
+    args.outline_match = 'darker'
+    pat, sp, ti, stats, mask, rgb = crossstitch.build_with_outlines(args)
+    lines = [p['hex'] for p in stats['palette'] if p.get('outline')]
+    assert len(lines) >= 2
+
+
+def test_gradient_fills_are_kept_when_layers_are_made(tmp_path):
+    # a traced drawing: gradient paths inside groups of their flat colour, no outlines layer;
+    # the reorganized copy must keep them (they were dropped: a pink flower centre came out bare)
+    import layers
+    svg = tmp_path / 'g.svg'
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+        '<defs><linearGradient id="a"><stop offset="0" stop-color="#ff0000"/>'
+        '<stop offset="1" stop-color="#0000ff"/></linearGradient>'
+        '<linearGradient id="b" href="#a"/></defs>'
+        '<g id="fills"><g fill="#fdc1d8"><path fill="url(#a)" d="M10 10H40V40H10Z"/></g>'
+        '<path fill="url(#b)" d="M50 50H90V90H50Z"/>'
+        '<path fill="#000000" d="M0 0H5V100H0Z"/></g></svg>')
+    items, _, _ = layers.read(str(svg))
+    cols = [it.fill for it in items]
+    assert cols == [(253, 193, 216), (128, 0, 128), (0, 0, 0)]
+
+
+def test_outline_bridge_runs_hidden_under_later_crosses_or_is_cut():
+    """cross-outline: a long bridge between two pieces of one colour's outline follows the arms of
+    crosses sewn later (covered), and is left out (a trim) where there are none - never a straight
+    line across the design"""
+    import networkx as nx
+    import numpy as np
+    import crossstitch
+    import outlines
+    cells = np.full((5, 10), -1)
+    cells[2, :] = 1                      # a row of crosses of colour 1, sewn after colour 0
+    cells[2, 0] = cells[2, 9] = 0
+    grid = dict(cells=cells, order=[0, 1], gx=0.0, gy=0.0, cell=2.0, kinds=None, hexes=['#ff0000', '#00ff00'])
+    hide = crossstitch.under_later(grid, '#ff0000', 80.0)
+
+    def two_pieces():
+        G = nx.MultiGraph()
+        G.add_edge((0.5, 5.0), (1.5, 5.0), pts=np.array([[0.5, 5.0], [1.5, 5.0]]), blob=None)
+        G.add_edge((18.5, 5.0), (19.5, 5.0), pts=np.array([[18.5, 5.0], [19.5, 5.0]]), blob=None)
+        return G
+    G = two_pieces()
+    nb, comps = outlines.add_bridges(G, 1000.0, 1.0, hide=hide)
+    assert nb == 1 and len(comps) == 1
+    br = [d['pts'] for _, _, d in G.edges(data=True) if d.get('bridge')][0]
+    assert len(br) > 3 and np.all(np.abs(br[:, 1] - 5.0) <= 1.0 + 1e-9)     # inside the row of crosses
+    cells[2, 1:9] = -1                   # no crosses in between: no bridge, a trim instead
+    G = two_pieces()
+    nb, comps = outlines.add_bridges(G, 1000.0, 1.0, hide=crossstitch.under_later(grid, '#ff0000', 80.0))
+    assert nb == 0 and len(comps) == 2
+def test_site_options_are_converter_options():
+    # every option the page shows must be accepted by svg2pes.convert()
+    import core
+    import svg2pes
+    opts = svg2pes.default_options()
+    assert [o['name'] for o in core.option_schema() if o['name'] not in opts] == []

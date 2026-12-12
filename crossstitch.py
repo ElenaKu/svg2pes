@@ -8,7 +8,7 @@ stair-steps stay on purpose: the result should look like cross-stitch.
 How the thread runs (the structure of a classic machine cross-stitch file):
 
   * every half-arm of every cross (grid corner -> cell centre) is covered
-    exactly --cross-passes times (default 4). Within one cross the first leg
+    exactly --cross-passes times (by default 4 for crosses of 2 mm and more, 2 for smaller). Within one cross the first leg
     "/" is sewn as three full diagonal stitches and the top leg "\\" as three
     more, so every arm looks like a 3-strand floss; the fourth pass is the
     thread travelling on to the next cross;
@@ -49,6 +49,7 @@ import pyembroidery as pe
 import chart
 import common
 import handfill
+import styles
 import outlines
 import pesio
 import raster
@@ -56,7 +57,7 @@ import svg2pes
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('cross', 'cross_passes', 'cross_overlap', 'cross_spread', 'cross_underlay', 'cross_cover',
-                'cross_travel', 'cross_min_piece', 'cross_max_trims',
+                'cross_travel', 'cross_min_piece', 'cross_max_trims', 'cross_small_line',
                 'chart_colors', 'chart_region', 'chart_blends', 'chart.chart_erase', 'shades')
 # handfill options this mode uses too
 SHARED_DESTS = ('fills_layer', 'colors', 'min_area', 'grow', 'seed')
@@ -67,9 +68,13 @@ def add_arguments(ap):
     g = ap.add_argument_group('machine cross-stitch mode (--mode cross)')
     g.add_argument('--cross', type=float, default=2.0,
                    help='size of one cross (grid step), mm (default 2.0: about 47 crosses across a 4x4" hoop)')
-    g.add_argument('--cross-passes', type=int, choices=[2, 4], default=4,
-                   help='times every arm of a cross is covered: 4 = each arm sewn 3x plus one pass of '
-                        'the travelling thread, bold like floss (default); 2 = light, each arm once')
+    g.add_argument('--cross-small-line', choices=['same'] + list(styles.LINE_STYLES), default='stem',
+                   help='--mode cross-outline with crosses smaller than 2 mm: the outline in this line style '
+                        'instead of --line (a light line on light small crosses); same = --line (default stem)')
+    g.add_argument('--cross-passes', choices=['auto', '2', '4'], default='auto',
+                   help='times every arm of a cross is covered: auto = by cross size (default): crosses of '
+                        '2 mm and more are bold, smaller ones light, so small holes are not punched over and over; '
+                        '4 = each arm sewn 3x plus one pass of the travelling thread, bold like floss; 2 = light, each arm once')
     g.add_argument('--cross-overlap', type=float, default=0.2,
                    help='every cross reaches this far, mm, past its grid cell on each side, so neighbouring '
                         'crosses overlap: the fabric pulls in under dense stitching and without overlap thin '
@@ -390,6 +395,58 @@ def hidden_path(p, cost, targets, budget, kinds=None):
     return None
 
 
+def under_later(grid, hex_, budget_mm, own_ok=True):
+    """for a line sewn in thread hex_ right after the crosses of that colour (cross-outline):
+    hide(a, b) -> a path in mm from point a to point b that runs, like the travel between
+    crosses, along the arms of crosses sewn later (they cover it) or of this colour (same
+    holes; not when own_ok is False: a line in another thread, e.g. a darker one, would show
+    on them), at most budget_mm long under them; None when there is none. grid: args.cross_grid."""
+    cells, order, cell = grid['cells'], grid['order'], grid['cell']
+    gx, gy, kinds = grid['gx'], grid['gy'], grid['kinds']
+    hexes = grid['hexes']
+    mine = [c for c in order if hexes[c] == hex_]
+    if not mine:
+        return None
+    k = max(order.index(c) for c in mine)
+    later = np.isin(cells, order[k + 1:])
+    own = np.isin(cells, mine) if own_ok else np.zeros(cells.shape, bool)
+    cost = np.where(later, 1.0, np.where(own, OWN_COST, np.inf))
+    if kinds is not None:
+        cost = np.where(kinds != FULL, np.inf, cost)
+    rows, cols = cells.shape
+    budget = budget_mm / (cell * math.sqrt(2))
+    half = cell / 2
+
+    def corners(p):
+        """grid corners of the cell under point p (mm) that touch a usable cell, nearest first"""
+        i, j = int(math.floor((p[0] - gx) / cell)), int(math.floor((p[1] - gy) / cell))
+        out = []
+        for di in (0, 1):
+            for dj in (0, 1):
+                q = (2 * (i + di), 2 * (j + dj))
+                if any(np.isfinite(cost[b, a]) for a, b in cells_at(q, rows, cols)):
+                    d = math.hypot(gx + q[0] * half - p[0], gy + q[1] * half - p[1])
+                    out.append((d, q))
+        return [q for _, q in sorted(out)]
+
+    def hide(a, b):
+        ta = corners(b)
+        if not ta:
+            return None
+        for s0 in corners(a):
+            if s0 in ta:
+                path = []
+            else:
+                path = hidden_path(s0, cost, set(ta), budget)
+                if path is None:
+                    continue
+            pts = [np.asarray(a, float)] + [np.array([gx + q[0] * half, gy + q[1] * half]) for q in [s0] + path]
+            pts.append(np.asarray(b, float))
+            return np.array(pts)
+        return None
+    return hide
+
+
 def merge_specks(cells, min_cells):
     """Pieces of one colour smaller than min_cells crosses take the most common colour
     around them (they would each need a jump and a trim); lone specks on empty
@@ -682,9 +739,7 @@ def build(args):
     cell = float(args.cross)
     if not 1.0 <= cell <= 5.0:
         raise SystemExit('--cross must be between 1 and 5 mm')
-    passes = int(args.cross_passes)
-    if passes not in (2, 4):
-        raise SystemExit('--cross-passes must be 2 or 4')
+    passes = common.cross_passes(args, cell)
     cover = min(1.0, max(0.05, float(args.cross_cover)))
     ppmm = min(float(args.ppmm), 12.0)
     groups = getattr(args, 'groups', None) or handfill.fill_groups(args.input, args.fills_layer)
@@ -700,7 +755,8 @@ def build(args):
             under = None
     cl, palette, w_mm, h_mm, _ = handfill.label_map(groups, args.size, ppmm, shade_count(args),
                                                     args.min_area, args.grow, args.seed,
-                                                    getattr(args, 'bbox', None), under)
+                                                    getattr(args, 'bbox', None), under,
+                                                    white_inside=handfill.white_inside(args))
     grid, gx, gy = cell_grid(cl, len(palette), ppmm, cell, w_mm, h_mm, cover)
     grid = fill_small_holes(grid)
     if not (grid >= 0).any():
@@ -835,6 +891,9 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
         trims = sum(len(b[3]) - 1 for b in blocks if b[4] == 'cross')
         if max_trims <= 0 or trims <= max_trims:
             break
+    # for a layer sewn on top (cross-outline): where its travel can hide under these crosses
+    args.cross_grid = dict(cells=cells, order=list(order), gx=gx, gy=gy, cell=cell, kinds=kinds,
+                           hexes=[common.hex_color(p) for p in palette])
     cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
     U = 10.0
     pat = pe.EmbPattern()
@@ -1036,9 +1095,7 @@ def build_lines(args):
     cell = float(args.cross)
     if not 1.0 <= cell <= 5.0:
         raise SystemExit('--cross must be between 1 and 5 mm')
-    passes = int(args.cross_passes)
-    if passes not in (2, 4):
-        raise SystemExit('--cross-passes must be 2 or 4')
+    passes = common.cross_passes(args, cell)
     ppmm = min(float(args.ppmm), 12.0)
     mask, w_mm, h_mm = raster.rasterize(args.input, args.layer, args.size, ppmm, getattr(args, 'bbox', None))
     on, gx, gy = line_cells(mask, ppmm, cell, w_mm, h_mm, args)
@@ -1056,7 +1113,38 @@ def build_lines(args):
     return res
 
 
+def outline_line(args):
+    """line style of the outlines in cross-outline: --cross-small-line on crosses under 2 mm"""
+    small = getattr(args, 'cross_small_line', 'same') or 'same'
+    if small != 'same' and float(getattr(args, 'cross', 2.0) or 2.0) < 2.0:
+        return small
+    return getattr(args, 'line', 'run')
+
+
 def build_with_outlines(args):
+    """--mode cross-outline (see _with_outlines). With --outline-match darker every outline is a
+    thread of its own and its bridges can hide only under crosses sewn later, so it may need more
+    trims: then the crosses are made again with fewer trims (longer hidden travel, small pieces
+    merged) until the whole design fits --cross-max-trims, if it can."""
+    limit = int(getattr(args, 'cross_max_trims', 0) or 0)
+    if getattr(args, 'outline_match', 'off') != 'darker' or limit <= 0:
+        return _with_outlines(args)
+    best, cross_limit = None, limit
+    for _ in range(3):
+        a = argparse.Namespace(**vars(args)); a.cross_max_trims = cross_limit
+        res = _with_outlines(a)
+        if best is None or res[3]['jumps'] < best[0][3]['jumps']:
+            best = (res, a)
+        over = res[3]['jumps'] - limit
+        if over <= 0 or res[3]['cross_jumps'] <= 1:
+            break
+        cross_limit = max(1, min(cross_limit, res[3]['cross_jumps']) - over)
+    res, a = best
+    args.cross_grid = getattr(a, 'cross_grid', None)
+    return res
+
+
+def _with_outlines(args):
     """--mode cross-outline: the crosses first, then the outlines layer on top in
     --outline-color (running stitch or any --line style). Both layers share one frame
     so they register exactly; the colours are grown under the lines first, so the
@@ -1070,7 +1158,24 @@ def build_with_outlines(args):
         bbox = (*allp.min(0), *allp.max(0))
     a1 = argparse.Namespace(**vars(args)); a1.bbox = bbox; a1.under_polys = opolys; a1.groups = groups
     pat, sp, ti, stats, mask_f, rgb = build(a1)
+    # long outline bridges would show as straight lines across the crosses: the longest become
+    # jumps with trims, as many as the trim budget leaves after the crosses
     a2 = argparse.Namespace(**vars(args)); a2.bbox = bbox
+    a2.line = outline_line(args)
+    a2.cross_grid = getattr(a1, 'cross_grid', None)
+    if getattr(args, 'max_trims', 0):
+        a2.bridge_cuts = max(0, args.max_trims - stats['jumps'])
+    if getattr(args, 'outline_match', 'off') != 'off':
+        import outlinecolour
+        if args.outline_match in ('same', 'darker'):
+            lines, st_o = outlinecolour.sew_inside(a2, pat, sp, ti, stats, rgb, mask_f, getattr(args, 'max_trims', 0))
+        else:
+            lines, st_o = outlinecolour.append(a2, pat, sp, ti, stats, rgb, mask_f, getattr(a2, 'bridge_cuts', 0))
+        stats['cross_jumps'] = stats['jumps']
+        stats['outline_jumps'] = st_o['jumps']
+        stats['jumps'] += st_o['jumps']; stats['trims'] += st_o['trims']
+        stats['outline_mm'] = st_o['total_mm']
+        return pat, sp, ti, stats, mask_f | lines, rgb
     pat_o, sp_o, st_o, mask_o = outlines.build(a2)
     col = common.parse_hex(args.outline_color)
     while pat.stitches and (pat.stitches[-1][2] & pe.COMMAND_MASK) == pe.END:
@@ -1109,7 +1214,7 @@ def build_chart(args):
     if cell < 1.0:
         raise SystemExit(f'the chart is {cols} x {rows} crosses: in {args.size:g} mm one cross would be '
                          f'{cell:.2f} mm, too small to sew. Use a bigger --size (hoop) or split the chart')
-    passes = int(args.cross_passes)
+    passes = common.cross_passes(args, cell)
     ppmm = min(float(args.ppmm), 12.0)
     w_mm, h_mm = cols * cell, rows * cell
     shape = (int(math.ceil((h_mm + 2) * ppmm)), int(math.ceil((w_mm + 2) * ppmm)))
@@ -1170,7 +1275,7 @@ def run_cli(args):
     print(f"  {stats['stitches']} stitches, {stats['colors']} colours, jumps+trims inside colours: "
           f"{stats['jumps']}, hidden travel {stats['travel_hidden_mm'] / 10:.1f} cm")
     if 'outline_jumps' in stats:
-        print(f"  outlines on top ({args.line}): {stats['outline_mm'] / 10:.1f} cm, jumps+trims {stats['outline_jumps']}")
+        print(f"  outlines on top ({outline_line(args)}): {stats['outline_mm'] / 10:.1f} cm, jumps+trims {stats['outline_jumps']}")
     for p in stats['palette']:
         print(f"    {p['hex']}  " + ('outlines' if p.get('outline') else f"{p['crosses']} crosses, pieces {p['runs']}")
               + (f"  {p['name']}" if p.get('name') else ''))

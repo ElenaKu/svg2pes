@@ -123,6 +123,28 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 .row > * { flex: 1; }
 .radios label { display: flex; gap: 8px; align-items: baseline; font-weight: 400; margin: 4px 0; cursor: pointer; }
 .radios input { flex: none; }
+#styles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#styles button { text-align: left; padding: 7px 9px; font-size: 13.5px; line-height: 1.25; }
+#styles:has(.pic) { grid-template-columns: repeat(3, 1fr); }
+#styles button.pic { padding: 0; overflow: hidden; text-align: center; background: #fff; color: #1d1b19; border-width: 2px; }
+#styles button.pic img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+#styles button.pic span { display: block; padding: 4px 3px 6px; font-size: 12px; }
+#styles button.pic[aria-checked=true] { border-color: var(--accent); }
+#styles button.pic[aria-checked=true] span { background: var(--accent); color: var(--accent-ink); }
+#styles button[aria-checked=true] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+#allGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 8px; }
+#allGrid button { padding: 0; overflow: hidden; text-align: center; background: #fff; color: #1d1b19; border-width: 2px; }
+#allGrid button img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--canvas); }
+#allGrid button b { display: block; padding: 4px 4px 0; font-size: 13px; }
+#allGrid button small { display: block; padding: 0 4px 6px; font-size: 11.5px; color: #6b665f; }
+#allGrid button.on { border-color: var(--accent); }
+#allGrid button.wait { opacity: .45; cursor: default; }
+#allGrid button.fail small { color: var(--err); }
+#styleAbout { margin-top: 8px; font-size: 13px; }
+#styleNote { display: none; margin-top: 8px; font-size: 13px; padding: 7px 9px; border-radius: 8px;
+  background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--ink); }
+#styleNote.on { display: block; }
+#styleNote button { margin-left: 6px; }
 details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
 summary { cursor: pointer; font-weight: 550; }
 button { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--field); color: var(--ink);
@@ -163,6 +185,12 @@ button.small { padding: 4px 9px; font-size: 13px; }
 .msgs .warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
 .msgs .err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
 .msgs .ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+#colours { margin: 0 0 12px; }
+#colours .colhead { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
+#colours .colrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#colours .colsw { position: relative; width: 38px; height: 38px; border-radius: 8px; border: 1px solid rgba(0,0,0,.3); cursor: pointer; box-shadow: inset 0 0 0 2px rgba(255,255,255,.5); }
+#colours .colsw:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
+#colours .colsw input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .dl { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
 .dl label.fmt { display: flex; gap: 6px; align-items: center; font-size: 14px; white-space: nowrap; }
 .dl .hint { flex-basis: 100%; }
@@ -241,7 +269,12 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
       <div class="hint" id="loadState" style="display:none" role="status"></div>
     </div>
     <div class="panel">
-      <h2>2. Settings</h2>
+      <h2>2. Style</h2>
+      <div id="styles" role="radiogroup" aria-label="Embroidery style"></div>
+      <div class="hint" id="styleAbout"></div>
+      <div id="styleNote" role="status"></div>
+      <button class="small" type="button" id="tryAll" disabled style="margin-top:8px"
+        title="Convert the loaded drawing in every style, one after another, and show them side by side">▦ Try every style on my drawing</button>
       <div class="field">
         <label for="hoop">Hoop</label>
         <select id="hoop">
@@ -261,9 +294,11 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
       </div>
       <div id="primary"></div>
       <details>
-        <summary>Advanced</summary>
+        <summary>Fine-tune the style (advanced)</summary>
+        <div class="hint">Every style already sets these. Change them only to adjust a style; the style
+          button above brings its own settings back.</div>
         <div id="advanced"></div>
-        <button class="small" id="reset" type="button" style="margin-top:12px">Reset to defaults</button>
+        <button class="small" id="reset" type="button" style="margin-top:12px">Back to the style's settings</button>
       </details>
     </div>
   </section>
@@ -295,9 +330,15 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
       </div>
       <div class="legend" id="legend"></div>
     </div>
+    <div class="panel" id="allPanel" hidden>
+      <h2>Your drawing in every style</h2>
+      <div class="hint" id="allState" role="status"></div>
+      <div id="allGrid"></div>
+    </div>
     <div class="panel">
       <h2>3. Result</h2>
       <ul class="msgs" id="msgs"></ul>
+      <div id="colours" style="display:none"></div>
       <div class="stats" id="stats"><div class="hint">Nothing converted yet.</div></div>
       <div class="dl">
         <label class="fmt">File format
@@ -333,11 +374,12 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
   <h2>Stitch styles</h2>
   <ul>
     <li>Running-stitch outlines with no jumps and no trims: one continuous route, tie-ins and tie-offs, needle points on every corner.</li>
-    <li>Line styles: triple stitch, stem stitch, narrow and variable-width satin, filigree, zigzag, feather and blanket stitch.</li>
+    <li>Line styles: triple stitch, stem stitch, chain stitch, narrow and variable-width satin, filigree, zigzag, feather and blanket stitch.</li>
     <li>Fills for solid shapes: satin, tatami, contour, spiral, waves, grid, light sparse fill and appliqué.</li>
     <li>Hand-style colour fill (hatching, long-and-short, hand satin) from the coloured areas of the SVG.</li>
     <li>Machine cross-stitch: the colours become a grid of crosses, optionally with an outline on top, or just the outlines as lines of crosses.</li>
     <li>Crewel embroidery: long-and-short stitches along the shapes, French knots and stem-stitch outlines.</li>
+    <li>À la Jacobean: every part of the drawing in its own filling (trellis, lattice, seeding, brick, fishbone, chevron, French knots, satin…), neighbouring parts always different.</li>
     <li>Lace: a see-through tied diamond net, a cord border and big and small pearls; ready-made oval, square, rhombus and circle frames.</li>
   </ul>
   <h2>Questions</h2>

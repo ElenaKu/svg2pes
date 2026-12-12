@@ -97,6 +97,33 @@ def parse_hoop(text):
     return w, h
 
 
+FIT_MARGIN = 2.5        # mm left free on every side when a design is fitted to one hoop (95 mm in 4x4)
+
+
+def fit_size(args, src, hoop):
+    """--fit-hoop: the --size (longest side, mm) that makes the drawing fill the hoop field,
+    its long side along the long side of the hoop, FIT_MARGIN mm free on every side.
+    The frame is the one the mode scales by: the layers it sews."""
+    import handfill
+    import layers
+    field = sorted(parse_hoop(hoop), reverse=True)
+    polys = []
+    for name in layers.needed_layers(args.mode, args.layer, args.fills_layer):
+        if name == args.fills_layer:
+            polys += [p for _, ps in handfill.fill_groups(src, name) for p in ps]
+        else:
+            try:
+                polys += list(raster.outline_polygons(src, name)[0])
+            except SystemExit:
+                pass
+    if not polys:
+        return args.size
+    allp = np.vstack(polys)
+    w, h = allp.max(0) - allp.min(0)
+    long_, short = max(w, h), max(min(w, h), 1e-9)
+    return float(min(field[0] - 2 * FIT_MARGIN, (field[1] - 2 * FIT_MARGIN) * long_ / short))
+
+
 # ----------------------------------------------------------------------------
 # PES helpers
 # ----------------------------------------------------------------------------
@@ -354,7 +381,7 @@ def split_cross(args, cells, palette, cell, lines=(), knots=(), outline=None, bl
     else:
         block, nbx, nby = res
     first = shared_cells(cells, block)
-    passes = int(args.cross_passes)
+    passes = common.cross_passes(args, cell)
     ppmm = min(float(args.ppmm), 12.0)
     a = argparse.Namespace(**vars(args))
     a.cross_min_piece = 1        # small pieces were merged before the split: the same in every part

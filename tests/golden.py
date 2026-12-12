@@ -54,6 +54,7 @@ SVG_CASES = [
     ('cross-outline', 'flower_layers.svg', {'mode': 'cross-outline'}),
     ('cross-lines', 'flower_layers.svg', {'mode': 'cross-lines'}),
     ('crewel', 'flower_layers.svg', {'mode': 'crewel'}),
+    ('jacobean', 'flower_layers.svg', {'mode': 'jacobean'}),
     ('lace', 'flower_layers.svg', {'mode': 'lace'}),
     ('area-applique', 'flower_layers.svg', {'area_style': '#f06292=applique'}),
     ('area-satin-both', 'flower_layers.svg', {'mode': 'both', 'area_style': '#66bb6a=satin;#fdd835=tatami'}),
@@ -66,7 +67,8 @@ SVG_CASES = [
 ]
 # modes run on every extra .svg / .xsd file
 EXTRA_SVG = [('outlines', {}), ('fill-auto', {'fill': 'auto'}), ('both', {'mode': 'both'}),
-             ('cross', {'mode': 'cross'}), ('crewel', {'mode': 'crewel'}), ('lace', {'mode': 'lace'})]
+             ('cross', {'mode': 'cross'}), ('crewel', {'mode': 'crewel'}), ('jacobean', {'mode': 'jacobean'}),
+             ('lace', {'mode': 'lace'})]
 EXTRA_XSD = [('cross', {}), ('satin', {'chart_style': 'satin'}), ('stem', {'chart_style': 'stem'}),
              ('region', {'chart_region': '0,0,30,30'}), ('tiles', {'tiles': True, 'size': 200.0})]
 # command-line runs: (case name, input, extra arguments)
@@ -75,6 +77,7 @@ CLI_CASES = [
     ('cli-both', 'flower_layers.svg', ['--mode', 'both']),
     ('cli-cross', 'flower_layers.svg', ['--mode', 'cross']),
     ('cli-crewel', 'flower_layers.svg', ['--mode', 'crewel']),
+    ('cli-jacobean', 'flower_layers.svg', ['--mode', 'jacobean']),
     ('cli-lace', 'flower_layers.svg', ['--mode', 'lace']),
     ('cli-dst', 'flower_layers.svg', ['--format', 'dst']),
     ('cli-hoopings', 'flower_layers.svg', ['--mode', 'both', '--hoopings', '--size', '160']),

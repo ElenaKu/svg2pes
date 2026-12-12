@@ -7,3 +7,4 @@ venv/
 *.svg
 _site/
 !tests/fixtures/*.svg
+devtools/output/

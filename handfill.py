@@ -60,8 +60,8 @@ MAX_VISIBLE_TRAVEL = 3.0   # mm of travel on top of sewn colours / bare fabric b
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('fills_layer', 'colors', 'hand_style', 'angle', 'spacing', 'hand_stitch',
-                'jitter', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed', 'outline_color',
-                'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset')
+                'jitter', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed', 'outline_color', 'outline_match',
+                'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset', 'under_lines')
 
 
 def add_arguments(ap):
@@ -89,7 +89,17 @@ def add_arguments(ap):
                    help='do not run travel stitches under colours sewn later (more trims)')
     g.add_argument('--outline-color', default='#000000',
                    help='thread colour of the outlines in --mode both (default #000000)')
+    import outlinecolour
+    outlinecolour.add_arguments(g)
     g.add_argument('--seed', type=int, default=1, help='random seed for the hand-made irregularity')
+    g.add_argument('--white-inside', choices=['empty', 'sew'], default='empty',
+                   help='colour modes: white paper showing inside the design (between painterly strokes, '
+                        'white petals) is left as bare fabric (empty) or sewn in white thread so the '
+                        'stitching is even (sew) (default empty)')
+    g.add_argument('--under-lines', choices=['empty', 'fill'], default='empty',
+                   help='--mode handfill: the black lines and spots of the outlines layer are not sewn, so they '
+                        'leave bare fabric (holes, thin gaps). fill: the colours around them grow in and cover '
+                        'them (default empty)')
     g.add_argument('--base', choices=['none'] + list(BASES), default='none',
                    help='base layer sewn first under the hand stitches so the fabric does not show through: '
                         'none, light (rows 0.55 mm) or dense (rows 0.35 mm, like tatami) (default none)')
@@ -211,10 +221,15 @@ def reduce_palette(rgbs, weights, k, seed=1):
 # ----------------------------------------------------------------------------
 # 3. raster label map
 # ----------------------------------------------------------------------------
-def label_map(groups, size_mm, ppmm, k, min_area, grow, seed, bbox=None, under_polys=None, colour_map=None):
+def label_map(groups, size_mm, ppmm, k, min_area, grow, seed, bbox=None, under_polys=None, colour_map=None,
+              close_under=False, white_inside=False):
     """bbox: (x0, y0, x1, y1) in SVG units to share the frame with another layer;
     under_polys: outline polygons sewn on top - the fills are grown under them;
-    colour_map: a dict that gets {SVG colour hex: thread colour hex} (areas.thread_map)"""
+    close_under: also fill every enclosed hole that lies mostly under under_polys
+    (black spots wider than the 1.5 mm reach) with the colour around it;
+    colour_map: a dict that gets {SVG colour hex: thread colour hex} (areas.thread_map);
+    white_inside: the bare paper inside the design (white between painterly strokes,
+    a white petal) is sewn in white thread instead of being left as holes"""
     if bbox is None:
         allp = np.vstack([p for _, ps in groups for p in ps])
         x0, y0 = allp.min(0); x1, y1 = allp.max(0)
@@ -251,6 +266,24 @@ def label_map(groups, size_mm, ppmm, k, min_area, grow, seed, bbox=None, under_p
         dist, (iy, ix) = ndi.distance_transform_edt(empty, return_indices=True)
         fill = empty & reach & (dist <= 1.5 * ppmm)
         cl[fill] = cl[iy[fill], ix[fill]]
+        if close_under:
+            # wide ink spots: enclosed holes (not open to the outside) that are
+            # mostly ink are filled with the nearest colour
+            empty = cl < 0
+            ec, n = ndi.label(empty)
+            if n:
+                edge = set(np.unique(np.concatenate([ec[0], ec[-1], ec[:, 0], ec[:, -1]])).tolist())
+                tot = np.bincount(ec.ravel(), minlength=n + 1)
+                ink = np.bincount(ec[under].ravel(), minlength=n + 1)
+                ok = (ink >= 0.5 * tot); ok[0] = False
+                for i in edge:
+                    ok[i] = False
+                hole = ok[ec]
+                if hole.any():
+                    dist, (iy, ix) = ndi.distance_transform_edt(cl < 0, return_indices=True)
+                    cl[hole] = cl[iy[hole], ix[hole]]
+    if white_inside:
+        cl, palette = fill_white_inside(cl, palette, under, ppmm, min_area)
     # close thin gaps (under the old outlines) by growing the neighbours
     if grow > 0:
         empty = cl < 0
@@ -370,14 +403,24 @@ def _drop_close(run):
     return clean
 
 
-def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None):
+def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluffy=False, reach=None):
     """route one colour. mask: bool image (y,x). Returns list of runs; each run is a
     list of (x_mm, y_mm, kind) with kind in run/conn/travel; runs are separated by
     jump+trim.
     tcost: optional travel cost per pixel (y,x) outside this colour (np.inf = never):
     travel may then pass under areas sewn later or over narrow gaps, so separate
-    pieces of one colour are joined without a trim."""
+    pieces of one colour are joined without a trim.
+    fluffy: random satin (--random-satin) is on: the row ends reach a random way out
+    over the edge (or stop short of it) and the rows are unevenly spaced, so the edges
+    are ragged and interlock with the neighbour colour like fur or feathers; the route
+    is still planned on the even row ends inside the area. reach: bool image (y,x) the
+    row ends may reach into (the whole design, a little grown), so the design keeps its
+    size and the fur stays on the inner borders between colours."""
     from skimage.graph import MCP_Geometric
+    import randsatin
+    rs = randsatin.params() if fluffy else None
+    if rs:
+        jitter = max(jitter, 0.5 * rs['jitter'])
     R = fr.rotate(mask.astype(np.int8)) == 1
     h = fr.h
     inset = 0.15
@@ -386,9 +429,10 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None):
     step = spacing / h
     nrows = int(fr.nv / step)
     off = rng.uniform(0, step)
+    vshift = randsatin.spacing_shift(spacing, nrows) / h if rs else np.zeros(nrows)
     segs = []               # (row, j, ua, ub)
     for r in range(nrows):
-        j = int(round(off + r * step))
+        j = int(round(off + r * step + vshift[r]))
         if j >= fr.nv:
             break
         for i0, i1 in _runs(R[j]):
@@ -399,6 +443,26 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None):
                 segs.append((r, j, ua, ub))
     if not segs:
         return []
+    # random satin: how far each row end reaches past (+) or stops short of (-) its end
+    ext = np.zeros((len(segs), 2))
+    if rs:
+        RR = fr.rotate(reach.astype(np.int8)) == 1 if reach is not None else None
+        for si, (_, j, ua, ub) in enumerate(segs):
+            half = (ub - ua) / 2
+            ext[si] = [randsatin.width_shift(half), randsatin.width_shift(half)]
+            ext[si] = np.maximum(ext[si], -0.4 * half)       # a row never shrinks to nothing
+            if RR is not None:
+                # no further out than the design reaches along this row
+                row = RR[j]
+                ia = int(round((ua - fr.u0) / h)); ib = int(round((ub - fr.u0) / h))
+                k = ia
+                while k > 0 and row[k - 1]:
+                    k -= 1
+                ext[si, 0] = min(ext[si, 0], (ia - k) * h)
+                k = ib
+                while k < len(row) - 1 and row[k + 1]:
+                    k += 1
+                ext[si, 1] = min(ext[si, 1], (k - ib) * h)
     byrow = {}
     for si, s in enumerate(segs):
         byrow.setdefault(s[0], []).append(si)
@@ -450,11 +514,19 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None):
     runs = []
     cur = []                 # current run: list of (u, v, kind)
 
+    def ext_end(si, left_end):
+        r, j, ua, ub = segs[si]
+        return (ua - ext[si, 0], vpos(j)) if left_end else (ub + ext[si, 1], vpos(j))
+
     def emit_seg(si, from_left):
         r, j, ua, ub = segs[si]
         a, b = (ua, ub) if from_left else (ub, ua)
-        us = row_stitches(a, b, L, jitter, rng)
         v = vpos(j)
+        if rs:
+            a = ext_end(si, from_left)[0]; b = ext_end(si, not from_left)[0]
+            if math.hypot(cur[-1][0] - a, cur[-1][1] - v) >= 0.3:
+                cur.append((a, v, 'run'))     # arrived at the inside end: reach out first
+        us = row_stitches(a, b, L, jitter, rng)
         for u in us[1:]:
             cur.append((u, v, 'run'))
         done[si] = True
@@ -504,6 +576,9 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None):
     direction = 1
     while True:
         pos, left_next = emit_seg(si, left)
+        pos_out = pos
+        if rs:          # plan from the even row end inside the area
+            pos = ends(si)[0 if left_next else 1]
         r = segs[si][0]
         ua, ub = segs[si][2], segs[si][3]
         nxt = None
@@ -521,11 +596,16 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None):
                 nxt = best; direction = d
                 break
         if nxt:
-            add_line(pos, nxt[2], 'conn', L)
+            if rs:      # edge to edge, like the zig-zag of a satin
+                add_line(pos_out, ext_end(nxt[1], left_next), 'conn', L)
+            else:
+                add_line(pos, nxt[2], 'conn', L)
             si = nxt[1]; left = left_next
             continue
         if done.all():
             break
+        if rs and math.hypot(pos_out[0] - pos[0], pos_out[1] - pos[1]) >= 0.3:
+            add_line(pos_out, pos, 'conn', L)     # back along the row just sewn
         # no direct continuation: travel along the inside to the nearest open row end
         here = lbl[snap_inside(uv_idx(*pos))]
         targets = {}; tdir = {}
@@ -642,6 +722,56 @@ def _link(a, b, mask, tcost, ppmm):
 
 
 
+WHITE = (255, 255, 255)
+WHITE_SMALL = 25.0     # mm2: enclosed white smaller than this is always sewn
+WHITE_SPECKS = 0.03    # bigger white is sewn when strokes / spots cover this share of it
+
+
+def white_inside(args):
+    return getattr(args, 'white_inside', 'empty') == 'sew'
+
+
+def fill_white_inside(cl, palette, under, ppmm, min_area):
+    """Bare areas enclosed by the design (the paper between painterly strokes,
+    white petals) become a white thread colour, so the stitching is even instead
+    of scattered specks with fabric between them. Areas open to the outside stay
+    empty. Returns (cl, palette)."""
+    occ = cl >= 0
+    if under is not None:
+        occ = occ | under
+    r = max(1, int(round(1.0 * ppmm)))
+    yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
+    disk = xx * xx + yy * yy <= r * r
+    closed = ndi.binary_erosion(ndi.binary_dilation(occ, disk), disk, border_value=0) | occ
+    hole = ndi.binary_fill_holes(closed) & ~occ
+    # sew small enclosed white, and big white with strokes or spots in it (a flower
+    # centre of dashes, a white petal with spots); big clean white enclosed by stems
+    # and leaves is background
+    hc, n = ndi.label(hole)
+    small = WHITE_SMALL * ppmm * ppmm
+    for i, sl in enumerate(ndi.find_objects(hc), 1):
+        comp = hc[sl] == i
+        a = comp.sum()
+        if a < small:
+            continue
+        inside = ndi.binary_fill_holes(comp)
+        if (inside & occ[sl]).sum() < WHITE_SPECKS * inside.sum():
+            hole[sl][comp] = False
+    if hole.sum() < min_area * ppmm * ppmm:
+        return cl, palette
+    lab = common.rgb_to_lab(palette)
+    white = common.rgb_to_lab([WHITE])[0]
+    d = np.sqrt(((lab - white) ** 2).sum(-1))
+    if d.min() < 8.0:
+        c = int(np.argmin(d))             # the palette already has a white
+    else:
+        palette = np.vstack([palette, np.array([WHITE], int)])
+        c = len(palette) - 1
+    cl = cl.copy()
+    cl[hole] = c
+    return cl, palette
+
+
 def build(args):
     st = STYLES[args.hand_style]
     spacing = args.spacing or st['spacing']
@@ -651,10 +781,27 @@ def build(args):
     if spacing < 0.2 or L < 0.8:
         raise SystemExit('spacing must be >= 0.2 mm and stitch >= 0.8 mm')
     groups = getattr(args, 'groups', None) or fill_groups(args.input, args.fills_layer)
+    under_polys = getattr(args, 'under_polys', None)
+    bbox = getattr(args, 'bbox', None)
+    hidden_under = False
+    if under_polys is None and getattr(args, 'under_lines', 'empty') == 'fill':
+        # fills only: the outline layer is not sewn, but its lines and spots are
+        # covered by the colours around them instead of leaving bare fabric
+        try:
+            under_polys, _ = raster.outline_polygons(args.input, args.layer)
+        except SystemExit:
+            under_polys = None
+        if under_polys:
+            hidden_under = True
+            if bbox is None:
+                allp = np.vstack([p for _, ps in groups for p in ps] + list(under_polys))
+                bbox = (*allp.min(0), *allp.max(0))
     cl, palette, w_mm, h_mm, under = label_map(groups, args.size, ppmm, max(1, args.colors),
                                                args.min_area, args.grow, args.seed,
-                                               getattr(args, 'bbox', None),
-                                               getattr(args, 'under_polys', None))
+                                               bbox, under_polys, close_under=hidden_under,
+                                               white_inside=white_inside(args))
+    if hidden_under:
+        under = None        # nothing is sewn on top: no seam handling for an outline layer
     rng = np.random.default_rng(args.seed)
     fr = Frame(args.angle, cl.shape, ppmm)
     # light to dark (CIELAB L), so dark details end up on top
@@ -742,6 +889,9 @@ def build(args):
         state['pos'] = tuple(prev[-1])
         state['first_block'] = False
 
+    # random satin: the row ends may reach over the borders between colours, but only
+    # a little past the design's outer edge (it keeps its size)
+    reach = ndi.binary_dilation(cl >= 0, iterations=max(1, int(round(0.4 * ppmm))))
     for ti, c in enumerate(order):
         m = cl == c
         if not m.any():
@@ -776,7 +926,7 @@ def build(args):
                 base_runs = hatch_color(bm, fr_base, b_spacing, bst['stitch'], 0.12, args.max_connect, rng,
                                         btc)
                 base_runs = [[(x, y, 'base' if k == 'run' else k) for x, y, k in r] for r in base_runs if len(r) >= 2]
-        runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng, tcost)
+        runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng, tcost, fluffy=True, reach=reach)
         runs = [r for r in runs if len(r) >= 2]
         if not runs and not base_runs:
             continue
@@ -856,19 +1006,33 @@ def preview(stitch_pts, thread_idx, palette_hex, shape, ppmm, path, scale=14, ti
     im.save(path)
 
 
+def _both_bbox(groups, opolys):
+    allp = np.vstack([p for _, ps in groups for p in ps] + list(opolys))
+    return (*allp.min(0), *allp.max(0))
+
+
 def build_both(args):
     """colour areas (hand-stitch fill) first, then the outlines layer on top as the
     last thread colour; both layers share one frame so they register exactly"""
     import cv2
     groups = fill_groups(args.input, args.fills_layer)
     opolys, _ = raster.outline_polygons(args.input, args.layer)
-    bbox = getattr(args, 'bbox', None)      # set for one hooping of a large design (hooping.py)
-    if bbox is None:
-        allp = np.vstack([p for _, ps in groups for p in ps] + list(opolys))
-        bbox = (*allp.min(0), *allp.max(0))
+    bbox = getattr(args, 'bbox', None) or _both_bbox(groups, opolys)   # bbox: one hooping (hooping.py)
     a1 = argparse.Namespace(**vars(args)); a1.bbox = bbox; a1.under_polys = opolys; a1.groups = groups
     pat, sp, ti, stats, mask_f, rgb = build(a1)
     a2 = argparse.Namespace(**vars(args)); a2.bbox = bbox
+    # long bridges of the outline thread would show as straight black lines over the colours:
+    # the longest become jumps with trims, as many as the trim budget leaves
+    if getattr(args, 'max_trims', 0):
+        a2.bridge_cuts = max(0, args.max_trims - stats['jumps'])
+    if getattr(args, 'outline_match', 'off') != 'off':
+        import outlinecolour
+        if args.outline_match == 'same':
+            lines, st_o = outlinecolour.sew_inside(a2, pat, sp, ti, stats, rgb, mask_f, getattr(args, 'max_trims', 0))
+        else:
+            lines, st_o = outlinecolour.append(a2, pat, sp, ti, stats, rgb, mask_f, getattr(a2, 'bridge_cuts', 0))
+        _outline_stats(stats, st_o)
+        return pat, sp, ti, stats, mask_f | lines, rgb
     pat_o, sp_o, st_o, mask_o = outlines.build(a2)
     col = common.parse_hex(args.outline_color)
     ival = (col[0] << 16) | (col[1] << 8) | col[2]
@@ -893,17 +1057,27 @@ def build_both(args):
     rgb[lines] = col
     stats['palette'].append(dict(hex=common.hex_color(col), area_mm2=0.0, runs=st_o['runs'], outline=True))
     stats['colors'] += 1
+    _outline_stats(stats, st_o)
+    return pat, sp, ti, stats, mask_f | (cv2.resize(mask_o.astype(np.uint8), (rgb.shape[1], rgb.shape[0])) > 0), rgb
+
+
+def _outline_stats(stats, st_o):
     stats['fill_jumps'] = stats['jumps']
     stats['outline_jumps'] = st_o['jumps']
     stats['jumps'] += st_o['jumps']; stats['trims'] += st_o['trims']
     stats['outline_mm'] = st_o['total_mm']
     stats['bridges'] = st_o.get('bridges', 0); stats['bridge_mm'] = st_o.get('bridge_mm', 0.0)
     stats['double_mm'] = st_o.get('double_mm', 0.0)
-    return pat, sp, ti, stats, mask_f | (cv2.resize(mask_o.astype(np.uint8), (rgb.shape[1], rgb.shape[0])) > 0), rgb
 
 
 def _build_any(args):
-    return build_both(args) if getattr(args, 'mode', 'handfill') == 'both' else build(args)
+    import budget
+    if getattr(args, 'mode', 'handfill') == 'both':
+        # the colours first; the trims they leave go to cutting the outline's long bridges (build_both)
+        res, _ = budget.fit(build_both, args, lambda r: r[3]['fill_jumps'])
+    else:
+        res, _ = budget.fit(build, args, lambda r: r[3]['jumps'])
+    return res
 
 
 def convert(svg_path, **options):

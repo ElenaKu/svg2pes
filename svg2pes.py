@@ -58,15 +58,19 @@ def build_parser():
     ap.add_argument('--format', choices=list(pesio.FORMATS), default=None,
                     help='output file format: ' + '; '.join(pesio.FORMATS.values()) +
                          '. Default: the extension of the output file, else pes')
-    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'cross-lines', 'crewel', 'lace'], default='outlines',
+    import presets
+    ap.add_argument('--style', choices=presets.names(), default=None, help=presets.help_text())
+    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'cross-lines', 'crewel', 'jacobean', 'lace'], default='outlines',
                     help='outlines: running stitch along the outlines layer (default); '
                          'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py); '
-                         'both: the colour areas first, then the outlines on top in --outline-color; '
+                         'both: the colour areas first, then the outlines on top in --outline-color (or each in the colour of its area: --outline-match); '
                          'cross: machine cross-stitch from the fills layer (see crossstitch.py); '
-                         'cross-outline: the crosses first, then the outlines on top in --outline-color; '
+                         'cross-outline: the crosses first, then the outlines on top in --outline-color or --outline-match; '
                          'cross-lines: only the outlines layer, as lines of crosses one cross wide in --outline-color; '
                          'crewel: Jacobean crewel look, long-and-short stitches along the form, knots, '
                          'stem-stitch outlines (see crewel.py); '
+                         'jacobean: a la Jacobean, every part of the drawing in its own filling stitch, '
+                         'neighbouring parts always different (see jacobean.py); '
                          'lace: open diamond lattice net in the colour areas, satin border, rows of '
                          'star-stitch pearls along the outer edge (see lace.py)')
     ap.add_argument('--layer', default='outlines', help='SVG layer id (default outlines)')
@@ -78,6 +82,10 @@ def build_parser():
     ap.add_argument('--save-layers', metavar='SVG',
                     help='also save the reorganized SVG (with background / fills / outlines layers) here')
     ap.add_argument('--size', type=float, default=95.0, help='longest side, mm (4x4" hoop = 100 mm field; default 95)')
+    ap.add_argument('--fit-hoop', metavar='HOOP', default=None,
+                    help='set --size so the drawing fills this hoop in one hooping: 4x4, 5x7, 6x10, 8x8, 8x12 '
+                         'or the field in mm, e.g. 100x130 (long side of the design along the long side of the hoop, '
+                         '2.5 mm free on every side)')
     ap.add_argument('--stitch', type=float, default=3.0, help='max running stitch length, mm (default 3.0)')
     ap.add_argument('--min-stitch', type=float, default=1.0, help='shortest stitch used on curves, mm (default 1.0)')
     ap.add_argument('--min-drop', type=float, default=1.0, help='stitches shorter than this are merged where the shape allows, mm')
@@ -96,7 +104,7 @@ def build_parser():
                     help='1: each line once, extra passes only where the route needs them (default). '
                          '2: redwork style, every line sewn exactly twice, so all lines look equally bold')
     ap.add_argument('--line', choices=list(styles.LINE_STYLES), default='run',
-                    help='line style: run = running stitch; triple = bean stitch (3 passes); satin = narrow satin of --line-width; satin-var = satin following the original line thickness; filigree = airy open satin about 2.5 x --line-width wide following the line thickness (best with --passes 2); zigzag, feather, blanket, wave = decorative')
+                    help='line style: run = running stitch; triple = bean stitch (3 passes); stem = stem stitch; chain = chain stitch, a row of oval loops --line-width wide; satin = narrow satin of --line-width; satin-var = satin following the original line thickness; filigree = airy open satin about 2.5 x --line-width wide following the line thickness (best with --passes 2); zigzag, feather, blanket, wave = decorative')
     ap.add_argument('--line-width', type=float, default=1.0, help='width of satin / zigzag / decorative lines, mm (satin-var: width of a typical line)')
     ap.add_argument('--deco-step', type=float, default=1.5, help='repeat length of zigzag / feather / blanket / wave, mm')
     ap.add_argument('--fill', choices=list(fills.FILL_MODES), default='none',
@@ -117,6 +125,8 @@ def build_parser():
     crossstitch.add_arguments(ap)
     import crewel
     crewel.add_arguments(ap)
+    import jacobean
+    jacobean.add_arguments(ap)
     import lace
     lace.add_arguments(ap)
     import hooping
@@ -125,6 +135,10 @@ def build_parser():
     chartstyles.add_arguments(ap)
     import areas
     areas.add_arguments(ap)
+    import randsatin
+    randsatin.add_arguments(ap)
+    import budget
+    budget.add_arguments(ap)
     return ap
 
 
@@ -132,13 +146,14 @@ def default_options():
     """{dest: default} for every converter option (no input/output)"""
     ap = build_parser()
     return {a.dest: a.default for a in ap._actions
-            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format')}
+            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format', 'style',
+                              'fit_hoop')}
 
 
 # output file suffix of each --mode (command line, when no output name is given)
 MODE_SUFFIX = {'outlines': '.pes', 'handfill': '_hand.pes', 'both': '_both.pes', 'cross': '_cross.pes',
                'cross-outline': '_cross_outline.pes', 'cross-lines': '_cross_lines.pes',
-               'crewel': '_crewel.pes', 'lace': '_lace.pes'}
+               'crewel': '_crewel.pes', 'jacobean': '_jacobean.pes', 'lace': '_lace.pes'}
 
 
 def mode_module(mode):
@@ -146,6 +161,9 @@ def mode_module(mode):
     if mode == 'crewel':
         import crewel
         return crewel
+    if mode == 'jacobean':
+        import jacobean
+        return jacobean
     if mode == 'lace':
         import lace
         return lace
@@ -178,8 +196,14 @@ def convert(svg_path, **options):
     """library entry point: convert an SVG file, nothing is written to disk.
     options: any build_parser() option by its dest name (size, bridge, stitch,
     layer, ...); unknown names raise ValueError.
+    style: a ready-made style (presets.py); its options are used unless given here.
     Returns dict(pes=bytes, stats=dict, stitch_pts=[(x_mm, y_mm, kind)], mask=ndarray)"""
     opts = default_options()
+    options = dict(options)
+    style = options.pop('style', None)
+    if style:
+        import presets
+        opts.update(presets.options(style))
     # bbox: (x0, y0, x1, y1) in SVG units, the frame of one hooping of a large design (hooping.py)
     opts['bbox'] = None
     # extra_silhouette: [(N,2) polygons in SVG units] that belong to the design's silhouette
@@ -189,6 +213,8 @@ def convert(svg_path, **options):
     if unknown:
         raise ValueError(f'unknown option(s): {", ".join(sorted(unknown))}')
     opts.update(options)
+    import randsatin
+    randsatin.configure_from(opts)
     import crossstitch
     import chart
     if chart.is_chart(svg_path):
@@ -245,8 +271,18 @@ def prepare_layers(args):
     return tmp
 
 
+def parse_args(argv=None):
+    """command line options; --style sets the defaults, options given by hand win over it"""
+    ap = build_parser()
+    pre, _ = ap.parse_known_args(argv)
+    if pre.style:
+        import presets
+        ap.set_defaults(**presets.options(pre.style))
+    return ap.parse_args(argv)
+
+
 def main():
-    args = build_parser().parse_args()
+    args = parse_args()
     import lace
     args.input, shape_tmp = lace.shape_file(args.input)
     if shape_tmp:
@@ -269,6 +305,10 @@ def main():
 
 
 def _main(args):
+    import randsatin
+    randsatin.configure_from(args)
+    if (args.hoopings or args.tiles) and args.mode == 'jacobean':
+        raise SystemExit('a la Jacobean is sewn in one hooping: leave out --hoopings / --tiles')
     if args.hoopings and args.mode == 'lace':
         raise SystemExit('lace mode is sewn in one hooping: leave out --hoopings')
     if args.tiles and args.mode == 'lace':
@@ -306,6 +346,10 @@ def _main(args):
         return run_areas(args)
     tmp = prepare_layers(args)
     try:
+        if args.fit_hoop:
+            import hooping
+            args.size = hooping.fit_size(args, args.input, args.fit_hoop)
+            print(f'--fit-hoop {args.fit_hoop}: size {args.size:.1f} mm on the long side')
         mod = mode_module(args.mode)
         if mod is not None:
             return mod.run_cli(args)

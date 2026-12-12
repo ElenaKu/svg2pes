@@ -20,6 +20,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import chart  # noqa: E402
 import crewel  # noqa: E402
+import jacobean  # noqa: E402
 import crossstitch  # noqa: E402
 import handfill  # noqa: E402
 import lace  # noqa: E402
@@ -30,6 +31,7 @@ import layers as layerfix  # noqa: E402
 import common  # noqa: E402
 import hooping  # noqa: E402
 import tiles  # noqa: E402
+import presets  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'size_mm_hoopings': 600.0, 'ppmm': 30.0}
 
@@ -43,15 +45,15 @@ class UserError(Exception):
 
 # options that are internal to the CLI and never shown in the form
 HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
-          'hoop'}   # the hoop comes from the page's hoop picker
-# shown at the top of the form, in this order; everything else goes to "advanced"
-PRIMARY = ['mode', 'chart_style', 'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'line', 'fill', 'colors', 'shades',
-           'hand_style', 'base', 'angle',
-           'cross', 'cross_passes', 'crewel_colors', 'crewel_outline', 'pearl_rows', 'lace_border',
-           'lace_spacing', 'bridge', 'stitch', 'threads']
+          'hoop', 'fit_hoop',   # the hoop comes from the page's hoop picker; fit_hoop is CLI only
+          'style'}  # the page sets a style's options itself (style cards, presets.py)
+# shown at the top of the form under the style cards, in this order: what every style needs
+# (the size, the hoop, how many threads). Everything else, the mode included, is fine-tuning
+# under "advanced": a ready-made style (presets.py) sets it.
+PRIMARY = ['size', 'hoopings', 'tiles', 'colors', 'shades', 'crewel_colors', 'jacobean_colors', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
-SHARED = {'mode', 'size', 'ppmm', 'threads'}
+SHARED = {'mode', 'size', 'ppmm', 'threads', 'random_satin', 'random_satin_seed'}
 # display names for choice values
 CHOICE_LABELS = {
     'threads': {'design': 'design colours (no brand)',
@@ -70,6 +72,7 @@ CHOICE_LABELS = {
              'cross-outline': 'cross-stitch and outline: crosses first, then outlines on top',
              'cross-lines': 'outlines only, as lines of crosses',
              'crewel': 'crewel: long-and-short along the form, knots, stem-stitch outlines',
+             'jacobean': 'à la Jacobean: every colour in its own stitch (trellis, seeding, brick, fishbone, knots...)',
              'lace': 'lace: tied diamond net, cord border, big and small pearls along the edge'},
     'lace_border': {'auto': 'auto: triple-stitch cord for a simple frame, running stitch for detailed drawings',
                     'triple': 'triple-stitch cord', 'satin': 'narrow satin cord', 'run': 'running stitch',
@@ -83,10 +86,22 @@ CHOICE_LABELS = {
                        'lattice': 'lattice tied with French knots everywhere it fits',
                        'brick': 'brick (small satin blocks) everywhere it fits',
                        'seeding': 'seeding everywhere it fits', 'none': 'none: long-and-short everywhere'},
-    'cross_passes': {4: 'bold: each arm sewn 3 times, like floss', 2: 'light: each arm once'},
+    'jacobean_by': {'colour': 'by colour: every area of one colour the same filling, each colour its own',
+                    'part': 'by part: every part its own filling, neighbouring parts different'},
+    'jacobean_outline': {'satin': 'bold lines filled with satin, thin lines as running stitch',
+                         'stem': 'stem stitch along the lines', 'none': 'not sewn'},
+    'cross_passes': {'auto': 'by cross size: bold from 2 mm, light below', '4': 'bold: each arm sewn 3 times, like floss',
+                     '2': 'light: each arm once'},
+    'white_inside': {'empty': 'not sewn: bare fabric shows there',
+                     'sew': 'sewn in white thread'},
+    'under_lines': {'empty': 'not sewn: bare fabric shows there',
+                    'fill': 'covered by the colour around them'},
     'base': {'none': 'none: only the hand stitches (fabric shows between them)',
              'light': 'light base: rows 0.55 mm under the hand stitches',
              'dense': 'dense base: rows 0.35 mm, like tatami, fabric fully covered'},
+    'outline_match': {'off': 'off: all outlines in the outline thread colour',
+                      'same': 'same thread as the area, no extra thread change',
+                      'darker': 'a darker shade of the area thread (one more thread change per colour)'},
     'base_tone': {'same': 'same thread as the hand stitches',
                   'lighter': 'a lighter shade (one more thread per colour)',
                   'darker': 'a darker shade (one more thread per colour)'},
@@ -95,16 +110,22 @@ CHOICE_LABELS = {
                    'satin': 'hand satin, denser'},
     'outline_source': {'auto': 'auto', 'strokes': 'stroked lines', 'ink': 'near-black fills',
                        'edges': 'borders between colours'},
+    'random_satin': {'off': 'off, smooth machine satin', 'light': 'light: slightly uneven edges',
+                     'medium': 'medium: ragged edges, split long stitches',
+                     'strong': 'strong: fluffy, like fur or feathers'},
     'fill': {'none': 'none, outlines only', 'auto': 'auto: satin or tatami',
              'satin': 'satin', 'tatami': 'tatami',
              'contour': 'contour (follows the shape)', 'spiral': 'spiral', 'waves': 'waves',
              'grid': 'grid', 'circles': 'circles', 'light': 'light sparse', 'applique': 'appliqué'},
-    'line': {'run': 'running stitch', 'triple': 'triple stitch', 'stem': 'stem stitch, like a twisted cord', 'satin': 'narrow satin',
+    'line': {'run': 'running stitch', 'triple': 'triple stitch', 'stem': 'stem stitch, like a twisted cord',
+             'chain': 'chain stitch: a row of small loops', 'satin': 'narrow satin',
              'satin-var': 'variable-width satin', 'filigree': 'filigree: sparse satin, like in scrolls',
              'zigzag': 'zigzag', 'feather': 'feather stitch',
              'blanket': 'blanket stitch', 'wave': 'wave'},
 }
 # form labels and hints; options without a label here show their --help text
+CHOICE_LABELS['cross_small_line'] = {'same': 'the same as the line style', **CHOICE_LABELS['line']}
+
 LABELS = {
     'threads': ('Thread brand', 'Every colour is replaced by the nearest thread of this brand. Its number and name go into '
                 'the PES thread list, and the page lists the threads to buy. The colours on screen are approximate: '
@@ -114,6 +135,8 @@ LABELS = {
              '"outlines only, as lines of crosses" sews just the drawing\'s lines, one cross wide, in the outline colour. '
              'Crewel lays long-and-short stitches along the shapes (petals towards the centre, leaves '
              'lengthwise), knots in round centres, outlines in stem stitch. Crewel takes a minute or two. '
+             'À la Jacobean sews every part of the drawing in its own filling (trellis, lattice, seeding, brick, '
+             'fishbone, chevron, French knots, long-and-short, satin...), neighbouring parts always different. '
              'Lace fills the colour areas with a light see-through diamond net tied at every other crossing, '
              'sews the outlines as a cord and frames the design with big and small star-stitch pearls'),
     'layer': ('SVG layer', 'Which layer to take the outlines from'),
@@ -180,9 +203,16 @@ LABELS = {
     'spacing': ('Row spacing, mm', 'Empty: by stitch style (1 / 0.6 / 0.45)'),
     'hand_stitch': ('Stitch length, mm', 'Empty: by stitch style (3 / 4.5 / 6)'),
     'jitter': ('Stitch irregularity', 'From 0 to 0.6. Empty: by stitch style'),
+    'white_inside': ('White inside the drawing', 'Painterly drawings often leave white paper between the '
+                     'strokes (a flower centre of small dashes, a white petal). Not sewn, it shows as holes and '
+                     'scattered specks; sewn in white thread, the stitching is even. White open to the outside '
+                     'is never sewn. Tap the white swatch of the result to pick another thread'),
+    'under_lines': ('Black lines and spots of the drawing', 'This mode sews only the coloured areas, so the black '
+                    'lines and spots of the outlines layer (leopard spots, thick lines) leave holes and gaps. '
+                    '"Covered" lets the colours around them grow in, so the whole shape is stitched'),
     'base': ('Base layer under the stitches', 'A smooth fill in the same direction is sewn first under '
-             'each colour, so the fabric does not show between the hand-style stitches; the hand stitches on '
-             'top give the texture'),
+             'each colour, so the fabric does not show between the hand-style or crewel stitches; the stitches '
+             'on top give the texture. Crewel: the base follows the same curved direction as the long-and-short'),
     'base_tone': ('Base thread', 'Same: no extra thread changes. A lighter or darker shade adds depth, '
                   'like painted shading, but every colour gets one more thread change'),
     'base_angle': ('Base direction, °', 'Empty: the same as the stitch angle'),
@@ -193,6 +223,11 @@ LABELS = {
     'grow': ('Close gaps between colours up to, mm', ''),
     'max_connect': ('Join pieces with a stitch when closer than, mm', 'Further apart: jump with trim'),
     'outline_color': ('Outline thread colour', 'As #rrggbb, e.g. #000000 (black) or #5a3b2e'),
+    'outline_match': ('Outline in the colour of its area', 'Instead of one black thread, every piece of a line '
+                      'is sewn in the thread of the colour area it lies in or borders: green on the green leaf, '
+                      'pink on the pink petal. Same: sewn right after that colour with the same thread, no extra thread '
+                      'change; choose a bold line style (triple, chain) so it stands out. Darker: one more thread '
+                      'change per colour'),
     'hidden_travel': ('Travel under later colours',
                       'Pieces of one colour are joined by stitches that a later colour covers. '
                       'Without this there will be jumps with trims'),
@@ -200,6 +235,8 @@ LABELS = {
     'cross': ('Cross size, mm', 'Grid step: one cross per cell. 2 mm gives about 47 crosses across a 4x4" hoop'),
     'cross_passes': ('Cross thickness', 'How many times each arm is covered. The thread travels only along the '
                      'arms of crosses, so no travel lines are visible'),
+    'cross_small_line': ('Outline on small crosses', 'With crosses under 2 mm the outline is sewn in this '
+                         'stitch instead of the line style, so a fine line goes with fine crosses'),
     'cross_overlap': ('Cross overlap, mm', 'Every cross reaches this far past its cell, so neighbouring crosses '
                       'overlap and the fabric pulling in does not open thin bare lines between them. 0: exactly on the grid'),
     'cross_spread': ('Wider legs, mm', 'Bold crosses: the three passes of each leg lie side by side this far '
@@ -210,6 +247,10 @@ LABELS = {
     'cross_travel': ('Hidden travel up to, mm', 'Separate pieces of one colour are joined under crosses of a colour '
                      'sewn later. Farther apart: jump with trim. 0: always trim. Outlines as crosses: gaps up to '
                      'this are closed with extra crosses when there would be more trims than allowed'),
+    'max_trims': ('Most trims', 'Painterly drawings break into many small pieces; each piece that hidden travel '
+                  'cannot reach costs a jump with trim. When a design needs more than this, small pieces (up '
+                  'to 30 mm²) are merged into the colour around them, never a whole colour; with an outline on '
+                  'top, the trims left over cut its long straight bridges, so they do not show as lines. 0: no limit'),
     'cross_max_trims': ('Most trims', 'When a design needs more jumps with trims, travel is hidden further '
                         'and then small pieces are merged until it fits. 0: no limit'),
     'chart_colors': ('Sew the chart with threads', 'Cross-stitch charts (.xsd) only: this many of the chart\'s '
@@ -236,6 +277,14 @@ LABELS = {
                        'middle-sized ones seeding (fillings from Jacobean crewel work)'),
     'crewel_outline': ('Sew the outlines in stem stitch', 'Only when the SVG has an "outlines" layer; '
                        'without one the dark lines are sewn as a fill colour'),
+    # a la Jacobean mode (jacobean.py)
+    'jacobean_colors': ('Thread colours', 'Similar shades are merged into this many fill colours'),
+    'jacobean_by': ('One filling per', 'Colour: all areas of one thread colour are sewn in the same filling and '
+                    'the colours get different ones. Part: every part of the drawing gets its own filling'),
+    'jacobean_stitches': ('Fillings to use', 'Comma separated, from: ' + ', '.join(jacobean.STITCHES) + '. '
+                          '"all": every one. Each colour (or part) gets one of them, touching ones always '
+                          'different. Change "Random pattern variant" for another choice'),
+    'jacobean_outline': ('Outlines on top', 'How the outlines layer is sewn over the fillings'),
     # lace mode (lace.py)
     'lace_spacing': ('Net spacing, mm', 'Distance between the lines of the diamond net'),
     'lace_angle': ('Net angle, °', 'The net lines run at plus and minus this angle from horizontal. '
@@ -249,8 +298,20 @@ LABELS = {
     'pearl_size': ('Pearl size, mm', 'Diameter of one pearl'),
     'pearl_gap': ('Gap between pearls, mm', ''),
     'pearl_color': ('Outer pearl colour', 'As #rrggbb'),
+    'random_satin': ('Random satin', 'Makes every satin look organic, like hand embroidery or fur: ragged '
+                     'edges, uneven spacing, long stitches split at random places. Affects satin lines, satin '
+                     'fills, satin areas, charts in satin style, the lace satin border and the colour hand-style fill '
+                     '(its stitches reach unevenly over the borders between colours); underlay, base and the '
+                     'appliqu\u00e9 cover stay even. Off: smooth machine satin'),
+    'random_satin_seed': ('Random satin variant', 'Another number gives another pattern of irregularities'),
     'seed': ('Random pattern variant', 'A different number gives a different pattern of irregularities'),
 }
+
+def options_payload():
+    """what the page needs to build its form: the options and the ready-made styles"""
+    return {'options': option_schema(), 'styles': presets.web_list(), 'style_keep': sorted(presets.KEEP),
+            'style_default': presets.DEFAULT}
+
 
 def _jsonable(v):
     if isinstance(v, (np.floating, np.integer)):
@@ -267,21 +328,34 @@ def _jsonable(v):
 def _modes(dest):
     """modes in which the form shows an option (None = all)"""
     if dest in ('hoopings', 'hoop_margin', 'tiles', 'tile_seam'):
-        return [m for m in svg2pes.build_parser()._option_string_actions['--mode'].choices if m != 'lace']
+        return [m for m in svg2pes.build_parser()._option_string_actions['--mode'].choices if m not in ('lace', 'jacobean')]
     if dest in SHARED:
         return None
+    if dest == 'white_inside':
+        return ['handfill', 'both', 'cross', 'cross-outline', 'lace']
+    if dest == 'max_trims':
+        return ['handfill', 'both', 'crewel', 'lace', 'cross-outline']
     if dest == 'hoop_overlap':
         return ['outlines', 'handfill', 'both', 'crewel', 'cross-outline']
     if dest in crewel.OPTION_DESTS:
         return ['crewel']
+    if dest in jacobean.OPTION_DESTS:
+        return ['jacobean']
     if dest in lace.OPTION_DESTS:
         return ['lace']
-    extra = (['crewel'] if dest in crewel.SHARED_DESTS else []) + (['lace'] if dest in lace.SHARED_DESTS else [])
+    extra = ((['crewel'] if dest in crewel.SHARED_DESTS else []) + (['jacobean'] if dest in jacobean.SHARED_DESTS else [])
+             + (['lace'] if dest in lace.SHARED_DESTS else []))
     if dest == 'outline_color':
         return ['both', 'cross-outline', 'cross-lines'] + extra
+    if dest == 'outline_match':
+        return ['both', 'cross-outline']
+    if dest == 'under_lines':
+        return ['handfill']                             # 'both' sews the outlines on top anyway
     if dest == 'chart_style':
         return ['cross']                                # the page shows it only for charts
     if dest in crossstitch.OPTION_DESTS:
+        if dest == 'cross_small_line':
+            return ['cross-outline']
         if dest in ('cross_cover', 'cross_min_piece'):
             return ['cross', 'cross-outline']           # colour areas only
         return ['cross', 'cross-outline', 'cross-lines']
@@ -313,8 +387,9 @@ def option_schema():
                         integer=a.type is int, label=label, hint=hint or (a.help or ''),
                         flag=a.option_strings[-1], primary=a.dest in PRIMARY,
                         modes=_modes(a.dest)))
+    # advanced: the mode first (styles set it; changing it by hand makes a style of one's own)
     out.sort(key=lambda o: (not o['primary'],
-                            PRIMARY.index(o['name']) if o['primary'] else 0))
+                            PRIMARY.index(o['name']) if o['primary'] else o['name'] != 'mode'))
     return out
 
 
@@ -718,6 +793,22 @@ def _view_pes(path):
 def view_pes(path):
     """read a PES embroidery file for the viewer: stitch path, threads and statistics"""
     return run(_view_pes, path)
+
+def recolour(req):
+    """change thread colours of a finished design without converting it again:
+    req {pes (base64), colours {thread index: '#rrggbb'}, threads (brand)}.
+    Returns {pes (base64), threads (stats thread list, as the PES now has them)}"""
+    brand = str(req.get('threads') or 'design')
+    if brand != 'design':
+        import threads as thr
+        if brand not in thr.BRANDS:
+            raise UserError(400, f'Unknown thread brand {brand}')
+    try:
+        data, th = pesio.recolour(base64.b64decode(req['pes']), dict(req.get('colours') or {}), brand)
+    except (KeyError, TypeError, ValueError) as e:
+        raise UserError(400, f'Could not change the colours: {e}')
+    return {'pes': base64.b64encode(data).decode(), 'threads': _jsonable(th)}
+
 
 def export(req):
     """the downloaded file in another format (pesio.FORMATS), made from the PES the
