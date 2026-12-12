@@ -13,15 +13,17 @@ let view = 'thread', sizeTouched = false;
 // 'server': FastAPI (web/app.py). 'browser': the same Python converter in Pyodide,
 // in a Web Worker (static/worker.js); used on GitHub Pages, where there is no server.
 // static/config.js sets window.SVG2PES; ?backend=browser&py=...&static=... override it.
-const CFG = Object.assign({ backend: 'server', py: 'py/', static: 'static/' }, window.SVG2PES || {});
+const CFG = Object.assign({ backend: 'server', py: 'py/', static: 'static/', v: '' }, window.SVG2PES || {});
 for (const [k, v] of new URLSearchParams(location.search)) if (k in CFG) CFG[k] = v;
 const BROWSER = CFG.backend === 'browser';
-document.head.appendChild(Object.assign(document.createElement('script'), { src: CFG.static + 'editor.js' }));
+// ?v=<build>: after a new deploy the browser must not run the worker or editor of an older build from its cache
+const VER = CFG.v ? '?v=' + encodeURIComponent(CFG.v) : '';
+document.head.appendChild(Object.assign(document.createElement('script'), { src: CFG.static + 'editor.js' + VER }));
 let worker = null, wseq = 0, pyReady = false, pyLoad = '';
 const wwait = {};
 
 function startWorker() {
-  worker = new Worker(CFG.static + 'worker.js');
+  worker = new Worker(CFG.static + 'worker.js' + VER);
   worker.onmessage = ({ data: m }) => {
     if (m.progress !== undefined) {
       pyLoad = m.pct >= 100 ? '' : `${m.progress} ${m.pct}%`;
@@ -1242,11 +1244,24 @@ $('dlPes').onclick = () => {
 // The drawing is converted again for every ticked hoop with the options of the result shown,
 // then every file format, pictures, PDF and texts go into one ZIP (cfpack.py).
 function packUsable() { return !!(result && !result.viewed && !result.hoopings && file && !file._pes && !isChart(file)); }
+function packDefaultName() {
+  const stem = file ? file.name.replace(/\.[^.]+$/, '') : 'design';
+  const num = stem.match(/(?:^|[_\-\s])(\d{1,6})(?=[_\-\s]|$)/);
+  if (num) { const v = stem.match(/(?:^|[_\-\s])(v\d{1,3})(?=[_\-\s]|$)/i); return num[1] + (v ? '_' + v[1].toLowerCase() : ''); }
+  return stem.replace(/[^\w.-]+/g, '_').slice(0, 60) || 'design';
+}
+function packNameHint() {
+  const n = $('packName').value.trim() || packDefaultName();
+  $('packName').placeholder = packDefaultName();
+  $('packNameHint').textContent = `Files: ${n}.zip with ${n}_4x4.pes, ${n}_5x7.pes… and ${n}_preview.jpg, ${n}_sewing_info.pdf, ${n}_listing.txt`;
+}
+$('packName').addEventListener('input', packNameHint);
 function packTicked(id) { return [...$(id).querySelectorAll('input:checked')].map(i => i.value); }
 function packButton() {
+  packNameHint();
   const ok = packUsable(), h = packTicked('packHoops').length, f = packTicked('packFormats').length;
   $('packGo').disabled = !ok || !h || !f;
-  $('packGo').textContent = h && f ? `Make the pack: ${h} size${h > 1 ? 's' : ''} × ${f} format${f > 1 ? 's' : ''} (ZIP)` : 'Make the pack (ZIP)';
+  $('packGo').textContent = h && f ? `Make the pack: ${h} size${h > 1 ? 's' : ''} × ${f} format${f > 1 ? 's' : ''}` : 'Make the pack';
   const why = !ok ? (file && isChart(file) ? 'The pack is made from SVG drawings, not from charts.'
     : result && result.hoopings
       ? 'The pack is made of designs that fit one hoop: switch off several hoopings / separate squares and convert again.'
@@ -1269,23 +1284,32 @@ $('packGo').onclick = async () => {
   if (!packUsable() || packBusy) return;
   const hoops = packTicked('packHoops'), formats = packTicked('packFormats');
   const req = { options: Object.assign({}, result.options), hoops, formats, title: $('packTitle').value.trim(),
-                style: styleId, name: baseName() };
+                style: styleId, name: $('packName').value.trim(), file: file.name };
   packBusy = true; $('packGo').disabled = true; $('packSummary').innerHTML = '';
   const t0 = Date.now();
   const tick = setInterval(() => {
-    $('packState').textContent = `Making ${hoops.length} size${hoops.length > 1 ? 's' : ''} and the pictures… `
+    $('packState').textContent = `Making ${hoops.length} size${hoops.length > 1 ? 's' : ''} and the picture… `
       + `${Math.round((Date.now() - t0) / 1000)} s (one conversion per size)`;
   }, 500);
   try {
     const out = await api.cfpack(file, req);
-    download(new Blob([b64bytes(out.data)], { type: 'application/zip' }), out.name);
-    $('packState').textContent = `Done in ${Math.round((Date.now() - t0) / 1000)} s: ${out.name}`;
-    $('packSummary').innerHTML = '<table><tr><th>Hoop</th><th>Size</th><th>Stitches</th><th>Colours</th></tr>'
+    const TYPES = { zip: 'application/zip', jpg: 'image/jpeg', pdf: 'application/pdf', txt: 'text/plain' };
+    const blobs = out.files.map(f => ({ name: f.name, blob: new Blob([b64bytes(f.data)], { type: TYPES[f.name.split('.').pop()] || 'application/octet-stream' }) }));
+    for (const [i, f] of blobs.entries()) {          // one after another: browsers drop downloads started together
+      if (i) await new Promise(r => setTimeout(r, 400));
+      download(f.blob, f.name);
+    }
+    $('packState').textContent = `Done in ${Math.round((Date.now() - t0) / 1000)} s: ${blobs.length} files downloaded. `
+      + 'If your browser asked whether to allow several downloads, allow it, or save each file below.';
+    $('packSummary').innerHTML = '<ul style="margin:8px 0;padding-left:18px">'
+      + blobs.map(f => `<li><a href="${URL.createObjectURL(f.blob)}" download="${esc(f.name)}">${esc(f.name)}</a></li>`).join('')
+      + '</ul><table><tr><th>Hoop</th><th>Size</th><th>Stitches</th><th>Colours</th></tr>'
       + out.sizes.map(s => `<tr><td>${esc(s.label)}</td><td>${s.w_in.toFixed(2)} × ${s.h_in.toFixed(2)} in `
         + `(${Math.round(s.w_mm)} × ${Math.round(s.h_mm)} mm)</td><td>${s.stitches.toLocaleString('en')}</td><td>${s.colours}</td></tr>`).join('')
       + '</table>';
   } catch (e) {
-    $('packState').textContent = e.message;
+    $('packState').textContent = /unknown command/.test(e.message)
+      ? 'The site has just been updated: reload the page (Ctrl+F5) and press the button again.' : e.message;
   } finally {
     clearInterval(tick); packBusy = false; packButton();
   }

@@ -47,7 +47,7 @@ class UserError(Exception):
 # options that are internal to the CLI and never shown in the form
 HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
           'hoop', 'fit_hoop',   # the hoop comes from the page's hoop picker; fit_hoop is CLI only
-          'cf_pack', 'cf_formats', 'cf_title',   # the page has its own Creative Fabrica pack panel
+          'cf_pack', 'cf_formats', 'cf_name', 'cf_title',   # the page has its own Creative Fabrica pack panel
           'style'}  # the page sets a style's options itself (style cards, presets.py)
 # shown at the top of the form under the style cards, in this order: what every style needs
 # (the size, the hoop, how many threads). Everything else, the mode included, is fine-tuning
@@ -846,9 +846,12 @@ def export(req):
 
 def cf_pack(path, req):
     """a Creative Fabrica listing pack (cfpack.py): the design fitted to every chosen hoop, in every
-    chosen format, with preview images, the sewing information PDF and the listing text, in a ZIP.
-    req: {options (as for convert), hoops [..], formats [..], title, style (style id), name}.
-    Returns {name: ZIP file name, data: base64, sizes: [...], listing: text}"""
+    chosen format (one ZIP of the embroidery files only), with the preview picture, the sewing
+    information PDF and the listing text as separate files.
+    req: {options (as for convert), hoops [..], formats [..], title, style (style id), name, file}.
+    req name: the pack's file name (else the design number from req file, the uploaded file's name).
+    Returns {name, files: [{name, data (base64)}]: ZIP of the embroidery files, preview, PDF, listing;
+    sizes: [...], listing: text}"""
     if chart.is_chart(path):
         raise UserError(422, 'The Creative Fabrica pack is made from SVG drawings; a cross-stitch chart keeps its own size')
     opts = clean_options(dict(req.get('options') or {}))
@@ -866,11 +869,12 @@ def cf_pack(path, req):
         if max(w, hh) > LIMITS['size_mm']:
             raise UserError(400, f'The hoop {h} is bigger than this site makes ({LIMITS["size_mm"]:.0f} mm)')
     style = next((s['name'] for s in presets.STYLES if s['id'] == req.get('style')), None)
-    name = re.sub(r'[^\w.-]+', '_', str(req.get('name') or 'design'))[:60] or 'design'
+    name = re.sub(r'[^\w.-]+', '_', str(req.get('name') or ''))[:60].strip('_')
     try:
-        res = run(cfpack.build, path, opts, hoops=hoops, formats=formats, name=name,
-                  title=str(req.get('title') or '')[:120], style_name=style)
+        res = run(cfpack.build, path, opts, hoops=hoops, formats=formats, name=name or cfpack.default_name(str(req.get('file') or path)),
+                  title=str(req.get('title') or '')[:120] or cfpack.nice_title(str(req.get('file') or 'design')),
+                  style_name=style)
     except ValueError as e:
         raise UserError(422, str(e))
-    return {'name': res['name'] + '.zip', 'data': base64.b64encode(res['zip']).decode(),
+    return {'name': res['name'], 'files': [{'name': n, 'data': base64.b64encode(d).decode()} for n, d in res['files'].items()],
             'sizes': res['sizes'], 'listing': res['listing'], 'title': res['title']}

@@ -149,7 +149,7 @@ def default_options():
     ap = build_parser()
     return {a.dest: a.default for a in ap._actions
             if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format', 'style',
-                              'fit_hoop', 'cf_pack', 'cf_formats', 'cf_title')}
+                              'fit_hoop', 'cf_pack', 'cf_formats', 'cf_name', 'cf_title')}
 
 
 # output file suffix of each --mode (command line, when no output name is given)
