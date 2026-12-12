@@ -78,6 +78,7 @@ CHOICE_LABELS = {
              'lace': 'lace: tied diamond net, cord border, big and small pearls along the edge'},
     'lace_border': {'auto': 'auto: triple-stitch cord for a simple frame, filigree satin for drawings',
                     'filigree': 'filigree satin: swells in the middle, sharp points at the ends',
+                    'beads': 'beads: the lines as strings of star-stitch beads',
                     'triple': 'triple-stitch cord', 'satin': 'narrow satin cord', 'run': 'running stitch',
                     'none': 'none'},
     'pearl_pattern': {'alternate': 'big and small in turn', 'even': 'all the same size'},

@@ -85,7 +85,9 @@ def shape_file(path):
     return path, None
 
 
-BORDERS = ('auto', 'filigree', 'triple', 'satin', 'run', 'none')
+BORDERS = ('auto', 'filigree', 'beads', 'triple', 'satin', 'run', 'none')
+BEAD_GAP = 0.12         # beads border: gap between neighbouring beads, mm
+BEAD_SIZE = 1.5         # beads border: (big) bead diameter, mm (--lace-border-width changes it)
 FILIGREE_WIDTH = 0.9     # filigree border: widest satin, mm (--lace-border-width changes it)
 PEARL_ROWS = ('auto', 'both', 'inner', 'outer', 'none')
 PEARL_PATTERNS = ('alternate', 'even')
@@ -103,7 +105,7 @@ def add_arguments(ap):
     g.add_argument('--no-lace-ties', dest='lace_ties', action='store_false',
                    help='lace mode: do not tie every other crossing of the net with a small bar')
     g.add_argument('--lace-border', choices=BORDERS, default='auto',
-                   help='how the outlines layer is sewn in lace mode: filigree = dense satin that swells '
+                   help='how the outlines layer is sewn in lace mode: beads = every line as a string of star-stitch beads, filigree = dense satin that swells '
                         'in the middle of every line and narrows to sharp points at its ends (like '
                         'hand-digitised filigree scrolls), triple = bold triple-stitch cord, '
                         'satin = narrow satin cord, run = running stitch, none = not at all, auto = triple '
@@ -388,6 +390,63 @@ def pearl_row(ring, d, gap, ok=None, alternate=False):
     return out, count
 
 
+def bead_chain(pts, d, gap, alternate, seen):
+    """needle points of a running-stitch route (x, y, kind) turned into a string of
+    star-stitch beads: a bead every d+gap mm along the route, none where an earlier
+    bead (also of other routes: `seen`, a grid dict) already lies (lines sewn twice,
+    crossings). Returns (points, number of beads)."""
+    from shapely.geometry import Point
+    P = np.array([(q[0], q[1]) for q in pts], float)
+    if len(P) < 2:
+        return pts, 0
+    seg = np.hypot(*np.diff(P, axis=0).T)
+    cum = np.concatenate([[0.0], np.cumsum(seg)])
+    L = cum[-1]
+    sizes = [d, d * SMALL_PEARL] if alternate else [d]
+    cell = d + gap
+
+    def near(c, r):
+        gx, gy = int(c[0] // cell), int(c[1] // cell)
+        for i in (gx - 1, gx, gx + 1):
+            for j in (gy - 1, gy, gy + 1):
+                for q, qd in seen.get((i, j), ()):
+                    if math.hypot(q[0] - c[0], q[1] - c[1]) < 0.75 * (qd + r) / 2:
+                        return True
+        return False
+
+    def at(s):
+        i = min(max(int(np.searchsorted(cum, s) - 1), 0), len(P) - 2)
+        t = (s - cum[i]) / (seg[i] or 1.0)
+        return P[i] + (P[i + 1] - P[i]) * t, (P[i + 1] - P[i]) / (seg[i] or 1.0)
+
+    out = [(P[0][0], P[0][1], 'under')]
+    k = 0
+    s = sizes[0] / 2
+    pi = 1                                    # next route point to copy
+    while s <= L - 0.2:
+        dd = sizes[k % len(sizes)]
+        c, t = at(s)
+        if near(c, dd):
+            s += 0.4
+            continue
+        r = dd / 2 - 0.15
+        a, b = c - t * r, c + t * r
+        while pi < len(P) and cum[pi] < s - r:
+            out.append((P[pi][0], P[pi][1], 'under')); pi += 1
+        while pi < len(P) and cum[pi] <= s + r:
+            pi += 1
+        out.append((a[0], a[1], 'under'))
+        out.append((b[0], b[1], 'under'))
+        disc = Point(c[0], c[1]).buffer(dd / 2, quad_segs=16)
+        out += [(q[0], q[1], 'pearl') for q in styles.pearl(disc, b, inset=0.15, spacing=0.4)]
+        seen.setdefault((int(c[0] // cell), int(c[1] // cell)), []).append((c, dd))
+        k += 1
+        s += dd / 2 + gap + sizes[k % len(sizes)] / 2
+    while pi < len(P):
+        out.append((P[pi][0], P[pi][1], 'under')); pi += 1
+    return out, k
+
+
 def _smooth_ring(poly):
     p = poly.buffer(0.6, quad_segs=8).buffer(-0.6, quad_segs=8)
     parts = handfill_parts(p)
@@ -410,6 +469,7 @@ def build(args):
     border = args.lace_border
     fw = float(args.lace_border_width or FILIGREE_WIDTH)
     bw = (float(args.lace_border_width or 1.2) if border == 'satin' else fw if border == 'filigree'
+          else float(args.lace_border_width or BEAD_SIZE) if border == 'beads'
           else 0.7 if border in ('triple', 'auto') else 0.4)
     groups = handfill.fill_groups(args.input, args.fills_layer)
     opolys = []
@@ -567,6 +627,15 @@ def build(args):
                 run = []
         if len(run) > 1:
             runs.append(dict(pts=run, locked=True))
+        if runs and border == 'beads':
+            # the lines as strings of star-stitch beads: the thread runs along the
+            # line from bead to bead, hidden under the next bead
+            nb = 0
+            seen = {}
+            for r_ in runs:
+                r_['pts'], k_ = bead_chain(r_['pts'], bw, BEAD_GAP, False, seen)
+                nb += k_
+            stats['beads'] = nb
         if runs:
             blocks.append((oc, 'Border', runs))
             stats['border_mm'] = st_o['total_mm']

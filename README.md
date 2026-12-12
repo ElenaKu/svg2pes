@@ -327,6 +327,7 @@ edge of the design is framed with big and small star-stitch pearls in turn.
   between lines along the edge of the area, where the border covers it later.
 - **Border** (`--lace-border`): `filigree` = dense satin that swells in the middle of
   every line and ends in sharp points (`--lace-border-width` = widest part, default 0.9 mm),
+  `beads` = every line as a string of star-stitch beads (`--lace-border-width` = bead size, default 1.5 mm),
   `triple` = bold triple-stitch cord, `satin` = narrow
   satin of `--lace-border-width` mm, `run`, `none`. `auto` (default): triple for a
   simple frame, filigree satin for drawings.
