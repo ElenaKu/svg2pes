@@ -104,6 +104,10 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 #tapBar { display: none; gap: 6px; align-items: center; flex-wrap: wrap; margin: -2px 0 10px; font-size: 13.5px; }
 #tapBar.on { display: flex; }
 #tapBar .hint { margin: 0; flex-basis: 100%; }
+#tapBar .swatches { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex-basis: 100%; }
+#tapBar .swatches .lab { color: var(--muted, #777); }
+#tapBar .swatch { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #bbb; cursor: pointer; }
+#tapBar .swatch.on { box-shadow: 0 0 0 3px #0a84ff; }
 #tapBar .sep { width: 1px; align-self: stretch; background: var(--line, #ddd); margin: 0 3px; }
 #tapBtn[aria-pressed=true] { background: #c2185b; color: #fff; border-color: #c2185b; }
 #cv.tap { cursor: pointer; }

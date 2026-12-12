@@ -1587,9 +1587,23 @@ function tapBar() {
   const styled = Object.values(count).reduce((a, b) => a + b, 0);
   const given = Object.entries(count).map(([k, c]) => `<b style="color:${Editor.STYLES[k][2]}">${Editor.STYLES[k][0]}</b> ${c}`).join(', ');
   B.innerHTML = `<span class="hint">${n ? `${n} block${n === 1 ? '' : 's'} selected (blue). Tap more, or add every block of the same thread, then choose the stitch.`
-    : 'The drawing in the thread colours, as the design sews it. Tap a block to select it (tap again to unselect). Drag to move, two fingers or the mouse wheel to zoom.'}`
+    : 'The drawing in the thread colours, as the design sews it. Tap a block to select it (tap again to unselect), or a colour below to take every block of that thread. Drag to move, two fingers or the mouse wheel to zoom.'}`
     + (given ? `<br>Styled (striped): ${given}.` : '') + '</span>';
   const mk = (label, title, fn, dis) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = label; b.title = title; b.disabled = !!dis; b.onclick = fn; B.appendChild(b); return b; };
+  // the whole colour at once: one swatch per thread, tap it to select (or unselect) all its blocks
+  const byThread = new Map();
+  for (const s of blocks) { const th = threadOfShape(s); if (!byThread.has(th)) byThread.set(th, []); byThread.get(th).push(s.id); }
+  const sw = document.createElement('span'); sw.className = 'swatches';
+  sw.appendChild(Object.assign(document.createElement('span'), { className: 'lab', textContent: 'Whole colour:' }));
+  for (const [th, ids] of byThread) {
+    const all = ids.every(i => tapSel.has(i));
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'swatch' + (all ? ' on' : '');
+    b.style.background = th; b.title = `${th}: ${ids.length} block${ids.length === 1 ? '' : 's'}. Tap to ${all ? 'unselect' : 'select'} all of them`;
+    b.setAttribute('aria-pressed', String(all)); b.setAttribute('aria-label', `Thread ${th}`);
+    b.onclick = () => { for (const i of ids) all ? tapSel.delete(i) : tapSel.add(i); tapBar(); draw(); };
+    sw.appendChild(b);
+  }
+  B.appendChild(sw);
   mk('Same thread', 'Add every block sewn with the thread of the selected blocks', () => {
     const th = new Set(blocks.filter(s => tapSel.has(s.id)).map(threadOfShape));
     for (const s of blocks) if (th.has(threadOfShape(s))) tapSel.add(s.id);
