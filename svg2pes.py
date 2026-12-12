@@ -139,6 +139,8 @@ def build_parser():
     randsatin.add_arguments(ap)
     import budget
     budget.add_arguments(ap)
+    import cfpack
+    cfpack.add_arguments(ap)
     return ap
 
 
@@ -147,7 +149,7 @@ def default_options():
     ap = build_parser()
     return {a.dest: a.default for a in ap._actions
             if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format', 'style',
-                              'fit_hoop')}
+                              'fit_hoop', 'cf_pack', 'cf_formats', 'cf_title')}
 
 
 # output file suffix of each --mode (command line, when no output name is given)
@@ -289,6 +291,12 @@ def main():
         args.mode = 'lace'
         if not args.output:
             args.output = os.path.basename(shape_tmp).split('_')[0] + '_lace.pes'
+    if args.cf_pack:
+        # a Creative Fabrica listing pack: every hoop size x format, pictures, PDF, texts (cfpack.py)
+        import cfpack
+        opts = {k: getattr(args, k) for k in default_options()}
+        cfpack.run_cli(args, opts)
+        return
     # every mode writes a PES; another --format is made from it at the end
     args.format = output_format(args)
     want = args.output

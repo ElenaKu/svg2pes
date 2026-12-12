@@ -32,6 +32,7 @@ import common  # noqa: E402
 import hooping  # noqa: E402
 import tiles  # noqa: E402
 import presets  # noqa: E402
+import cfpack  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'size_mm_hoopings': 600.0, 'ppmm': 30.0}
 
@@ -46,6 +47,7 @@ class UserError(Exception):
 # options that are internal to the CLI and never shown in the form
 HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
           'hoop', 'fit_hoop',   # the hoop comes from the page's hoop picker; fit_hoop is CLI only
+          'cf_pack', 'cf_formats', 'cf_title',   # the page has its own Creative Fabrica pack panel
           'style'}  # the page sets a style's options itself (style cards, presets.py)
 # shown at the top of the form under the style cards, in this order: what every style needs
 # (the size, the hoop, how many threads). Everything else, the mode included, is fine-tuning
@@ -840,3 +842,35 @@ def export(req):
     except (KeyError, TypeError, ValueError) as e:
         raise UserError(400, f'Could not make the {fmt.upper()} file: {e}')
     return {'name': '.' + fmt, 'data': base64.b64encode(data).decode()}
+
+
+def cf_pack(path, req):
+    """a Creative Fabrica listing pack (cfpack.py): the design fitted to every chosen hoop, in every
+    chosen format, with preview images, the sewing information PDF and the listing text, in a ZIP.
+    req: {options (as for convert), hoops [..], formats [..], title, style (style id), name}.
+    Returns {name: ZIP file name, data: base64, sizes: [...], listing: text}"""
+    if chart.is_chart(path):
+        raise UserError(422, 'The Creative Fabrica pack is made from SVG drawings; a cross-stitch chart keeps its own size')
+    opts = clean_options(dict(req.get('options') or {}))
+    opts.pop('name', None)
+    if opts.get('hoopings') or opts.get('tiles'):
+        raise UserError(422, 'A Creative Fabrica pack is made of designs that fit one hoop: '
+                             'switch off "several hoopings" and "separate squares" first')
+    hoops = [str(h) for h in (req.get('hoops') or [])][:8]
+    formats = [str(f).lower() for f in (req.get('formats') or [])][:len(pesio.FORMATS)]
+    for h in hoops:
+        try:
+            w, hh = hooping.parse_hoop(h)
+        except SystemExit as e:
+            raise UserError(400, str(e))
+        if max(w, hh) > LIMITS['size_mm']:
+            raise UserError(400, f'The hoop {h} is bigger than this site makes ({LIMITS["size_mm"]:.0f} mm)')
+    style = next((s['name'] for s in presets.STYLES if s['id'] == req.get('style')), None)
+    name = re.sub(r'[^\w.-]+', '_', str(req.get('name') or 'design'))[:60] or 'design'
+    try:
+        res = run(cfpack.build, path, opts, hoops=hoops, formats=formats, name=name,
+                  title=str(req.get('title') or '')[:120], style_name=style)
+    except ValueError as e:
+        raise UserError(422, str(e))
+    return {'name': res['name'] + '.zip', 'data': base64.b64encode(res['zip']).decode(),
+            'sizes': res['sizes'], 'listing': res['listing'], 'title': res['title']}

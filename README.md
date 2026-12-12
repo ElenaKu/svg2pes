@@ -425,6 +425,41 @@ the machine cuts the thread there anyway. Bernina's ART and the old Husqvarna HU
 and can not be written. On the website, pick the format next to the Download button; changing it needs
 no new conversion.
 
+## Creative Fabrica listing pack (`--cf-pack` option)
+
+One ZIP with everything a product page on [Creative Fabrica](https://www.creativefabrica.com/embroidery/)
+needs. Pick the hoop sizes and the file formats; the design is converted again for every hoop at the size
+that fills it (as `--fit-hoop` does, so the stitches are made for that size, not scaled), then written in
+every format.
+
+```
+py svg2pes.py rose.svg --style painted --cf-pack 4x4,5x7,6x10 --cf-formats pes,dst,jef,exp,vp3,xxx --cf-title "Romantic Rose"
+```
+
+```
+rose_creative_fabrica/
+  embroidery_files/rose_4x4.pes, rose_4x4.dst, ...   drag them all into the upload field
+  rose_sewing_info.pdf     the "sewing machine PDF": per size width x height (in and mm), stitch count,
+                           a picture of the stitching, colours, colour order, shortest/longest stitch
+  previews/01_cover.jpg    1200 x 800 (3:2, Creative Fabrica's recommended product picture)
+  previews/02_sizes.jpg    every size side by side, to scale, with inches, mm and stitch counts
+  previews/03_colours.jpg  the design with its threads in sewing order
+  listing.txt              title, description (sizes, stitch counts, colours, formats) and tags
+  README.txt               the upload steps
+```
+
+It follows Creative Fabrica's guidelines: product pictures 3:2 (1200 x 800); embroidery files uploaded one
+by one, not zipped; one sewing PDF with the sizes, the total stitch count and a picture of the stitching.
+Creative Fabrica lists the formats and sizes on the page by itself and asks not to repeat them by hand, so
+`listing.txt` ends with a note on which lines to delete if a reviewer asks. When `realistic.py` is present
+the pictures show the embroidered look on fabric, otherwise a plain drawing of the threads.
+
+On the website, open "Creative Fabrica listing pack" under the result, tick the sizes and formats and press
+"Make the pack". It uses the style and options of the result shown (one conversion per size: a crewel or
+lace design takes a while). A pack is made from SVG drawings in one hooping (not from charts, several
+hoopings or separate squares). Colours changed on the result with the swatches are not carried over:
+the pack is converted from the drawing again.
+
 ## Web interface
 
 In the browser: load an SVG, choose the hoop and settings, view the preview and the route, download the PES.
@@ -465,6 +500,7 @@ Plain Python modules in the repository root, loaded the same way by the command 
 | `chart.py`, `xsdpattern.py`, `chartstyles.py` | Pattern Maker charts: reading, region / erase / colours, other styles |
 | `hooping.py`, `tiles.py` | designs bigger than the hoop |
 | `areas.py`, `layers.py`, `threads.py` | per-area stitch styles, missing SVG layers, thread brands |
+| `cfpack.py` | Creative Fabrica listing pack: every hoop size x format, pictures, sewing PDF, listing text (`--cf-pack`) |
 | `web/core.py` | what the website calls (server and browser alike); `web/build_pages.py` builds the GitHub Pages site and lists the Python files it loads |
 
 Tests:
