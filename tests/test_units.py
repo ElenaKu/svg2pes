@@ -446,3 +446,25 @@ def test_site_options_are_converter_options():
     import svg2pes
     opts = svg2pes.default_options()
     assert [o['name'] for o in core.option_schema() if o['name'] not in opts] == []
+
+
+def test_realistic_preview_draws_thread_on_fabric():
+    """realistic.py: a few satin-like stitches become a picture with thread colour on the fabric"""
+    import io
+    import pyembroidery as pe
+    from PIL import Image
+    import realistic
+    pat = pe.EmbPattern()
+    pat.add_thread(pe.EmbThread('#c0392b'))
+    for i in range(40):                        # a 10 x 4 mm satin block
+        pat.add_stitch_absolute(pe.STITCH, i * 2.5, 0 if i % 2 == 0 else 40)
+    pat.add_command(pe.END)
+    png = realistic.render_png(pat, size_px=300, fabric='linen')
+    img = Image.open(io.BytesIO(png)).convert('RGB')
+    assert max(img.size) == 300
+    w, h = img.size
+    centre = img.getpixel((w // 2, h // 2))
+    corner = img.getpixel((3, 3))
+    assert centre[0] > centre[1] + 40            # red thread in the middle
+    assert abs(corner[0] - corner[2]) < 60 and corner[0] > 150   # linen around it
+    assert realistic.fabric_colour('denim') == (0x3e, 0x58, 0x78)

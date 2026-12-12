@@ -118,6 +118,9 @@ def build_parser():
     ap.add_argument('--no-underlay', action='store_true', help='no underlay under fills')
     ap.add_argument('--preview', help='preview PNG path (default: <output>_preview.png)')
     ap.add_argument('--no-preview', action='store_true')
+    ap.add_argument('--realistic', nargs='?', const='white', metavar='FABRIC',
+                    help='also save a photo-like picture of the sewn design (<output>_realistic.png) '
+                         'on this fabric: white (default), linen, black, denim, red, green or #rrggbb')
     threads.add_arguments(ap)
     import handfill
     handfill.add_arguments(ap)
@@ -146,7 +149,7 @@ def default_options():
     """{dest: default} for every converter option (no input/output)"""
     ap = build_parser()
     return {a.dest: a.default for a in ap._actions
-            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format', 'style',
+            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'realistic', 'save_layers', 'format', 'style',
                               'fit_hoop')}
 
 
@@ -299,6 +302,11 @@ def main():
     finally:
         if shape_tmp:
             os.remove(shape_tmp)
+    if args.realistic and not args.hoopings and not args.tiles and args.output and os.path.exists(args.output):
+        import realistic
+        pic = os.path.splitext(args.output)[0] + '_realistic.png'
+        realistic.render(args.output, fabric=args.realistic).save(pic, optimize=True)
+        print(f'realistic preview: {pic}')
     if args.format != 'pes' and not args.hoopings and not args.tiles:
         out = want if want and os.path.splitext(want)[1].lower() == '.' + args.format else None
         print(f'{args.format.upper()}: {pesio.export_file(args.output, args.format, out)}')

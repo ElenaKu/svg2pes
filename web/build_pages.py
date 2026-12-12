@@ -113,6 +113,7 @@ def main(out):
     write_seo_files(out)
     shutil.copy(os.path.join(ROOT, 'web/static/worker.js'), static)
     shutil.copy(os.path.join(ROOT, 'web/static/editor.js'), static)
+    shutil.copy(os.path.join(ROOT, 'web/static/realistic.js'), static)
     shutil.copy(os.path.join(ROOT, 'web/static/app.js'), static)
     with open(os.path.join(static, 'config.js'), 'w') as f:
         f.write("window.SVG2PES = { backend: 'browser', py: 'py/', static: 'static/' };\n")

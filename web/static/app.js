@@ -17,6 +17,7 @@ const CFG = Object.assign({ backend: 'server', py: 'py/', static: 'static/' }, w
 for (const [k, v] of new URLSearchParams(location.search)) if (k in CFG) CFG[k] = v;
 const BROWSER = CFG.backend === 'browser';
 document.head.appendChild(Object.assign(document.createElement('script'), { src: CFG.static + 'editor.js' }));
+document.head.appendChild(Object.assign(document.createElement('script'), { src: CFG.static + 'realistic.js', onload: () => draw() }));
 let worker = null, wseq = 0, pyReady = false, pyLoad = '';
 const wwait = {};
 
@@ -827,7 +828,7 @@ $('tryAll').onclick = async () => {
   if (!allUsable()) return;
   const list = styles.filter(s => s.kind === 'svg'), keep = styleId, want = file;
   allRun = { stop: false }; allResults = {}; allButton();
-  if (view !== 'thread') setView('thread');   // the pictures show the embroidery, not the route
+  if (view === 'route') setView('thread');    // the pictures show the embroidery, not the route
   $('go').disabled = true;
   $('allPanel').hidden = false;
   const grid = $('allGrid'); grid.innerHTML = '';
@@ -1227,7 +1228,7 @@ $('dlPes').onclick = () => {
   }
   exportAndDownload({ pes: result.pes }, baseName());
 };
-$('dlPng').onclick = () => cv.toBlob(b => download(b, baseName() + (view === 'route' ? '_route' : '') + '.png'));
+$('dlPng').onclick = () => cv.toBlob(b => download(b, baseName() + (view === 'thread' ? '' : '_' + view) + '.png'));
 
 // ------------------------------------------------------------------ preview
 const cv = $('cv'), ctx = cv.getContext('2d');
@@ -1284,6 +1285,8 @@ function draw() {
   ctx.fillStyle = '#fbfaf8'; ctx.fillRect(0, 0, cv.width, cv.height);
   if (!result) return;
   const { k, ox, oy } = transform();
+  const real = view === 'real' && window.Realistic && !tapOn;
+  if (real) Realistic.drawFabric(ctx, fabricColour(), k, ox, oy, cv.width, cv.height);
   ctx.setTransform(k, 0, 0, k, ox, oy);
   const [cw, ch] = result.canvas_mm;
   const P = result.path, n = Number($('prog').value), kinds = P.kinds;
@@ -1312,7 +1315,7 @@ function draw() {
     ctx.beginPath(); ctx.moveTo(cw / 2 - 4, ch / 2); ctx.lineTo(cw / 2 + 4, ch / 2);
     ctx.moveTo(cw / 2, ch / 2 - 4); ctx.lineTo(cw / 2, ch / 2 + 4); ctx.stroke();
   }
-  if (maskImg && ($('showSrc').checked || view === 'route')) {
+  if (maskImg && !real && ($('showSrc').checked || view === 'route')) {
     ctx.globalAlpha = view === 'route' ? 0.13 : 0.35;
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(maskImg, 0, 0, cw, ch);
@@ -1322,7 +1325,9 @@ function draw() {
   const KJ = kinds.indexOf('jump'), KSTOP = kinds.indexOf('stop');
   if (tapOn && tapShapes) {
     drawThreads();
-  } else if (view === 'thread' && P.c) {
+  } else if (real) {
+    Realistic.drawStitches(ctx, P, n, k, { fabric: fabricColour() });
+  } else if (view !== 'route' && P.c) {
     ctx.lineWidth = 0.35;
     let cur = -1;
     for (let i = 1; i < n; i++) {
@@ -1331,7 +1336,7 @@ function draw() {
       ctx.lineTo(P.x[i], P.y[i]);
     }
     if (cur >= 0) ctx.stroke();
-  } else if (view === 'thread') {
+  } else if (view !== 'route') {
     ctx.strokeStyle = P.ink || '#1e1e1e'; ctx.lineWidth = 0.4;
     ctx.beginPath();
     for (let i = 1; i < n; i++) {
@@ -1399,10 +1404,24 @@ function legend() {
 }
 
 function setView(v) {
-  view = v; $('vThread').setAttribute('aria-pressed', v === 'thread'); $('vRoute').setAttribute('aria-pressed', v === 'route'); draw();
+  view = v;
+  $('vThread').setAttribute('aria-pressed', v === 'thread'); $('vRoute').setAttribute('aria-pressed', v === 'route');
+  $('vReal').setAttribute('aria-pressed', v === 'real'); $('fabricBox').hidden = v !== 'real';
+  draw();
 }
 $('vThread').onclick = () => setView('thread');
 $('vRoute').onclick = () => setView('route');
+$('vReal').onclick = () => setView('real');
+// realistic view: the fabric under the stitches
+function fabricColour() {
+  const v = $('fabric').value;
+  return v === 'custom' ? $('fabricCol').value : (window.Realistic && Realistic.FABRICS[v] ? Realistic.FABRICS[v].col : '#f3f0ea');
+}
+if (load('fabric')) $('fabric').value = load('fabric');
+if (load('fabricCol')) $('fabricCol').value = load('fabricCol');
+$('fabricCol').hidden = $('fabric').value !== 'custom';
+$('fabric').onchange = () => { store('fabric', $('fabric').value); $('fabricCol').hidden = $('fabric').value !== 'custom'; draw(); };
+$('fabricCol').oninput = () => { store('fabricCol', $('fabricCol').value); draw(); };
 $('showHoop').onchange = () => { resetView(); draw(); };
 $('showSrc').onchange = draw;
 $('fit').onclick = () => { resetView(); draw(); };
