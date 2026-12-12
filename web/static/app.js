@@ -197,6 +197,7 @@ function applyMode() {
   // charts: "Thread colours" stands for "Merge chart colours down to", which stays hidden
   if (chartColors && $('opt_chart_colors')) $('opt_chart_colors').closest('.field').style.display = 'none';
   if ($('opt_chart_erase')) $('opt_chart_erase').closest('.field').style.display = 'none';   // set by the chart editor
+  if ($('opt_cross_as')) $('opt_cross_as').closest('.field').style.display = 'none';         // set under the result
   chartStyleFields();
   styleNote();
 }
@@ -293,7 +294,7 @@ function applyStyle(id) {
 function styleChanges() {
   if (!styleOf(styleId)) return [];
   const v = styleValues(styleId), norm = x => (x === null || x === undefined ? '' : String(x));
-  return schema.filter(o => !styleKeep.has(o.name) && !o.primary && !COLOUR_FIELDS.has(o.name) && o.name !== 'chart_erase'
+  return schema.filter(o => !styleKeep.has(o.name) && !o.primary && !COLOUR_FIELDS.has(o.name) && o.name !== 'chart_erase' && o.name !== 'cross_as'
     && (() => { const el = o.name === 'bridge' ? document.querySelector('input[name=bridgeMode]') : $('opt_' + o.name);
                 const f = el && el.closest('.field'); return f && f.style.display !== 'none'; })()
     && norm(getValue(o)) !== norm(v[o.name]));
@@ -430,7 +431,7 @@ async function pick(f) {
     setMsgs([['err', `“${esc(f.name)}” is not an SVG drawing, an XSD cross-stitch chart or a PES embroidery file. Choose an .svg, .xsd or .pes file.`]]);
     return;
   }
-  file = f; result = null; showColours(); allButton(); packButton();
+  file = f; result = null; crossAs = {}; crossPick = null; showColours(); allButton(); packButton();
   $('go').style.display = f._pes ? 'none' : '';
   editReset(f);
   $('fname').textContent = f.name;
@@ -770,7 +771,8 @@ async function convertNow(what = 'Converting…') {
   if (chart) chartLayout();               // writes the chosen part into the options
   const opts = collect();
   opts.chart_erase = chart ? chartErase : '';
-  store('opts', Object.assign({}, opts, { chart_region: '', chart_erase: '', _style: styleId }, chart && svgColors !== null ? { colors: Number(svgColors) || null, chart_colors: 0 } : {}));
+  opts.cross_as = crossAsText();
+  store('opts', Object.assign({}, opts, { chart_region: '', chart_erase: '', cross_as: '', _style: styleId }, chart && svgColors !== null ? { colors: Number(svgColors) || null, chart_colors: 0 } : {}));
   if (chart && partMode()) opts.cross = partCross();   // the part fills the hoop with the frame's cross size
   $('busy').classList.add('on');
   const t0 = Date.now();
@@ -1098,6 +1100,7 @@ function colourBrand() { return result.viewed ? 'design' : (result.options && re
 function colourStart() {
   if (!colourUsable()) { showColours(); return; }
   result.origHex = result.stats.threads.map(t => lc(t.hex));
+  result.origDesign = result.stats.threads.map(t => lc(t.design || t.hex));
   const want = {};
   if (!result.viewed) result.origHex.forEach((h, i) => { if (colourSwaps[h] && colourSwaps[h] !== h) want[i] = colourSwaps[h]; });
   showColours();
@@ -1160,6 +1163,7 @@ function showColours() {
     lab.appendChild(inp);
     row.appendChild(lab);
   }
+  crossAsUI(box);
   const changed = (result.origHex || []).some((h, i) => lc(th[i].hex) !== h);
   if (changed) {
     const b = document.createElement('button');
@@ -1169,6 +1173,97 @@ function showColours() {
       const want = {};
       result.origHex.forEach((h, i) => { if (lc(th[i].hex) !== h) want[i] = h; colourSwaps[h] = h; });
       setColours(want);
+    };
+    row.appendChild(b);
+  }
+}
+
+// ------------------------------------------------------------------ a colour sewn with another thread
+// Machine cross-stitch, to save threads: a colour gives up its own thread and is sewn by another
+// thread of the design, as whole crosses, light crosses (each arm covered half as often: a lighter
+// tone) or half crosses "/" (lighter still). Its crosses join that thread's: no extra stop.
+// crossAs: {design hex of the colour: {to: design hex of the thread, style}}, kept for the file.
+let crossAs = {}, crossPick = null;        // crossPick: {from, to} while choosing
+const CROSS_STYLES = [
+  ['full', 'Whole cross', 'Whole crosses in the other thread: the colour becomes that thread.'],
+  ['light', 'Light cross', 'Whole crosses with each arm sewn half as often: a lighter, airier tone of the thread (crosses of 2 mm and more).'],
+  ['half', 'Half cross', 'Only one leg "/" of each cross: the fabric shows between the stitches, the lightest tone of the thread.'],
+];
+function crossAsText() {
+  if (!['cross', 'cross-outline'].includes(mode()) && !chart) return '';
+  return Object.entries(crossAs).map(([a, v]) => `${a}=${v.to}:${v.style}`).join(';');
+}
+function crossAsApply(next) {
+  crossAs = next; crossPick = null;
+  if (!file || $('go').disabled) { showColours(); return; }
+  $('go').click();
+}
+function crossAsUI(box) {
+  const s = result.stats;
+  if (result.viewed || !s.cross_mm || !result.origDesign) return;
+  const th = s.threads, pal = s.palette || [];
+  const aligned = pal.length === th.length;
+  // the crosses' threads (not outline or back-stitch threads), each design colour once
+  const sw = [];
+  th.forEach((t, i) => {
+    if (aligned && (pal[i].outline || pal[i].back_stitch)) return;
+    const d = result.origDesign[i];
+    if (!sw.some(x => x.d === d)) sw.push({ d, hex: lc(t.hex), i });
+  });
+  const wrap = document.createElement('div');
+  wrap.className = 'crossas';
+  const items = Object.entries(crossAs);
+  const name = h => { const x = sw.find(q => q.d === h); return x ? x.hex : h; };
+  const dot = h => `<i class="sw" style="background:${h}"></i>`;
+  let html = '';
+  if (items.length) {
+    html += '<div class="caList">' + items.map(([a, v]) =>
+      `<span class="caItem">${dot(a)} sewn with ${dot(name(v.to))} as ${esc(CROSS_STYLES.find(c => c[0] === v.style)[1].toLowerCase())}es `
+      + `<button class="small" type="button" data-undo="${a}" title="Give this colour its own thread again">✕</button></span>`).join('') + '</div>';
+  }
+  if (!crossPick) {
+    html += `<button class="small" type="button" data-start="1">Sew a colour with another thread…</button>`
+      + `<span class="hint"> Fewer threads: a colour is sewn by another thread as whole, light or half crosses.</span>`;
+  } else {
+    const step = !crossPick.from ? 1 : !crossPick.to ? 2 : 3;
+    html += `<div class="caStep"><b>${step === 1 ? '1. Tap the colour that gives up its thread' : step === 2
+      ? `2. ${dot(name(crossPick.from))} is sewn with which thread?` : `3. ${dot(name(crossPick.from))} with ${dot(name(crossPick.to))} as:`}</b> `
+      + `<button class="small" type="button" data-cancel="1">Cancel</button></div><div class="caRow"></div>`;
+  }
+  wrap.innerHTML = html;
+  box.appendChild(wrap);
+  wrap.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => {
+    const next = Object.assign({}, crossAs); delete next[b.dataset.undo]; crossAsApply(next);
+  });
+  const st = wrap.querySelector('[data-start]');
+  if (st) st.onclick = () => { crossPick = {}; showColours(); };
+  const cc = wrap.querySelector('[data-cancel]');
+  if (cc) cc.onclick = () => { crossPick = null; showColours(); };
+  const row = wrap.querySelector('.caRow');
+  if (!row) return;
+  if (!crossPick.from || !crossPick.to) {
+    // step 1: the colour (one of the threads); step 2: any other thread
+    for (const x of sw) {
+      if (crossPick.from && x.d === crossPick.from) continue;
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'colsw'; b.style.background = x.hex;
+      b.title = `Thread ${x.i + 1} (${x.hex})`;
+      b.onclick = () => { if (!crossPick.from) crossPick.from = x.d; else crossPick.to = x.d; showColours(); };
+      row.appendChild(b);
+    }
+    return;
+  }
+  const lightSame = Number(s.cross_passes) <= 2;
+  for (const [id, label, about] of CROSS_STYLES) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'small'; b.textContent = label;
+    b.title = id === 'light' && lightSame ? 'These crosses (under 2 mm) are light already: a light cross looks like a whole one. Try a half cross.' : about;
+    if (id === 'light' && lightSame) b.disabled = true;
+    b.onclick = () => {
+      const next = Object.assign({}, crossAs, { [crossPick.from]: { to: crossPick.to, style: id } });
+      // a colour that now sews others gives them to its own thread
+      for (const k in next) if (next[k].to === crossPick.from) next[k] = { to: crossPick.to, style: next[k].style };
+      crossAsApply(next);
     };
     row.appendChild(b);
   }

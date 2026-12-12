@@ -268,6 +268,8 @@ LABELS = {
                      'each thread is sewn once with all its crosses. Mixed: one thread of the mixed colour'),
     'chart_erase': ('Parts of the chart not to sew', 'Cross-stitch charts (.xsd) only: set by the chart editor '
                     '(the Edit button under the chart): erased cells and thread colours'),
+    'cross_as': ('Colours sewn with another thread', 'Machine cross-stitch: set under the result (Thread colours, '
+                 '"Sew a colour with another thread"). Items #from=#to:style; style full, light (2 passes) or half'),
     'chart_region': ('Part of the chart to sew', 'Cross-stitch charts (.xsd) only: column, row, width, height in '
                      'chart cells. Set by dragging the hoop frame over the chart; empty = the whole chart'),
     'cross_min_piece': ('Merge pieces smaller than, crosses', 'Tiny pieces take the colour around them, '
