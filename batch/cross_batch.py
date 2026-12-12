@@ -10,9 +10,9 @@ For drawing.svg the results go into FOLDER/drawing/, one subfolder per format:
     ...
     drawing/preview/drawing_cross_4col_5x7.png
 "Lines of crosses" (cross-lines) is sewn in one colour, so it is made once per hoop.
---shades: colours that lose their own thread are kept as blends of two threads (blend, the
-default), take the nearest thread (merge), or both versions are made (both: file names end
-in _blend / _nearest).
+--shades: colours that lose their own thread take the nearest thread (merge, the default:
+every cross is one thread, files for sale), are kept as blends of two threads sewn over the
+same crosses (blend), or both versions are made (both: file names end in _blend / _nearest).
 """
 import argparse
 import concurrent.futures as cf
@@ -42,7 +42,7 @@ def cross_styles():
 SHADE_TAGS = {'blend': 'blend', 'merge': 'nearest'}
 
 
-def jobs(svg, colours, hoops, shades='blend'):
+def jobs(svg, colours, hoops, shades='merge'):
     name = os.path.splitext(os.path.basename(svg))[0]
     out = os.path.join(os.path.dirname(svg), name)
     for style in cross_styles():
@@ -91,9 +91,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('folder', nargs='?', default='.', help='folder with the SVG files (default: current)')
     ap.add_argument('--colors', type=int, nargs='+', default=[4], help='numbers of thread colours, e.g. 3 4 6')
-    ap.add_argument('--shades', choices=['blend', 'merge', 'both'], default='blend',
-                    help='colours without their own thread: blend = blends of two kept threads (default), '
-                         'merge = the nearest kept thread, both = make both versions')
+    ap.add_argument('--shades', choices=['blend', 'merge', 'both'], default='merge',
+                    help='colours without their own thread: merge = the nearest kept thread, one thread per '
+                         'cross (default); blend = blends of two kept threads over the same crosses; '
+                         'both = make both versions')
     ap.add_argument('--hoops', nargs='+', default=['4x4', '5x7'], help='hoops (default 4x4 5x7)')
     ap.add_argument('--formats', nargs='+', choices=list(pesio.FORMATS), default=list(pesio.FORMATS),
                     help='output formats (default: all)')

@@ -58,7 +58,7 @@ import svg2pes
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('cross', 'cross_passes', 'cross_overlap', 'cross_spread', 'cross_underlay', 'cross_cover',
-                'cross_travel', 'cross_min_piece', 'cross_max_trims', 'cross_small_line',
+                'cross_travel', 'cross_min_piece', 'cross_min_stitch', 'cross_background', 'cross_max_trims', 'cross_small_line',
                 'chart_colors', 'chart_region', 'chart_blends', 'chart.chart_erase', 'shades', 'cross_as')
 # handfill options this mode uses too
 SHARED_DESTS = ('fills_layer', 'colors', 'min_area', 'grow', 'seed')
@@ -77,7 +77,9 @@ def add_arguments(ap):
                         '2 mm and more are bold, smaller ones light, so small holes are not punched over and over; '
                         '4 = each arm sewn 3x plus one pass of the travelling thread, bold like floss; 2 = light, each arm once')
     g.add_argument('--cross-overlap', type=float, default=0.2,
-                   help='every cross reaches this far, mm, past its grid cell on each side, so neighbouring '
+                   help='bold crosses (see --cross-passes; light crosses are sewn exactly on the grid, in shared '
+                        'holes, with no tiny steps between crosses): '
+                        'every cross reaches this far, mm, past its grid cell on each side, so neighbouring '
                         'crosses overlap: the fabric pulls in under dense stitching and without overlap thin '
                         'bare lines open along the cell edges. Also gives the four crosses around a grid corner '
                         'four needle holes instead of one shared, much punched hole (default 0.2; 0 = off)')
@@ -89,6 +91,16 @@ def add_arguments(ap):
                    help='sew a small "+" under every cross (edge middle to edge middle, in the same colour, only '
                         'towards neighbours of the same colour): an "x" leaves the fabric bare at the middles of '
                         'the cell edges, this hides those white specks between crosses (default off)')
+    g.add_argument('--cross-min-stitch', type=float, default=0.5,
+                   help='no stitch inside the crosses shorter than this, mm (the step from one cross\'s needle '
+                        'hole to its neighbour\'s, see --cross-overlap): the stitch before it goes straight '
+                        'into the next hole instead. Very short stitches break and knot the thread '
+                        '(default 0.5; 0 = keep them; tie-in and tie-off stitches are not affected)')
+    g.add_argument('--cross-background', choices=['auto', 'sew'], default='auto',
+                   help='crosses in white or in the background colour of the drawing (its "background" layer, '
+                        'the fabric): auto = sewn only where they are enclosed by crosses of other colours (a white '
+                        'eye, a highlight); white areas open to the outside or to bare fabric are left as fabric '
+                        '(default); sew = sew them all (as before)')
     g.add_argument('--cross-cover', type=float, default=0.5,
                    help='a grid cell gets a cross when at least this share of it is coloured (default 0.5)')
     g.add_argument('--cross-travel', type=float, default=10.0,
@@ -162,6 +174,94 @@ def cell_grid(cl, n_colours, ppmm, cell, w_mm, h_mm, cover):
             if len(filled) and len(filled) >= cover * full:
                 cells[j, i] = np.bincount(filled, minlength=n_colours).argmax()
     return cells, gx, gy
+
+
+BACKGROUND_DE = 8.0     # a thread this close (CIE76) to white or to the background colour looks like the fabric
+
+
+def background_colour(svg_path):
+    """fill colour of the first shape in the drawing's "background" layer, or None"""
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.parse(svg_path).getroot()
+    except (ET.ParseError, OSError, TypeError):
+        return None
+
+    def find(el, inside):
+        if common.local_tag(el.tag) == 'g':
+            lab = el.get('{http://www.inkscape.org/namespaces/inkscape}label') or ''
+            if el.get('id') == 'background' or lab == 'background':
+                inside = True
+        c = handfill._color(el)
+        if inside and isinstance(c, tuple) and common.local_tag(el.tag) != 'g':
+            return c
+        for ch in el:
+            r = find(ch, inside)
+            if r:
+                return r
+        return None
+    return find(root, False)
+
+
+def drop_background(cells, palette, bg=None):
+    """--cross-background auto: crosses in white or in the background colour look like the
+    fabric. They are kept only where they are enclosed by crosses of other colours (a white eye,
+    a highlight in a petal); a white area that touches bare fabric or the edge of the design
+    is the paper of the drawing and is left out."""
+    refs = [(255, 255, 255)] + ([tuple(bg)] if bg else [])
+    lab = common.rgb_to_lab(np.array(palette, float))
+    ref = common.rgb_to_lab(np.array(refs, float))
+    d = np.sqrt(((lab[:, None, :] - ref[None]) ** 2).sum(-1)).min(1)
+    paper_cols = [c for c in range(len(palette)) if d[c] < BACKGROUND_DE]
+    paper = np.isin(cells, paper_cols)
+    if not paper.any():
+        return cells
+    comp, n = ndi.label(paper)                      # 4-connected areas of paper-coloured crosses
+    empty = np.pad(cells < 0, 1, constant_values=True)   # bare fabric, and outside the grid
+    touch = ndi.binary_dilation(empty)[1:-1, 1:-1]       # cells next to bare fabric (4-neighbours)
+    bad = np.unique(comp[touch & paper])
+    cells = cells.copy()
+    cells[np.isin(comp, bad[bad > 0])] = -1
+    return cells
+
+
+def cross_ties(pts, at_start):
+    """tie-in / tie-off stitches of a run of crosses: back and forth along the first / last
+    stitch (a -> 0.7 -> 0.2 of the way to the next point, then on), not back into the corner hole
+    a: that hole is shared with up to three neighbouring crosses and with other runs that start
+    or end there, and every extra hit makes it bigger (pesio.lock goes back to a twice). The
+    tie stitches are at least half the first stitch long (0.5 mm on 1.5 mm crosses)"""
+    if len(pts) < 2:
+        return []
+    a, b = (pts[0], pts[1]) if at_start else (pts[-1], pts[-2])
+    d = b - a
+    if math.hypot(*d) < 0.65:
+        return []
+    return [a + 0.7 * d, a + 0.2 * d]
+
+
+def no_short_stitches(pts, min_len):
+    """Indices of the points of one run of thread to keep so that no stitch is shorter than
+    min_len mm. The short stitches of a cross run are the steps from one cross's own needle
+    hole to its neighbour's at a shared grid corner (--cross-overlap gives every cross its own
+    holes, 2 x overlap apart) and the step from a travel corner into a cross: the point before
+    the step is dropped, so the stitch arriving there goes straight into the next hole (a
+    0.4 mm shift at the end of a 2 mm arm, not seen) instead of a tiny stitch that can make the
+    thread break or knot. The first and the last point of the run always stay."""
+    n = len(pts)
+    if min_len <= 0 or n < 3:
+        return list(range(n))
+    keep = [0]
+    for k in range(1, n):
+        p = pts[k]
+        while len(keep) > 1 and math.hypot(*(p - pts[keep[-1]])) < min_len:
+            keep.pop()                      # the previous point moves into this one
+        if math.hypot(*(p - pts[keep[-1]])) < min_len and k < n - 1:
+            continue                        # right after the start: the start stays, skip this one
+        keep.append(k)
+    if keep[-1] != n - 1:
+        keep.append(n - 1)
+    return keep
 
 
 def fill_small_holes(cells, max_cells=2):
@@ -831,6 +931,8 @@ def build(args):
                                                     white_inside=handfill.white_inside(args))
     grid, gx, gy = cell_grid(cl, len(palette), ppmm, cell, w_mm, h_mm, cover)
     grid = fill_small_holes(grid)
+    if getattr(args, 'cross_background', 'sew') == 'auto':
+        grid = drop_background(grid, palette, background_colour(args.input))
     if not (grid >= 0).any():
         raise SystemExit('nothing to embroider in the fills layer (try a smaller --cross)')
     grid, palette, blends = svg_shades(grid, palette, args)
@@ -878,9 +980,13 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
     min_piece = int(args.cross_min_piece)
     travel = float(args.cross_travel)
     half_cell = cell / 2
-    geo = (max(0.0, float(getattr(args, 'cross_overlap', 0) or 0)) / half_cell,
+    # overlap only for bold crosses (4 passes): light crosses pull the fabric in much less, and in
+    # their own holes the thread needs a 0.4 mm step from cross to cross at every shared corner
+    bold = not np.isscalar(passes) or passes >= 4
+    geo = ((max(0.0, float(getattr(args, 'cross_overlap', 0) or 0)) if bold else 0.0) / half_cell,
            min(max(0.0, float(getattr(args, 'cross_spread', 0) or 0)), 0.2 * cell) / half_cell)
     underlay = bool(getattr(args, 'cross_underlay', False))
+    min_stitch = max(0.0, float(getattr(args, 'cross_min_stitch', 0.0) or 0.0))
     # tries in order until the trims fit: longer hidden travel first, then merging small pieces
     tries = [(travel, min_piece)]
     if max_trims > 0:
@@ -1062,6 +1168,9 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
         first_piece = True
         for pi, piece in enumerate(pieces):
             pts = np.array([mm(q, o) for q, _, o in piece])
+            keep = no_short_stitches(pts, min_stitch)
+            piece = [piece[k] for k in keep]
+            pts = pts[keep]
             if stitch_pts:
                 put(pe.JUMP, *pts[0])
                 stitch_pts.append((float(pts[0][0]), float(pts[0][1]), 'jump')); thread_idx.append(ti)
@@ -1070,7 +1179,7 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
             first_piece = False
             put(pe.STITCH, *pts[0])
             stitch_pts.append((float(pts[0][0]), float(pts[0][1]), 'start')); thread_idx.append(ti)
-            for q in pesio.lock(pts, True):
+            for q in cross_ties(pts, True):
                 put(pe.STITCH, *q)
             for (q, kind_q, _), a, b in zip(piece[1:], pts[:-1], pts[1:]):
                 put(pe.STITCH, *b)
@@ -1079,7 +1188,7 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
                 stats['total_mm'] += d
                 if kind_q == 'travel':
                     stats['travel_mm'] += d; stats['travel_hidden_mm'] += d
-            for q in pesio.lock(pts, False):
+            for q in cross_ties(pts, False):
                 put(pe.STITCH, *q)
             pat.add_command(pe.TRIM)
         n = int(masks[c][0].sum())
