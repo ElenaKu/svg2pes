@@ -21,13 +21,24 @@ from raster import remove_small_holes, remove_small_objects
 # ----------------------------------------------------------------------------
 # 2. centre lines
 # ----------------------------------------------------------------------------
+def _opening_disk(mask, r):
+    """ndi.binary_opening(mask, structure=disk(r)) through distance transforms: the same
+    pixels, much faster for a wide disk (wide --blob-width)"""
+    p = np.pad(mask, r + 1)
+    eroded = ndi.distance_transform_edt(p) > r
+    if not eroded.any():
+        return np.zeros_like(mask)
+    opened = ndi.distance_transform_edt(~eroded) <= r
+    return opened[r + 1:-(r + 1), r + 1:-(r + 1)] & mask
+
+
 def centerline(mask, ppmm, blob_w_mm, speck_mm, thread_mm=0.4):
     """returns skeleton of the thin lines + outline contours of solid blobs"""
     import cv2
     mask = remove_small_holes(mask, max_size=int((0.35 * ppmm) ** 2))
     mask = remove_small_objects(mask, max_size=int((speck_mm * ppmm) ** 2))
     r = max(1, int(round(blob_w_mm * ppmm / 2)))
-    thick = ndi.binary_opening(mask, structure=disk(r))
+    thick = _opening_disk(mask, r)
     thick = remove_small_objects(thick, max_size=int((blob_w_mm * ppmm) ** 2))
     loops = []
     labels, n_labels = ndi.label(thick)

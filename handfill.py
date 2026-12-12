@@ -47,7 +47,16 @@ STYLES = {
     'hatch':     dict(spacing=1.0, stitch=3.0, jitter=0.30),
     'longshort': dict(spacing=0.6, stitch=4.5, jitter=0.45),
     'satin':     dict(spacing=0.45, stitch=6.0, jitter=0.15),
+    # storybook / redwork-sketch fill: even rows of short running stitches with fabric
+    # showing between them, each part of the drawing hatched along its own length
+    'storybook': dict(spacing=0.8, stitch=2.0, jitter=0.12),
 }
+
+# --hatch-dir shape: parts at least this elongated (long / short axis) are hatched along
+# their length; rounder parts take --angle
+SHAPE_ELONG = 1.35
+SHAPE_STEP = 10.0         # directions rounded to this many degrees (parts sharing one are hatched together)
+SHAPE_MIN_PART = 4.0      # mm2: smaller pieces of a colour join the part next to them
 
 # base layer sewn under the hand stitches (--base): row spacing, stitch length, mm
 BASES = {
@@ -60,7 +69,7 @@ MAX_VISIBLE_TRAVEL = 3.0   # mm of travel on top of sewn colours / bare fabric b
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('fills_layer', 'colors', 'hand_style', 'angle', 'spacing', 'hand_stitch',
-                'jitter', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed', 'outline_color', 'outline_match',
+                'jitter', 'hatch_dir', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed', 'outline_color', 'outline_match',
                 'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset', 'under_lines')
 
 
@@ -69,7 +78,12 @@ def add_arguments(ap):
     g.add_argument('--fills-layer', default='fills', help='SVG layer with the colour areas (default fills)')
     g.add_argument('--colors', type=int, default=4, help='number of thread colours (default 4)')
     g.add_argument('--hand-style', choices=list(STYLES), default='longshort',
-                   help='stitch look: hatch (sparse rows), longshort, satin (default longshort)')
+                   help='stitch look: hatch (sparse rows), longshort, satin, storybook (even rows of short '
+                        'running stitches with fabric between them, like a storybook sketch) (default longshort)')
+    g.add_argument('--hatch-dir', choices=['fixed', 'shape'], default='fixed',
+                   help='direction of the stitch rows: fixed = --angle everywhere; shape = every part of the '
+                        'drawing (a petal, a leaf, a roof) hatched along its own length, round parts at --angle '
+                        '(default fixed)')
     g.add_argument('--angle', type=float, default=60.0,
                    help='stitch slant, degrees from horizontal; positive leans right-to-left '
                         '(upper end on the left, like \\), negative like / (default 60)')
@@ -99,7 +113,8 @@ def add_arguments(ap):
     g.add_argument('--under-lines', choices=['empty', 'fill'], default='empty',
                    help='--mode handfill: the black lines and spots of the outlines layer are not sewn, so they '
                         'leave bare fabric (holes, thin gaps). fill: the colours around them grow in and cover '
-                        'them (default empty)')
+                        'them. --mode both: fill = the black of the drawing is not sewn as a colour of its own, '
+                        'the colours grow in under the outline on top (for thin outlines) (default empty)')
     g.add_argument('--base', choices=['none'] + list(BASES), default='none',
                    help='base layer sewn first under the hand stitches so the fabric does not show through: '
                         'none, light (rows 0.55 mm) or dense (rows 0.35 mm, like tatami) (default none)')
@@ -222,14 +237,16 @@ def reduce_palette(rgbs, weights, k, seed=1):
 # 3. raster label map
 # ----------------------------------------------------------------------------
 def label_map(groups, size_mm, ppmm, k, min_area, grow, seed, bbox=None, under_polys=None, colour_map=None,
-              close_under=False, white_inside=False):
+              close_under=False, white_inside=False, cover_under=False):
     """bbox: (x0, y0, x1, y1) in SVG units to share the frame with another layer;
     under_polys: outline polygons sewn on top - the fills are grown under them;
     close_under: also fill every enclosed hole that lies mostly under under_polys
     (black spots wider than the 1.5 mm reach) with the colour around it;
     colour_map: a dict that gets {SVG colour hex: thread colour hex} (areas.thread_map);
     white_inside: the bare paper inside the design (white between painterly strokes,
-    a white petal) is sewn in white thread instead of being left as holes"""
+    a white petal) is sewn in white thread instead of being left as holes;
+    cover_under: the ink under under_polys is not a colour of its own: the colours
+    around it grow in under the (thin) outline sewn on top"""
     if bbox is None:
         allp = np.vstack([p for _, ps in groups for p in ps])
         x0, y0 = allp.min(0); x1, y1 = allp.max(0)
@@ -262,9 +279,23 @@ def label_map(groups, size_mm, ppmm, k, min_area, grow, seed, bbox=None, under_p
         # so no bare fabric shows along the lines
         under = raster.fill_nonzero(under_polys, x0 - pad, y0 - pad, s, w, h)
         reach = ndi.binary_dilation(under, iterations=max(1, int(round(0.25 * ppmm))))
-        empty = cl < 0
-        dist, (iy, ix) = ndi.distance_transform_edt(empty, return_indices=True)
-        fill = empty & reach & (dist <= 1.5 * ppmm)
+        if cover_under:
+            # the ink is split between the colours on either side of it, up to its middle
+            # (where the outline runs) and a little past it (underlap); on the outer edge
+            # of the design the bare fabric outside keeps its half
+            cl[under] = -1
+            close_under = True
+            seed = ~under
+            _, (iy, ix) = ndi.distance_transform_edt(~seed, return_indices=True)
+            near = cl[iy, ix]
+            cl[under] = near[under]
+            empty = cl < 0
+            dist, (iy, ix) = ndi.distance_transform_edt(empty, return_indices=True)
+            fill = empty & under & (dist <= 0.5 * ppmm)
+        else:
+            empty = cl < 0
+            dist, (iy, ix) = ndi.distance_transform_edt(empty, return_indices=True)
+            fill = empty & reach & (dist <= 1.5 * ppmm)
         cl[fill] = cl[iy[fill], ix[fill]]
         if close_under:
             # wide ink spots: enclosed holes (not open to the outside) that are
@@ -691,11 +722,13 @@ def order_runs(runs, start):
 # ----------------------------------------------------------------------------
 # 5. build
 # ----------------------------------------------------------------------------
-def _link(a, b, mask, tcost, ppmm):
+def _link(a, b, mask, tcost, ppmm, cost=None):
     """travel path (x, y mm points) from a to b inside mask (cheap: hidden under the hand
-    stitches of the same colour) or where tcost allows; None when it would show"""
+    stitches of the same colour) or where tcost allows; None when it would show.
+    cost: a ready cost image instead (values >= 5 count as showing)"""
     from skimage.graph import MCP_Geometric
-    cost = np.where(mask, 1.0, np.inf if tcost is None else tcost)
+    if cost is None:
+        cost = np.where(mask, 1.0, np.inf if tcost is None else tcost)
     h, w = mask.shape
     pa = (min(h - 1, max(0, int(a[1] * ppmm))), min(w - 1, max(0, int(a[0] * ppmm))))
     pb = (min(h - 1, max(0, int(b[1] * ppmm))), min(w - 1, max(0, int(b[0] * ppmm))))
@@ -772,6 +805,82 @@ def fill_white_inside(cl, palette, under, ppmm, min_area):
     return cl, palette
 
 
+def shape_parts(m, under, ppmm):
+    """split colour mask m into parts: pieces of the colour separated by the lines sewn on
+    top (under) or by bare fabric; tiny pieces join the part next to them. Returns
+    (label image, number of parts)"""
+    core = m & ~under if under is not None else m
+    lab, n = ndi.label(core)
+    if n:
+        sizes = np.bincount(lab.ravel(), minlength=n + 1) / ppmm ** 2
+        small = sizes < SHAPE_MIN_PART; small[0] = False
+        if small[1:].any() and not small[1:].all():
+            lab[small[lab]] = 0
+    if not (lab > 0).any():
+        lab, n = ndi.label(m)
+        return lab, n
+    # every pixel of the colour (under the lines too) belongs to the nearest part
+    _, (iy, ix) = ndi.distance_transform_edt(lab == 0, return_indices=True)
+    lab = np.where(m, lab[iy, ix], 0)
+    return lab, int(lab.max())
+
+
+def part_angle(piece, default):
+    """direction of the long axis of a part (degrees, image y down, like --angle), or
+    default when the part is roundish"""
+    ys, xs = np.nonzero(piece)
+    if len(xs) < 10:
+        return default
+    cov = np.cov(np.vstack([xs, ys]).astype(float))
+    ev, vec = np.linalg.eigh(cov + 1e-9 * np.eye(2))
+    if math.sqrt(ev[1] / max(ev[0], 1e-9)) < SHAPE_ELONG:
+        return default
+    vx, vy = vec[:, 1]
+    a = math.degrees(math.atan2(vy, vx))
+    return (a + 90.0) % 180.0 - 90.0
+
+
+def hatch_by_shape(m, under, default_angle, shape, ppmm, spacing, L, jitter, max_connect, rng, tcost, line_core=None):
+    """hatch_color with its own row direction for every part of colour mask m (along the
+    part's length); the runs of all parts are chained, joined by hidden travel where it
+    can hide, otherwise left for a trim"""
+    lab, n = shape_parts(m, under, ppmm)
+    groups = {}
+    for i, sl in enumerate(ndi.find_objects(lab), 1):
+        if sl is None:
+            continue
+        a = part_angle(lab[sl] == i, default_angle)
+        a = round(a / SHAPE_STEP) * SHAPE_STEP
+        groups.setdefault(a, []).append(i)
+    # travel in this colour: rows are sparse, so travel through the middle of a part would
+    # show; it keeps to the edges of the parts and to the lines, where the outline covers it
+    edge = 1.0 + 1.5 * np.minimum(ndi.distance_transform_edt(m) / ppmm, 2.0)
+    hid = under if line_core is None else line_core
+    if hid is not None:
+        edge[hid] = 1.0
+    cost = np.where(m, edge, np.inf if tcost is None else tcost)
+    runs = []
+    for a, ids in sorted(groups.items()):
+        gm = np.isin(lab, ids)
+        tc = np.where(m & ~gm, edge + 1.0, np.inf if tcost is None else tcost)
+        runs += hatch_color(gm, Frame(a, shape, ppmm), spacing, L, jitter, max_connect, rng, tc)
+    runs = [r for r in runs if len(r) >= 2]
+    if len(runs) < 2:
+        return runs
+    runs = order_runs(runs, runs[0][0][:2])
+    out = [runs[0]]
+    for r in runs[1:]:
+        a = out[-1][-1][:2]; b = r[0][:2]
+        link = None
+        if math.hypot(b[0] - a[0], b[1] - a[1]) < 40.0:
+            link = _link(a, b, m, tcost, ppmm, cost)
+        if link is None:
+            out.append(r)
+        else:
+            out[-1] = out[-1] + [(x, y, 'travel') for x, y in link[1:-1]] + [(b[0], b[1], 'travel')] + r[1:]
+    return out
+
+
 def build(args):
     st = STYLES[args.hand_style]
     spacing = args.spacing or st['spacing']
@@ -799,6 +908,8 @@ def build(args):
     cl, palette, w_mm, h_mm, under = label_map(groups, args.size, ppmm, max(1, args.colors),
                                                args.min_area, args.grow, args.seed,
                                                bbox, under_polys, close_under=hidden_under,
+                                               cover_under=(not hidden_under and under_polys is not None
+                                                            and getattr(args, 'under_lines', 'empty') == 'fill'),
                                                white_inside=white_inside(args))
     if hidden_under:
         under = None        # nothing is sewn on top: no seam handling for an outline layer
@@ -889,6 +1000,12 @@ def build(args):
         state['pos'] = tuple(prev[-1])
         state['first_block'] = False
 
+    # storybook: the outline on top is one thin line along the middle of the ink, so only
+    # a narrow strip along that middle hides travel
+    line_core = None
+    if under is not None and args.hand_style == 'storybook':
+        from skimage.morphology import skeletonize
+        line_core = ndi.binary_dilation(skeletonize(under), iterations=max(1, int(round(0.3 * ppmm))))
     # random satin: the row ends may reach over the borders between colours, but only
     # a little past the design's outer edge (it keeps its size)
     reach = ndi.binary_dilation(cl >= 0, iterations=max(1, int(round(0.4 * ppmm))))
@@ -903,9 +1020,11 @@ def build(args):
             tcost = np.full(cl.shape, np.inf)
             tcost[gap] = 40.0             # bare fabric: only narrow gaps, very expensive
             tcost[earlier] = 6.0          # on top of colours already sewn: visible, avoid
-            tcost[later] = 1.5            # under colours sewn later: hidden, cheap
+            # under colours sewn later: hidden, cheap; but sparse storybook rows hide nothing
+            tcost[later] = 8.0 if args.hand_style == 'storybook' else 1.5
             if under is not None:         # under the outlines sewn last: hidden too
-                tcost[under] = np.minimum(tcost[under], 1.5)
+                hid = under if line_core is None else line_core
+                tcost[hid] = np.minimum(tcost[hid], 1.5)
         later_set = set(order[ti + 1:])
         col = tuple(int(v) for v in palette[c])
         area = float(m.sum()) / ppmm ** 2
@@ -926,7 +1045,11 @@ def build(args):
                 base_runs = hatch_color(bm, fr_base, b_spacing, bst['stitch'], 0.12, args.max_connect, rng,
                                         btc)
                 base_runs = [[(x, y, 'base' if k == 'run' else k) for x, y, k in r] for r in base_runs if len(r) >= 2]
-        runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng, tcost, fluffy=True, reach=reach)
+        if getattr(args, 'hatch_dir', 'fixed') == 'shape':
+            runs = hatch_by_shape(m, under, args.angle, cl.shape, ppmm, spacing, L, jitter, args.max_connect, rng,
+                                  tcost, line_core)
+        else:
+            runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng, tcost, fluffy=True, reach=reach)
         runs = [r for r in runs if len(r) >= 2]
         if not runs and not base_runs:
             continue
@@ -960,6 +1083,8 @@ def build(args):
     if first_block:
         raise SystemExit('nothing to embroider in the fills layer')
     pat.add_command(pe.END)
+    if getattr(args, 'hatch_dir', 'fixed') != 'fixed':
+        stats['hatch_dir'] = args.hatch_dir
     stats.update(style=args.hand_style, angle=args.angle, spacing=spacing, hand_stitch=L)
     rgb = np.full(cl.shape + (3,), 255, np.uint8)
     for c in range(len(palette)):

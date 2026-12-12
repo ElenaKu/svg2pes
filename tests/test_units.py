@@ -521,3 +521,22 @@ def test_sewing_order_keeps_every_colour_block(tmp_path):
     again, _, rep2 = sewingorder.reorder(new, [order.index(i) for i in range(n)], base=rep['base'])
     assert again == data and rep2['exposed_mm'] == rep2['buried_mm'] == 0
     assert sewingorder.parse_order('#000000', [{'hex': t.hex_color()} for t in pat.threadlist])[0] == n - 1
+
+
+def test_storybook_hatches_each_part_along_its_length():
+    """storybook style: a long thin part is hatched along its length, a round one at --angle;
+    the style converts the test drawing with few trims and no black thread colour"""
+    import numpy as np
+    import handfill
+    import svg2pes
+    long_part = np.zeros((60, 200), bool); long_part[25:35, 10:190] = True
+    assert abs(handfill.part_angle(long_part, 60.0)) < 1.0
+    tall = long_part.T
+    assert abs(abs(handfill.part_angle(tall, 60.0)) - 90.0) < 1.0
+    yy, xx = np.mgrid[:100, :100]
+    assert handfill.part_angle((yy - 50) ** 2 + (xx - 50) ** 2 < 900, 60.0) == 60.0
+    res = svg2pes.convert(os.path.join(os.path.dirname(__file__), 'fixtures', 'flower_layers.svg'), style='storybook')
+    st = res['stats']
+    assert st['hatch_dir'] == 'shape' and st['trims'] <= 10
+    assert st['palette'][-1]['hex'] == '#28325a'
+    assert all(p['hex'] != '#000000' for p in st['palette'][:-1])

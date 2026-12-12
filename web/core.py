@@ -110,7 +110,9 @@ CHOICE_LABELS = {
                   'darker': 'a darker shade (one more thread per colour)'},
     'hand_style': {'hatch': 'hatching: sparse light rows',
                    'longshort': 'long-and-short, like hand embroidery',
-                   'satin': 'hand satin, denser'},
+                   'satin': 'hand satin, denser',
+                   'storybook': 'storybook: even rows of short running stitches, fabric between them'},
+    'hatch_dir': {'fixed': 'one angle everywhere', 'shape': 'every part along its own length'},
     'outline_source': {'auto': 'auto', 'strokes': 'stroked lines', 'ink': 'near-black fills',
                        'edges': 'borders between colours'},
     'random_satin': {'off': 'off, smooth machine satin', 'light': 'light: slightly uneven edges',
@@ -203,8 +205,10 @@ LABELS = {
     'hand_style': ('Stitch style', 'All styles are soft, not a dense machine fill'),
     'angle': ('Stitch angle, °', 'From horizontal. Plus: slanting right to left (top of the stitch on the left, like \\), '
               'minus: the other way (/)'),
-    'spacing': ('Row spacing, mm', 'Empty: by stitch style (1 / 0.6 / 0.45)'),
-    'hand_stitch': ('Stitch length, mm', 'Empty: by stitch style (3 / 4.5 / 6)'),
+    'hatch_dir': ('Direction of the rows', 'Along its own length: each petal, leaf or roof is hatched along '
+                  'its length, round parts at the stitch angle'),
+    'spacing': ('Row spacing, mm', 'Empty: by stitch style (1 / 0.6 / 0.45 / 0.8)'),
+    'hand_stitch': ('Stitch length, mm', 'Empty: by stitch style (3 / 4.5 / 6 / 2)'),
     'jitter': ('Stitch irregularity', 'From 0 to 0.6. Empty: by stitch style'),
     'white_inside': ('White inside the drawing', 'Painterly drawings often leave white paper between the '
                      'strokes (a flower centre of small dashes, a white petal). Not sewn, it shows as holes and '
@@ -212,7 +216,9 @@ LABELS = {
                      'is never sewn. Tap the white swatch of the result to pick another thread'),
     'under_lines': ('Black lines and spots of the drawing', 'This mode sews only the coloured areas, so the black '
                     'lines and spots of the outlines layer (leopard spots, thick lines) leave holes and gaps. '
-                    '"Covered" lets the colours around them grow in, so the whole shape is stitched'),
+                    '"Covered" lets the colours around them grow in, so the whole shape is stitched. Fill and '
+                    'outline: "covered" sews the black as the colours around it, with one thin outline along the '
+                    'middle of each black line'),
     'base': ('Base layer under the stitches', 'A smooth fill in the same direction is sewn first under '
              'each colour, so the fabric does not show between the hand-style or crewel stitches; the stitches '
              'on top give the texture. Crewel: the base follows the same curved direction as the long-and-short'),
@@ -355,7 +361,7 @@ def _modes(dest):
     if dest == 'outline_match':
         return ['both', 'cross-outline']
     if dest == 'under_lines':
-        return ['handfill']                             # 'both' sews the outlines on top anyway
+        return ['handfill', 'both']                     # both: the black is covered, a thin outline on top
     if dest == 'chart_style':
         return ['cross']                                # the page shows it only for charts
     if dest in crossstitch.OPTION_DESTS:
