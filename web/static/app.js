@@ -13,15 +13,17 @@ let view = 'thread', sizeTouched = false;
 // 'server': FastAPI (web/app.py). 'browser': the same Python converter in Pyodide,
 // in a Web Worker (static/worker.js); used on GitHub Pages, where there is no server.
 // static/config.js sets window.SVG2PES; ?backend=browser&py=...&static=... override it.
-const CFG = Object.assign({ backend: 'server', py: 'py/', static: 'static/' }, window.SVG2PES || {});
+const CFG = Object.assign({ backend: 'server', py: 'py/', static: 'static/', v: '' }, window.SVG2PES || {});
 for (const [k, v] of new URLSearchParams(location.search)) if (k in CFG) CFG[k] = v;
 const BROWSER = CFG.backend === 'browser';
-document.head.appendChild(Object.assign(document.createElement('script'), { src: CFG.static + 'editor.js' }));
+// ?v=<build>: after a new deploy the browser must not run the worker or editor of an older build from its cache
+const VER = CFG.v ? '?v=' + encodeURIComponent(CFG.v) : '';
+document.head.appendChild(Object.assign(document.createElement('script'), { src: CFG.static + 'editor.js' + VER }));
 let worker = null, wseq = 0, pyReady = false, pyLoad = '';
 const wwait = {};
 
 function startWorker() {
-  worker = new Worker(CFG.static + 'worker.js');
+  worker = new Worker(CFG.static + 'worker.js' + VER);
   worker.onmessage = ({ data: m }) => {
     if (m.progress !== undefined) {
       pyLoad = m.pct >= 100 ? '' : `${m.progress} ${m.pct}%`;
@@ -1285,7 +1287,8 @@ $('packGo').onclick = async () => {
         + `(${Math.round(s.w_mm)} × ${Math.round(s.h_mm)} mm)</td><td>${s.stitches.toLocaleString('en')}</td><td>${s.colours}</td></tr>`).join('')
       + '</table>';
   } catch (e) {
-    $('packState').textContent = e.message;
+    $('packState').textContent = /unknown command/.test(e.message)
+      ? 'The site has just been updated: reload the page (Ctrl+F5) and press the button again.' : e.message;
   } finally {
     clearInterval(tick); packBusy = false; packButton();
   }
