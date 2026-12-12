@@ -425,6 +425,17 @@ the machine cuts the thread there anyway. Bernina's ART and the old Husqvarna HU
 and can not be written. On the website, pick the format next to the Download button; changing it needs
 no new conversion.
 
+## Realistic preview (`--realistic`, "Realistic" view on the site)
+
+A photo-like picture of the sewn design: every stitch is drawn as shiny thread lying on woven fabric, with a soft shadow, a darker rim, ends that go down into the fabric and a sheen that depends on the stitch direction (thread shines most where it lies across the light, so satin and fill areas shimmer as on a real piece). On the site press "Realistic" above the preview and pick the fabric (white, linen, black, denim, red, sage green or any colour); zoom in to see the twist of the thread, and "PNG" downloads the picture. On the command line:
+
+```
+py svg2pes.py flower.svg --realistic linen       # also flower_realistic.png on linen
+py realistic.py design.pes --fabric black --size 2000   # any PES (or DST, JEF ...) -> design_realistic.png
+```
+
+From Python: `realistic.render_png(pes_bytes_or_pattern, size_px=1600, fabric='white')` gives PNG bytes (`realistic.render` a PIL image). The site's `web/static/realistic.js` and `realistic.py` draw the same way; keep them in step.
+
 ## Web interface
 
 In the browser: load an SVG, choose the hoop and settings, view the preview and the route, download the PES.
@@ -457,6 +468,7 @@ Plain Python modules in the repository root, loaded the same way by the command 
 |---|---|
 | `svg2pes.py` | command line and `convert()`, the library entry point; picks the module of each `--mode` (`mode_module`, `MODE_SUFFIX`) |
 | `raster.py` | reads the shapes of an SVG layer and rasterises them; the design frame |
+| `realistic.py` | photo-like picture of a finished design (thread on fabric); `web/static/realistic.js` is its twin on the site |
 | `outlines.py` | the default mode: skeleton, line graph, route without jumps, running stitch, preview |
 | `pesio.py` | tie stitches, writing PES and the other formats, statistics of a finished file |
 | `common.py` | small shared helpers: colours, SVG tags, resampling |
