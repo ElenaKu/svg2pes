@@ -8,6 +8,7 @@
 //   {id, cmd: 'convert', svg, options}   (same as POST /api/convert)
 //   {id, cmd: 'recolour', req}           (same as POST /api/recolour)
 //   {id, cmd: 'view', pes}               PES bytes for the viewer (same as POST /api/view)
+//   {id, cmd: 'cfpack', svg, req}        Creative Fabrica listing pack (same as POST /api/cfpack)
 // svg is the SVG text, or a Uint8Array with a Pattern Maker .xsd chart.
 // Replies: {id, ok: true, result} | {id, ok: false, error}; while loading also
 // {progress: 'text', pct: 0..100}.
@@ -67,6 +68,9 @@ def _export(raw):
 
 def _recolour(raw):
     return core.recolour(json.loads(raw))
+
+def _cf_pack(path, raw):
+    return core.cf_pack(path, json.loads(raw))
 
 def _clean_and_convert(path, raw):
     return core.convert(path, core.clean_options(json.loads(raw)))
@@ -136,6 +140,8 @@ onmessage = async ({ data: m }) => {
         result = call('_clean_and_convert', writeSvg(m.svg), JSON.stringify(m.options || {}));
       } else if (m.cmd === 'recolour') {
         result = call('_recolour', JSON.stringify(m.req || {}));
+      } else if (m.cmd === 'cfpack') {
+        result = call('_cf_pack', writeSvg(m.svg), JSON.stringify(m.req || {}));
       } else if (m.cmd === 'export') {
         result = call('_export', JSON.stringify(m.req || {}));
       } else {
