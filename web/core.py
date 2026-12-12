@@ -409,6 +409,11 @@ def option_schema():
 TEXT_LIMITS = {'chart_erase': 400_000}
 
 
+def signed_option(name):
+    """number options that may be negative: the angles (-45 = slanting like /)"""
+    return name.endswith('angle')
+
+
 def clean_options(raw):
     """validate user options against the schema: types, choices, sane limits"""
     schema = {o['name']: o for o in option_schema()}
@@ -422,7 +427,7 @@ def clean_options(raw):
                 v = bool(v)
             elif o['kind'] == 'number':
                 v = int(v) if o['integer'] else float(v)
-                if not np.isfinite(v) or v < 0:
+                if not np.isfinite(v) or (v < 0 and not signed_option(k)):
                     raise ValueError
             elif o['kind'] == 'choice':
                 # the form sends select values as strings; match int choices too

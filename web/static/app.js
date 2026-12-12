@@ -143,7 +143,7 @@ function inputFor1(o) {
   } else {
     el = document.createElement('input'); el.id = id;
     el.type = o.kind === 'number' ? 'number' : 'text';
-    if (o.kind === 'number') { el.step = o.integer ? '1' : 'any'; el.min = '0'; }
+    if (o.kind === 'number') { el.step = o.integer ? '1' : 'any'; if (!o.name.endsWith('angle')) el.min = '0'; }
     if (o.default === null) el.placeholder = 'default';
     el.value = o.default === null ? '' : o.default;
   }

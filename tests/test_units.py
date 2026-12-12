@@ -313,6 +313,17 @@ def test_styles_name_real_options():
     assert presets.DEFAULT['svg'] in presets.names() and presets.DEFAULT['chart'] in presets.names()
 
 
+def test_site_accepts_every_style():
+    """the site sends a style's options through its form check: every value of every style must pass
+    (sketch-crosshatch has --base-angle -45)"""
+    import core
+    import presets
+    for sid in presets.names():
+        opts = {k: v for k, v in presets.options(sid).items() if k in {o['name'] for o in core.option_schema()}}
+        core.clean_options(opts)
+    assert core.clean_options({'base_angle': -45})['base_angle'] == -45.0
+
+
 def test_style_on_the_command_line_and_options_by_hand_win():
     import svg2pes
     a = svg2pes.parse_args(['x.svg', '--style', 'fluffy'])
