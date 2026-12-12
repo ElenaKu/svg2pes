@@ -46,8 +46,8 @@ STYLES = [
                'stem-stitch outlines. Takes a minute or two.',
          options=dict(mode='crewel', base='light')),
     dict(id='jacobean', kind='svg', name='À la Jacobean',
-         about='Every part of the drawing in its own filling (trellis, seeding, brick, fishbone, knots...), '
-               'neighbouring parts always different, satin outlines.',
+         about='Every thread colour in its own filling (trellis, seeding, brick, waves, knots...): '
+               'all areas of one colour look the same, the colours differ. Satin outlines.',
          options=dict(mode='jacobean')),
     dict(id='cross', kind='svg', name='Cross-stitch',
          about='The colours as a grid of bold machine crosses, 2 mm each.',

@@ -80,10 +80,10 @@ TOUCH = 2.5              # mm: parts closer than this (an outline between them) 
 # name: (kind, min width mm, max width mm, min area mm2, max area mm2, min elongation, label)
 # kind 'cover' hides travel under it; 'open' shows the fabric (travel would show)
 STITCHES = {
-    'long-and-short': ('cover', 2.5, 1e9, 0, 1e9, 0, 'long-and-short'),
+    'long-and-short': ('cover', 1.5, 1e9, 0, 1e9, 0, 'long-and-short'),
     'satin': ('cover', 1.0, 6.5, 0, 1e9, 0, 'satin'),
-    'stem-rows': ('cover', 3.0, 1e9, 15, 1e9, 0, 'rows of stem stitch'),
-    'knots': ('open', 2.0, 1e9, 0, 90, 0, 'French knots'),     # and only round, solid parts (fits)
+    'stem-rows': ('cover', 1.8, 1e9, 0, 1e9, 0, 'rows of stem stitch'),
+    'knots': ('open', 2.0, 1e9, 0, 40, 0, 'French knots'),     # and only round, solid parts (fits)
     'dots': ('open', 4.0, 1e9, 20, 1e9, 0, 'scattered knots'),
     'seeding': ('open', 4.0, 1e9, 20, 1e9, 0, 'seeding'),
     'brick': ('open', 5.0, 1e9, 35, 1e9, 0, 'brick'),
@@ -97,9 +97,10 @@ STITCHES = {
     'contour': ('open', 4.0, 1e9, 25, 1e9, 0, 'contour rows'),
 }
 OUTLINES = ('satin', 'stem', 'none')
+BY = ('colour', 'part')
 MAX_VISIBLE_TRAVEL = 3.0
 
-OPTION_DESTS = ('jacobean_colors', 'jacobean_stitches', 'jacobean_outline')
+OPTION_DESTS = ('jacobean_colors', 'jacobean_by', 'jacobean_stitches', 'jacobean_outline')
 SHARED_DESTS = ('fills_layer', 'layer', 'seed', 'outline_color')
 
 
@@ -111,6 +112,10 @@ def add_arguments(ap):
                    help='fillings to use, comma separated, from: ' + ', '.join(STITCHES) +
                         '; all = every one (default). Neighbouring parts always get different ones; '
                         '--seed gives another choice')
+    g.add_argument('--jacobean-by', choices=BY, default='colour',
+                   help='colour = every area of one thread colour gets the same filling, each colour a '
+                        'different one (default); part = every part of the drawing its own filling, '
+                        'neighbouring parts different')
     g.add_argument('--jacobean-outline', choices=OUTLINES, default='satin',
                    help='Jacobean mode, the outlines layer on top: satin = bold lines filled with satin, thin '
                         'ones as running stitch (default); stem = stem stitch along the lines; none = not sewn')
@@ -396,6 +401,57 @@ def assign(sec, nb, allowed, rng, ppmm):
         out[i] = min(cand, key=lambda s: used[s] + jitter[s])
         used[out[i]] += 1
     return out, feats
+
+
+def part_colours(sec, cl):
+    """{part: its main thread colour}"""
+    out = {}
+    for i, sl in enumerate(ndi.find_objects(sec), 1):
+        if sl is None:
+            continue
+        v = cl[sl][sec[sl] == i]; v = v[v >= 0]
+        out[i] = int(np.bincount(v).argmax()) if len(v) else 0
+    return out
+
+
+def assign_by_colour(sec, nb, cl, allowed, rng, ppmm):
+    """{part: filling} with one filling per thread colour: every part of a colour gets the
+    colour's filling, colours get different ones (while there are enough). A colour takes
+    the filling that fits most of its area (open, decorative fillings preferred); largest
+    colours choose first. Returns (choice, feats, {colour: filling})"""
+    feats = {i: features(sec == i, ppmm) for i in nb}
+    pcol = part_colours(sec, cl)
+    cols = sorted(set(pcol.values()), key=lambda c: -sum(feats[i][0] for i in nb if pcol[i] == c))
+    touch = {c: set() for c in cols}
+    for i in nb:
+        for j in nb[i]:
+            if pcol[i] != pcol[j]:
+                touch[pcol[i]].add(pcol[j])
+    jitter = {s: rng.uniform(0, 0.15) for s in allowed}
+    used, by_col = {s: 0 for s in allowed}, {}
+    for c in cols:
+        parts = [i for i in nb if pcol[i] == c]
+        total = sum(feats[i][0] for i in parts) or 1.0
+        near = {by_col[d] for d in touch[c] if d in by_col}
+        fresh = [s for s in allowed if used[s] == 0 and s not in near]
+        cand = fresh or [s for s in allowed if s not in near] or list(allowed)
+
+        def score(s):
+            share = sum(feats[i][0] for i in parts if fits(s, *feats[i])) / total
+            # an open filling only when most of the colour has room for it: a colour of thin
+            # streaks and leaves gets a covering stitch instead, the same on all its pieces
+            bonus = 0.3 if STITCHES[s][0] == 'open' and share >= 0.6 else 0.0
+            return share + bonus + jitter[s] - 0.5 * used[s]
+        best = max(cand, key=score)
+        if score(best) - jitter[best] + 0.5 * used[best] < 0.3:
+            # nothing new fits this colour: a filling already in use that fits it, if no
+            # touching colour has it
+            again = [s for s in allowed if used[s] and s not in near]
+            if again and max(score(s) + 0.5 * used[s] for s in again) >= 0.6:
+                best = max(again, key=lambda s: score(s) + 0.5 * used[s])
+        by_col[c] = best
+        used[by_col[c]] += 1
+    return {i: by_col[pcol[i]] for i in nb}, feats, by_col
 
 
 # ----------------------------------------------------------------------------
@@ -697,6 +753,7 @@ def build(args):
     ppmm = PPMM
     allowed = parse_stitches(getattr(args, 'jacobean_stitches', 'all'))
     outline = getattr(args, 'jacobean_outline', 'satin')
+    by = getattr(args, 'jacobean_by', 'colour') or 'colour'
     svg = args.input
     groups = handfill.fill_groups(svg, args.fills_layer)
     if not groups:
@@ -749,12 +806,19 @@ def build(args):
             ink = ndi.binary_dilation(_borders(sec), iterations=max(1, int(0.6 * ppmm)))
     else:
         ink = ink & ~painted
-        sec = sectors(cl, ink, ppmm)
+        if by == 'colour':      # the parts are the pieces of one colour (specks join a neighbour)
+            sec = sectors(cl, ink, ppmm, min_sector=8.0, split_from=0.0, split_piece=8.0)
+        else:
+            sec = sectors(cl, ink, ppmm)
     # the outlines go on top: travel under them hides
     sewn_ink = ink if outline != 'none' else np.zeros(cl.shape, bool)
     nb = neighbours(sec, ppmm)
     rng = np.random.default_rng(args.seed)
-    choice, feats = assign(sec, nb, allowed, rng, ppmm)
+    if by == 'colour':
+        choice, feats, by_col = assign_by_colour(sec, nb, cl, allowed, rng, ppmm)
+    else:
+        choice, feats = assign(sec, nb, allowed, rng, ppmm)
+        by_col = None
     # direction field from the parts and the colours: rows follow each part's shape
     key = np.where(sec > 0, sec * 64 + np.maximum(cl, 0), -1)
     T = crewel.flow_field(key, ppmm)
@@ -802,6 +866,8 @@ def build(args):
                  parts=len(choice), fillings={})
     for i, s in choice.items():
         stats['fillings'][s] = stats['fillings'].get(s, 0) + 1
+    if by_col is not None:
+        stats['colour_fillings'] = {common.hex_color(palette[c]): f for c, f in by_col.items()}
 
     def emit(runs, col, hidden=None):
         if pal_hex:

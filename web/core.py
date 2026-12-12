@@ -71,7 +71,7 @@ CHOICE_LABELS = {
              'cross-outline': 'cross-stitch and outline: crosses first, then outlines on top',
              'cross-lines': 'outlines only, as lines of crosses',
              'crewel': 'crewel: long-and-short along the form, knots, stem-stitch outlines',
-             'jacobean': 'à la Jacobean: every part in its own stitch (trellis, seeding, brick, fishbone, knots...)',
+             'jacobean': 'à la Jacobean: every colour in its own stitch (trellis, seeding, brick, fishbone, knots...)',
              'lace': 'lace: tied diamond net, cord border, big and small pearls along the edge'},
     'lace_border': {'auto': 'auto: triple-stitch cord for a simple frame, running stitch for detailed drawings',
                     'triple': 'triple-stitch cord', 'satin': 'narrow satin cord', 'run': 'running stitch',
@@ -85,6 +85,8 @@ CHOICE_LABELS = {
                        'lattice': 'lattice tied with French knots everywhere it fits',
                        'brick': 'brick (small satin blocks) everywhere it fits',
                        'seeding': 'seeding everywhere it fits', 'none': 'none: long-and-short everywhere'},
+    'jacobean_by': {'colour': 'by colour: every area of one colour the same filling, each colour its own',
+                    'part': 'by part: every part its own filling, neighbouring parts different'},
     'jacobean_outline': {'satin': 'bold lines filled with satin, thin lines as running stitch',
                          'stem': 'stem stitch along the lines', 'none': 'not sewn'},
     'cross_passes': {'auto': 'by cross size: bold from 2 mm, light below', '4': 'bold: each arm sewn 3 times, like floss',
@@ -271,9 +273,11 @@ LABELS = {
                        'without one the dark lines are sewn as a fill colour'),
     # a la Jacobean mode (jacobean.py)
     'jacobean_colors': ('Thread colours', 'Similar shades are merged into this many fill colours'),
+    'jacobean_by': ('One filling per', 'Colour: all areas of one thread colour are sewn in the same filling and '
+                    'the colours get different ones. Part: every part of the drawing gets its own filling'),
     'jacobean_stitches': ('Fillings to use', 'Comma separated, from: ' + ', '.join(jacobean.STITCHES) + '. '
-                          '"all": every one. Each part of the drawing gets one of them, neighbouring parts always '
-                          'different ones. Change "Random pattern variant" for another choice'),
+                          '"all": every one. Each colour (or part) gets one of them, touching ones always '
+                          'different. Change "Random pattern variant" for another choice'),
     'jacobean_outline': ('Outlines on top', 'How the outlines layer is sewn over the fillings'),
     # lace mode (lace.py)
     'lace_spacing': ('Net spacing, mm', 'Distance between the lines of the diamond net'),
