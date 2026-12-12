@@ -13,8 +13,8 @@ rem
 rem Change these lines if needed:
 set "SVG2PES_DIR=%~dp0.."
 set "HOOPS=4x4 5x7"
-rem colours without their own thread: blend (two threads mixed), merge (nearest thread) or both
-set "SHADES=blend"
+rem colours without their own thread: merge (nearest thread, one thread per cross), blend (two threads mixed) or both
+set "SHADES=merge"
 rem conversions at the same time: 0 = one per processor core
 set "JOBS=0"
 
