@@ -55,10 +55,10 @@ def cross_styles(sale=False):
 SHADE_TAGS = {'blend': 'blend', 'merge': 'nearest'}
 
 
-def jobs(svg, colours, hoops, shades='merge', sale=False):
+def jobs(svg, colours, hoops, shades='merge', sale=False, styles=None):
     name = os.path.splitext(os.path.basename(svg))[0]
     out = os.path.join(os.path.dirname(svg), name)
-    for style in cross_styles(sale):
+    for style in (styles or cross_styles(sale)):
         for k in ([None] if style in ONE_COLOUR else colours):
             for sh in (['blend'] if not k else ['blend', 'merge'] if shades == 'both' else [shades]):
                 for hoop in hoops:
@@ -157,6 +157,9 @@ def main():
     ap.add_argument('--sale', action='store_true',
                     help='only the styles for sale files (sketch, sketch-tatami, sketch-crosshatch, cross-sale, cross-sale-outline, cross-sale-half), '
                          'default 5 colours and the 4x4 hoop, checked against the limits (see --qc)')
+    ap.add_argument('--styles', nargs='+', default=None,
+                    help='only these styles, e.g. --sale --styles sketch-tatami sketch-crosshatch '
+                         '(default: all of --sale, or all the cross-stitch styles)')
     ap.add_argument('--qc', action=argparse.BooleanOptionalAction, default=None,
                     help='check every design (qc.py) and put it into <design>/ready/ or <design>/review/, '
                          'with FOLDER/qc.csv (default: on with --sale, off without)')
@@ -187,8 +190,13 @@ def main():
     svgs = sorted(glob.glob(os.path.join(os.path.abspath(a.folder), '*.svg')))
     if not svgs:
         raise SystemExit(f'no SVG files in {os.path.abspath(a.folder)}')
-    todo = [j for s in svgs for j in jobs(s, a.colors, a.hoops, a.shades, a.sale)]
-    print(f'{len(svgs)} SVG file(s), {len(todo)} designs, styles: {", ".join(cross_styles(a.sale))}, '
+    if a.styles:
+        import presets
+        bad = [s for s in a.styles if s not in presets.names()]
+        if bad:
+            raise SystemExit(f'unknown style(s): {" ".join(bad)}; known: {" ".join(presets.names())}')
+    todo = [j for s in svgs for j in jobs(s, a.colors, a.hoops, a.shades, a.sale, a.styles)]
+    print(f'{len(svgs)} SVG file(s), {len(todo)} designs, styles: {", ".join(a.styles or cross_styles(a.sale))}, '
           f'colours: {" ".join(map(str, a.colors))}' + ('' if a.sale else f' ({a.shades})') + f', hoops: {" ".join(a.hoops)}, '
           f'formats: {" ".join(f.upper() for f in a.formats)}')
     jobs_n = a.jobs if a.jobs > 0 else (os.cpu_count() or 2)
