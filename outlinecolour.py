@@ -50,6 +50,77 @@ def add_arguments(g):
                         'the "Cross-stitch with outline" style uses it) (default off)')
 
 
+REUSE_DE = 14.0     # darker outline: a thread of the design this close (Lab) to the ideal shade is used
+REUSE_DL = 6.0      # ... if it is at least this much darker than the area
+
+
+def shade_map(palette_hex, new=None):
+    """--outline-match darker: {area thread hex: outline thread hex}. The outline of each colour
+    is a darker thread of the design itself when one is close to the ideal darker shade (no new
+    spool); the others get new darker threads: their own ideal shade each (new=None), or at most
+    `new` threads shared by them (the ideal shades grouped); with new=0, or where no shared thread
+    is darker, the nearest darker thread of the design, else the area's own thread"""
+    lab = {h: common.rgb_to_lab([common.parse_hex(h)])[0] for h in palette_hex}
+    ideal = {h: darker(common.parse_hex(h)) for h in palette_hex}
+    il = {h: common.rgb_to_lab([ideal[h]])[0] for h in palette_hex}
+
+    def best_of(h, cands, limit):
+        best, best_d = None, limit
+        for q, ql in cands:
+            if ql[0] > lab[h][0] - REUSE_DL:
+                continue
+            d = float(np.linalg.norm(ql - il[h]))
+            if d <= best_d:
+                best, best_d = q, d
+        return best
+    own = [(q, lab[q]) for q in palette_hex]
+    out, missing = {}, []
+    for h in palette_hex:
+        q = best_of(h, [c for c in own if c[0] != h], REUSE_DE)
+        if q:
+            out[h] = q
+        else:
+            missing.append(h)
+    if new is None or len(missing) <= (new or 0):
+        # new shades: one thread for areas whose darker shades would look alike
+        made = []
+        for h in sorted(missing, key=lambda h: lab[h][0]):
+            q = best_of(h, made, REUSE_DE)
+            if q is None:
+                q = common.hex_color(ideal[h])
+                made.append((q, common.rgb_to_lab([ideal[h]])[0]))
+            out[h] = q
+        return out
+    extra = []
+    if new:
+        from scipy.cluster.vq import kmeans2
+        pts = np.array([il[h] for h in missing], float)
+        cen, _ = kmeans2(pts, new, minit='++', seed=1)
+        for c in cen:
+            if np.isfinite(c).all():
+                hx = common.hex_color(tuple(int(v) for v in common.lab_to_rgb([c])[0]))
+                extra.append((hx, common.rgb_to_lab([common.parse_hex(hx)])[0]))
+    for h in missing:
+        out[h] = (best_of(h, extra, np.inf) or best_of(h, [c for c in own if c[0] != h], np.inf) or h)
+    return out
+
+
+SHARED_DE = 25.0    # darker outline: a thread this far (Lab) from the ideal shade still reads as one
+
+
+def shade_error(area_hex, outline_hex):
+    """how far (Lab) an outline thread is from the ideal darker shade of its area (inf: its own thread)"""
+    if area_hex == outline_hex:
+        return np.inf
+    a = common.rgb_to_lab([darker(common.parse_hex(area_hex))])[0]
+    return float(np.linalg.norm(common.rgb_to_lab([common.parse_hex(outline_hex)])[0] - a))
+
+
+def new_threads(shades, palette_hex):
+    """how many outline threads of shade_map are not threads of the design already"""
+    return len({v for v in shades.values() if v not in set(palette_hex)})
+
+
 def darker(rgb, amount=DARKER_L):
     """a deeper shade of a thread colour: lower lightness, a little more colour"""
     lab = common.rgb_to_lab([rgb])[0]
@@ -214,6 +285,11 @@ def build(args, rgb, mask_f, palette_hex, cuts=0, rank=None, hides=None, starts=
         c = min(max(int(round(x * ppmm_l)), 0), lbl.shape[1] - 1)
         return int(lbl[r, c])
     parts = split_by_colour(g['G'], colour_at, len(palette_hex))
+    # colours whose outlines share one thread: sewn together in one go, at the colour given
+    for c, t in (getattr(args, 'outline_merge', None) or {}).items():
+        if t != c and c in parts and t in parts:
+            parts[t] = nx.compose(parts[t], parts[c])
+            parts[c] = nx.MultiGraph()
     # the trims left in the budget cut the longest visible bridges, wherever they are
     hides = hides or {}
     starts = starts or {}
@@ -228,10 +304,14 @@ def build(args, rgb, mask_f, palette_hex, cuts=0, rank=None, hides=None, starts=
     sh = g['mask'].shape
     drawn = np.full(sh, -1, np.int32)
     out = []
-    for j, c in enumerate(sorted(parts)):
+    for j, c in enumerate(range(len(palette_hex))):
         col = common.parse_hex(palette_hex[c])
         if tone == 'darker':
-            col = darker(col)
+            shades = getattr(args, 'outline_shades', None) or {}
+            col = common.parse_hex(shades[palette_hex[c]]) if palette_hex[c] in shades else darker(col)
+        if c not in parts or parts[c].number_of_edges() == 0:
+            out.append([col, None, [], {}, None])       # no lines (or sewn with another colour's)
+            continue
         a = argparse.Namespace(**vars(args)); a.bridge_cuts = per[c]
         pat, sp, st, _ = outlines.sew_graph(a, g, parts[c], thread=col, name='Outline ' + common.hex_color(col),
                                             hide=hides.get(c), start_xy=starts.get(c))
@@ -271,6 +351,8 @@ def append(args, pat, sp, ti, stats, rgb, mask_f, cuts=0):
     tot = dict(jumps=0, trims=0, total_mm=0.0, bridges=0, bridge_mm=0.0, double_mm=0.0, runs=0)
     lines_all = np.zeros(rgb.shape[:2], bool)
     for col, pat_o, sp_o, st_o, m in parts:
+        if pat_o is None:
+            continue
         while pat.stitches and (pat.stitches[-1][2] & pe.COMMAND_MASK) == pe.END:
             pat.stitches.pop()
         pat.add_command(pe.COLOR_CHANGE)
@@ -395,6 +477,20 @@ def sew_inside(args, pat, sp, ti, stats, rgb, mask_f, max_trims=0):
     # budget cuts long bridges
     cuts = max(0, max_trims - stats['jumps'] - (len(seen) if tone == 'same' else 0)) if max_trims else 0
     a = argparse.Namespace(**vars(args)); a.outline_match = tone
+    if tone == 'darker':
+        # areas whose outlines take the same thread share one thread change, right after the one
+        # of them sewn last (a line of an area is never covered by areas sewn later, see build)
+        shade = shade_map(seen)
+        anchor = {}
+        for h in seen:
+            v = shade[h]
+            if v not in anchor or last[h] > last[anchor[v]]:
+                anchor[v] = h
+        a.outline_merge = {c: seen.index(anchor[shade[h]]) for c, h in enumerate(seen)}
+        a.outline_shades = shade
+        stats['cross_threads'] = len(seen)
+        stats['outline_threads'] = len(set(shade.values()))
+        stats['outline_threads_new'] = new_threads(shade, seen)
     U = 10.0
     ox, oy = stats['width_mm'] / 2 + 1.0, stats['height_mm'] / 2 + 1.0
     # crosses (cross-outline): a long bridge or the way from the crosses to the outline runs
@@ -412,9 +508,8 @@ def sew_inside(args, pat, sp, ti, stats, rgb, mask_f, max_trims=0):
             if ends:
                 starts[c] = (ends[-1][0] / U + ox, ends[-1][1] / U + oy)
     parts = build(a, rgb, mask_f, seen, cuts, rank=rank, hides=hides, starts=starts)
-    shade = {common.hex_color(darker(common.parse_hex(h)) if tone == 'darker' else common.parse_hex(h)): h
-             for h in seen}
-    by_hex = {shade[common.hex_color(col)]: (pat_o, sp_o, st_o, m, col) for col, pat_o, sp_o, st_o, m in parts}
+    # build gives one entry per colour of seen, in that order
+    by_hex = {seen[j]: (pat_o, sp_o, st_o, m, col) for j, (col, pat_o, sp_o, st_o, m) in enumerate(parts)}
     tot = dict(jumps=0, trims=0, total_mm=0.0, bridges=0, bridge_mm=0.0, double_mm=0.0, runs=0)
     lines_all = np.zeros(rgb.shape[:2], bool)
     # palette entry of each colour for the preview (the last one of that colour)
@@ -431,8 +526,12 @@ def sew_inside(args, pat, sp, ti, stats, rgb, mask_f, max_trims=0):
         h = hexes[bi]
         if h in by_hex and last.get(h) == bi:
             pat_o, sp_o, st_o, m, col = by_hex.pop(h)
+            if pat_o is None:
+                continue
             body = [list(s_) for s_ in pat_o.stitches if (s_[2] & pe.COMMAND_MASK) != pe.END]
-            first = next(s_ for s_ in body if (s_[2] & pe.COMMAND_MASK) == pe.STITCH)
+            first = next((s_ for s_ in body if (s_[2] & pe.COMMAND_MASK) == pe.STITCH), None)
+            if first is None:
+                continue                # no lines of its own (sewn with another colour's outline)
             c_i = seen.index(h)
             path = None
             if tone == 'darker':
@@ -481,6 +580,8 @@ def sew_inside(args, pat, sp, ti, stats, rgb, mask_f, max_trims=0):
     if extra:
         _insert_threads(pat, sp, ti, stats, hexes, extra)
     for h, (pat_o, sp_o, st_o, m, _c) in by_hex.items():     # (a colour with no block of its own: not expected)
+        if pat_o is None:
+            continue
         new.append([0, 0, pe.COLOR_CHANGE])
         pat.add_thread({'color': common.rgb_int(common.parse_hex(h)), 'name': 'Outline', 'hex': h})
         body = [list(s_) for s_ in pat_o.stitches if (s_[2] & pe.COMMAND_MASK) != pe.END]

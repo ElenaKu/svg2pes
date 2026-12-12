@@ -1059,6 +1059,12 @@ function showStats() {
   else if (s.jumps === 0) msgs.push(['ok', `Done in ${fmt(result.secs, 0)} s. No jumps: everything is sewn in one continuous thread.`]);
   else msgs.push(['warn', `Done in ${fmt(result.secs, 0)} s. Jumps with trims: ${s.jumps}. They are shown as red dashes on the route.`]);
   for (const n of s.layer_notes || []) msgs.push(['ok', 'Layers: ' + esc(n)]);
+  if (s.outline_threads) {
+    const reuse = s.outline_threads - s.outline_threads_new;
+    msgs.push(['ok', `Threads: ${s.cross_threads} for the crosses + ${s.outline_threads_new} darker one(s) only for the outline`
+      + ` = ${s.cross_threads + s.outline_threads_new} spools` + (reuse ? ` (${reuse} outline thread(s) are threads of the crosses)` : '')
+      + `. Every colour's outline is sewn right after it, so the list of thread changes is longer and one spool can come up in it more than once.`]);
+  }
   if (s.budget_note) msgs.push(['ok', 'Fewer trims: ' + esc(s.budget_note) + '.']);
   if (s.chart) {
     if (s.chart_style && s.chart_style !== 'cross') msgs.push(['ok', `Chart ${s.chart[0]} × ${s.chart[1]} sewn in ${s.chart_style === 'satin' ? 'satin and tatami' : 'stem stitch with a light fill'}: one chart cell is ${fmt(s.chart_cell_mm, 2)} mm. Touching cells of one colour are merged into smooth areas; single cells are round dots.`]);
