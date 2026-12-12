@@ -40,6 +40,7 @@ import argparse
 import math
 import os
 import heapq
+import re
 
 import numpy as np
 from scipy import ndimage as ndi
@@ -58,7 +59,7 @@ import svg2pes
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('cross', 'cross_passes', 'cross_overlap', 'cross_spread', 'cross_underlay', 'cross_cover',
                 'cross_travel', 'cross_min_piece', 'cross_max_trims', 'cross_small_line',
-                'chart_colors', 'chart_region', 'chart_blends', 'chart.chart_erase', 'shades')
+                'chart_colors', 'chart_region', 'chart_blends', 'chart.chart_erase', 'shades', 'cross_as')
 # handfill options this mode uses too
 SHARED_DESTS = ('fills_layer', 'colors', 'min_area', 'grow', 'seed')
 OWN_COST = 0.2      # travel over crosses of the same colour (same holes) costs this per cell, under later colours 1
@@ -122,6 +123,14 @@ def add_arguments(ap):
                         'cN = thread colour N of the chart palette (0 = first, as python xsdpattern.py lists it). '
                         'Add /x (crosses), /l (back stitches) or /k (french knots), e.g. c3/l or 0,0,5,5/xk, '
                         'to erase only those; without it all three are erased. The website sets it with its chart editor')
+    g.add_argument('--cross-as', default='', metavar='ITEMS',
+                   help='fewer threads: sew a colour with another thread of the design, in a lighter kind of '
+                        'cross, so it needs no thread of its own. Items "#from=#to:style" separated by ";", '
+                        '#from = the colour (its design colour, as the thread list shows it), #to = the thread '
+                        'that sews it, style = full (a whole cross, the same look as #to), light (a whole cross, '
+                        'each arm covered half as often: a lighter tone of #to; crosses smaller than 2 mm are '
+                        'light already, then it is the same as full) or half (a half cross "/", only one leg: '
+                        'lighter still). E.g. "#f4a0b0=#e03050:half". The website sets it from the thread colours')
     g.add_argument('--cross-max-trims', type=int, default=10,
                    help='at most this many jumps with trims inside the colours: when there are more, '
                         'the hidden travel gets longer (up to 4x --cross-travel), then small pieces are '
@@ -188,6 +197,40 @@ def cell_corners(i, j):
 
 # kind of a cell in a part of a design sewn in several hoopings (hooping.py):
 FULL, FWD, BACK = 0, 1, 2   # whole cross; only the bottom "/" leg; only the top "\\" leg
+# a half cross "/" on purpose (--cross-as half: a lighter look of a thread): sewn like FWD, but
+# it is all there is of that cross, so travel may run only along its "/" leg, which covers it
+HALF = 3
+SEAM = (FWD, BACK)
+CROSS_AS_STYLES = ('full', 'light', 'half')
+
+
+def parse_cross_as(text):
+    """--cross-as "#from=#to:style;..." -> {'#from': ('#to', style)} (lower case hex)"""
+    out = {}
+    for item in str(text or '').replace(',', ';').split(';'):
+        item = item.strip()
+        if not item:
+            continue
+        m = re.fullmatch(r'(#?[0-9a-fA-F]{6})\s*=\s*(#?[0-9a-fA-F]{6})\s*(?::\s*(\w+))?', item)
+        if not m:
+            raise SystemExit(f'--cross-as: cannot read "{item}" (want #from=#to:style)')
+        a, b, st = m.group(1), m.group(2), (m.group(3) or 'full').lower()
+        if st not in CROSS_AS_STYLES:
+            raise SystemExit(f'--cross-as: style must be one of {", ".join(CROSS_AS_STYLES)}, not "{st}"')
+        a, b = '#' + a.lstrip('#').lower(), '#' + b.lstrip('#').lower()
+        if a != b:
+            out[a] = (b, st)
+    # a chain (a -> b, b -> c): a goes straight to c, with the lighter of the styles
+    for a in list(out):
+        b, st = out[a]
+        seen = {a}
+        while b in out and b not in seen:
+            seen.add(b)
+            b2, st2 = out[b]
+            st = max(st, st2, key=CROSS_AS_STYLES.index)
+            b = b2
+        out[a] = (b, st)
+    return {a: v for a, v in out.items() if v[0] != a}
 
 
 def cell_sequence(i, j, e, passes, kind=FULL, underlay=False, spread=False):
@@ -204,7 +247,7 @@ def cell_sequence(i, j, e, passes, kind=FULL, underlay=False, spread=False):
     belongs to (see cell_offsets), 0 for everything else."""
     tl, tr, bl, br = cell_corners(i, j)
     c = (2 * i + 1, 2 * j + 1)
-    if kind != FULL:
+    if kind != FULL:                        # FWD, BACK, HALF: one leg back and forth
         e2 = {bl: tr, tr: bl, tl: br, br: tl}[e]
         seq = [e, e2, e, e2, e] if passes == 4 else [e, e2, e]
         return seq, [0] * len(seq)
@@ -275,7 +318,7 @@ def corner_ok(kinds, i, j, p):
     if k == FULL:
         return True
     tl, tr, bl, br = cell_corners(i, j)
-    return p in ((bl, tr) if k == FWD else (tl, br))
+    return p in ((bl, tr) if k in (FWD, HALF) else (tl, br))
 
 
 def cell_entries(kinds, i, j):
@@ -352,11 +395,20 @@ def sew_piece(own, done, start, entry, passes, kinds=None, geo=None, offs=None, 
     return out
 
 
-def hidden_path(p, cost, targets, budget, kinds=None):
+# a step along a cell edge between two half crosses of the thread (see hidden_path): "/" legs
+# never share a hole with the next row of "/", so a field of half crosses needs a short step
+# from one diagonal to the next. It shows a little (one pass, one cell long), so it costs more
+# than hidden travel but it is far better than a trim
+EDGE_COST = 1.5
+
+
+def hidden_path(p, cost, targets, budget, kinds=None, edge_ok=None):
     """Cheapest walk from grid corner p to a corner in `targets`, moving corner ->
     centre -> corner through cells with a finite cost[row, col] (cells of crosses
     sewn later, which cover the thread, and crosses of this colour already sewn,
     where the thread lies in the same holes). Total cost at most `budget`.
+    edge_ok: cells (bool rows x cols) whose edges may be followed too: a step from a grid corner
+    to the next one along an edge both of whose cells are in edge_ok (half crosses, EDGE_COST).
     Returns the points after p, or None."""
     if budget <= 0:
         return None
@@ -372,8 +424,26 @@ def hidden_path(p, cost, targets, budget, kinds=None):
             path = [a]
             while prev[path[-1]] is not None:
                 a2, centre = prev[path[-1]]
-                path += [centre, a2]
+                path += [centre, a2] if centre is not None else [a2]
             return path[::-1][1:]
+        if edge_ok is not None:
+            x, y = a
+            for dx, dy in ((2, 0), (-2, 0), (0, 2), (0, -2)):
+                b = (x + dx, y + dy)
+                # the two cells on either side of the edge a-b
+                if dx:
+                    i = min(x, b[0]) // 2
+                    sides = ((i, y // 2 - 1), (i, y // 2))
+                else:
+                    j = min(y, b[1]) // 2
+                    sides = ((x // 2 - 1, j), (x // 2, j))
+                if not all(0 <= i_ < cols and 0 <= j_ < rows and edge_ok[j_, i_] for i_, j_ in sides):
+                    continue
+                nd = d + EDGE_COST
+                if nd <= budget + 1e-9 and nd < best.get(b, math.inf):
+                    best[b] = nd
+                    prev[b] = (a, None)
+                    heapq.heappush(heap, (nd, b))
         for i, j in cells_at(a, rows, cols):
             w = cost[j, i]
             if not np.isfinite(w):
@@ -381,7 +451,8 @@ def hidden_path(p, cost, targets, budget, kinds=None):
             ends = cell_corners(i, j)
             if kinds is not None and kinds[j, i] != FULL:
                 # a half cross on a hooping seam: travel only along its other leg, which the other
-                # hooping sews on top ("\\" of a "/" cell) or which is sewn already ("/" of a "\\" cell)
+                # hooping sews on top ("\\" of a "/" cell) or which is sewn already ("/" of a "\\" cell);
+                # a half cross on purpose (HALF): only along its one leg "/", the only cover there is
                 tl, tr, bl, br = ends
                 ends = (tl, br) if kinds[j, i] == FWD else (bl, tr)
                 if a not in ends:
@@ -486,7 +557,8 @@ def colour_route(cells, colour, later, pos, passes, budget, kinds=None, geo=None
     travel crosses a half cross only along its other leg (see hidden_path)."""
     rows, cols = cells.shape
     own = cells == colour if own is None else own
-    half = np.zeros(cells.shape, bool) if kinds is None else kinds != FULL
+    half = np.zeros(cells.shape, bool) if kinds is None else np.isin(kinds, SEAM)
+    edge_ok = None if kinds is None or not (own & (kinds == HALF)).any() else own & (kinds == HALF)
     done = np.zeros_like(own)
     comp, n = ndi.label(own, structure=np.ones((3, 3), int))
 
@@ -514,7 +586,7 @@ def colour_route(cells, colour, later, pos, passes, budget, kinds=None, geo=None
         path = None
         if piece is not None and budget > 0:
             cost = np.where(half & (cells >= 0), 1.0, np.where(later, 1.0, np.where(done, OWN_COST, np.inf)))
-            path = hidden_path(pos, cost, corners_of(own & ~done), budget, kinds)
+            path = hidden_path(pos, cost, corners_of(own & ~done), budget, kinds, edge_ok)
         if path:
             piece += [(q, 'travel', (0.0, 0.0)) for q in path]
             entry = path[-1]
@@ -794,9 +866,13 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
     blends: {colour: [(rgb, name), ...]} colours that are blends (two threads in one needle
     in hand embroidery, or a colour made of two kept threads, see shades.py): their crosses
     are sewn by each thread with 2 passes, so both threads show in every cross. Every thread
-    is sewn once, its plain crosses and its blend shares together."""
+    is sewn once, its plain crosses and its blend shares together.
+    args.cross_as (--cross-as): colours sewn by another thread, as whole crosses, light crosses
+    (2 passes) or half crosses "/" (HALF), in the same go as that thread's own crosses: no stop."""
     blends = blends or {}
     palette = [tuple(int(v) for v in p) for p in palette]
+    subs = parse_cross_as(getattr(args, 'cross_as', ''))
+    sub_rgb = {a: tuple(int(b[i:i + 2], 16) for i in (1, 3, 5)) for a, (b, _) in subs.items()}
     lab = common.rgb_to_lab(np.array(palette, float))
     max_trims = int(getattr(args, 'cross_max_trims', 0) or 0)
     min_piece = int(args.cross_min_piece)
@@ -837,17 +913,39 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
             elif name and not th_name[th_of[rgb]]:
                 th_name[th_of[rgb]] = name
             return th_of[rgb]
+        # --cross-as: a colour sewn by another thread (its crosses join that thread's), lighter
+        sub_of = {}                     # colour -> (thread rgb, style)
+        thread_hex = {}                 # colour -> hex of the thread that sews it (plain colours)
         for c in present:
-            for rgb, name in (blends[c] if c in blends else [(palette[c], None)]):
+            if c in blends:
+                rec = [(sub_rgb.get(common.hex_color(rgb), rgb), name) for rgb, name in blends[c]]
+                if len({tuple(r) for r, _ in rec}) == 1:     # both threads of the blend are now one
+                    rec = rec[:1]
+            elif common.hex_color(palette[c]) in subs:
+                h = common.hex_color(palette[c])
+                sub_of[c] = (sub_rgb[h], subs[h][1])
+                rec = [(sub_rgb[h], None)]
+            else:
+                rec = [(palette[c], None)]
+            for rgb, name in rec:
                 cols_of[thread(rgb, name)].append(c)
-        shared = np.isin(cells, [c for c in present if c in blends])
+            thread_hex[c] = common.hex_color(rec[0][0])
+        shared = np.isin(cells, [c for c in present if c in blends and len(blends[c]) > 1])
+        light = np.isin(cells, [c for c, (_, st) in sub_of.items() if st == 'light'])
+        kinds_t = kinds
+        halfs = np.isin(cells, [c for c, (_, st) in sub_of.items() if st == 'half'])
+        if halfs.any():
+            kinds_t = np.zeros(cells.shape, np.int8) if kinds is None else kinds.copy()
+            kinds_t[halfs & (kinds_t == FULL)] = HALF       # a seam half stays a seam half
         # a blend: each of its threads sews the whole cross with 2 passes (the same thread as a plain
-        # cross with 4), so the cross is as full as a plain one and both colours show
+        # cross with 4), so the cross is as full as a plain one and both colours show;
+        # a light cross (--cross-as light) also has 2 passes, in one thread: a lighter tone of it
         masks = {}
 
         def thread_args(t, own):
-            pp = np.where(shared & own, 2, passes) if (shared & own).any() else passes
-            return lambda later: (pp, kinds)
+            thin = (shared | light) & own
+            pp = np.where(thin, min(2, passes) if np.isscalar(passes) else 2, passes) if thin.any() else passes
+            return lambda later: (pp, kinds_t)
         for t in range(len(th_rgb)):
             own = np.isin(cells, cols_of[t])
             masks[t] = (own, thread_args(t, own))
@@ -864,7 +962,7 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
             needs[t] = needs.get(t, frozenset()) | frozenset(ts)
         budget = travel_mm / (cell * math.sqrt(2))     # in cells crossed under later colours
         order = colour_order(cells, sorted(range(len(th_rgb)), key=lambda t: -th_lab[t][0]), passes, budget,
-                             kinds=kinds, needs=needs, masks=masks)
+                             kinds=kinds_t, needs=needs, masks=masks)
         # (colour, thread rgb, thread name, pieces, kind): kind 'cross' (pieces of (corner, kind))
         # or 'line' (back stitches of the colour right after its crosses, pieces of (x, y) mm)
         blocks, pos = [], None
@@ -892,8 +990,13 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
         if max_trims <= 0 or trims <= max_trims:
             break
     # for a layer sewn on top (cross-outline): where its travel can hide under these crosses
-    args.cross_grid = dict(cells=cells, order=list(order), gx=gx, gy=gy, cell=cell, kinds=kinds,
-                           hexes=[common.hex_color(p) for p in palette])
+    # order and hexes per colour of the grid: the colours of each thread in sewing order, and the
+    # thread that sews each colour (another one for --cross-as colours)
+    c_order = []
+    for t in order:
+        c_order += [c for c in cols_of[t] if c not in c_order]
+    args.cross_grid = dict(cells=cells, order=c_order, gx=gx, gy=gy, cell=cell, kinds=kinds_t,
+                           hexes=[thread_hex.get(c, common.hex_color(p)) for c, p in enumerate(palette)])
     cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
     U = 10.0
     pat = pe.EmbPattern()
@@ -983,8 +1086,14 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
         e['crosses'] += n; e['area_mm2'] = round(e['crosses'] * cell * cell, 1); e['runs'] += len(pieces)
         if (shared & masks[c][0]).any():
             e['blend'] = True
+        also = [dict(hex=common.hex_color(palette[d]), style=sub_of[d][1], crosses=int((cells == d).sum()))
+                for d in cols_of[c] if d in sub_of]
+        if also:
+            e.setdefault('sews_also', []).extend(a_ for a_ in also if a_ not in e.get('sews_also', []))
         stats['runs'] += len(pieces)
     stats['blends'] = len([c for c in blends if (cells == c).any()])
+    if sub_of:
+        stats['cross_as'] = len(sub_of)
     extra = [(b[0], b[3]) for b in blocks if b[4] == 'line']
     stats['back_stitches'] = len(lines)
     stats['knots'] = len(knots)
@@ -998,7 +1107,8 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
     lbl = np.where(ok, cells[np.clip(yy, 0, cells.shape[0] - 1)][:, np.clip(xx, 0, cells.shape[1] - 1)], -1)
     rgb = np.full((h, w, 3), 255, np.uint8)
     for c in present:
-        rgb[lbl == c] = palette[c]       # a blend shows its mixed colour
+        # a blend shows its mixed colour, a --cross-as colour the thread that sews it
+        rgb[lbl == c] = sub_of[c][0] if c in sub_of else palette[c]
     if extra:
         import cv2
         for c, pieces in extra:

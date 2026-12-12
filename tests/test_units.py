@@ -126,6 +126,32 @@ def test_each_thread_is_sewn_once_with_blends():
     assert sorted(p['crosses'] for p in st['palette']) == [12, 12]
 
 
+def test_cross_as_sews_a_colour_with_another_thread():
+    """--cross-as: a colour given up is sewn by another thread (light or half crosses), no own stop"""
+    import argparse
+    import numpy as np
+    import crossstitch
+    assert crossstitch.parse_cross_as('#EE8FAB=#d51542:half; a0a0a0=#b0b0b0') == {
+        '#ee8fab': ('#d51542', 'half'), '#a0a0a0': ('#b0b0b0', 'full')}
+    cells = np.array([[0, 0, 0, 1, 1, 1]] * 3)
+    pal = [(238, 143, 171), (213, 21, 66)]
+
+    def sew(cross_as):
+        a = argparse.Namespace(cross_max_trims=10, cross_min_piece=1, cross_travel=10.0, cross_as=cross_as)
+        pat, _, _, st, _, _ = crossstitch.sew_cells(a, cells, pal, 2.0, 4, 6.0, 1.0, 1.0, 12.0, 6.0, (50, 86),
+                                                    keep_crosses=True)
+        return sum(1 for s_ in pat.stitches if s_[2] == 0), st
+    n_full, st0 = sew('')
+    assert st0['colors'] == 2
+    for style in ('full', 'light', 'half'):
+        n, st = sew(f'#ee8fab=#d51542:{style}')
+        assert st['colors'] == 1 and st['cross_as'] == 1
+        assert st['palette'][0]['crosses'] == 18
+        assert st['palette'][0]['sews_also'][0]['style'] == style
+        if style != 'full':
+            assert n < n_full          # fewer stitches: a lighter look
+
+
 def test_random_satin():
     import numpy as np
     import randsatin
