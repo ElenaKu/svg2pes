@@ -641,3 +641,10 @@ def test_fabric_dark():
     import common
     assert not common.fabric_dark('light') and common.fabric_dark('dark')
     assert common.fabric_dark('#1e2634') and not common.fabric_dark('#f4efe6')
+
+
+def test_dark_fabric_makes_dark_outline_cream():
+    import common
+    assert common.outline_for_fabric('#3b3230', 'dark') == common.CREAM
+    assert common.outline_for_fabric('#3b3230', 'light') == '#3b3230'
+    assert common.outline_for_fabric('#c03040', 'dark') == '#c03040'     # a colour that shows stays

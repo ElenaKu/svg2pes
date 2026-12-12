@@ -81,3 +81,17 @@ def fabric_dark(fabric):
         return float(rgb_to_lab(np.array([parse_hex(f)], float))[0][0]) < 50
     except (ValueError, TypeError):
         raise SystemExit(f'--fabric: light, dark or #rrggbb, not {fabric!r}')
+
+
+CREAM = '#efe6d2'     # outline thread on dark fabric
+
+
+def outline_for_fabric(colour, fabric):
+    """--fabric dark: a dark outline thread (L* under 40) would vanish on dark fabric; it becomes cream"""
+    if not colour or not fabric_dark(fabric):
+        return colour
+    try:
+        dark = float(rgb_to_lab(np.array([parse_hex(colour)], float))[0][0]) < 40
+    except (ValueError, TypeError):
+        return colour
+    return CREAM if dark else colour

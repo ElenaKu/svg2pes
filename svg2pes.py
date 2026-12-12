@@ -33,6 +33,7 @@ import os
 
 import pyembroidery as pe
 
+import common
 import fills
 import layers
 import outlines
@@ -99,7 +100,7 @@ def build_parser():
     ap.add_argument('--fabric', default='light',
                     help='fabric the design is sewn on: light (default), dark, or its colour as #rrggbb. '
                          'On light fabric white areas of the drawing are paper and are left bare; on dark '
-                         'fabric they are sewn in white thread')
+                         'fabric they are sewn in white thread, and a dark outline thread becomes cream')
     ap.add_argument('--drop-short', type=float, default=0.0,
                     help='at the end, leave out every needle point that would make a stitch '
                          'shorter than this, mm (the first and last point of every run stay). 0.8 = no tiny '
@@ -260,6 +261,7 @@ def convert(svg_path, **options):
                                      opts['outline_source'])
     try:
         import sketchprep
+        opts['outline_color'] = common.outline_for_fabric(opts.get('outline_color'), opts.get('fabric'))
         clean, rep = sketchprep.clean_for(opts, src)
         if clean:
             if tmp:
@@ -395,6 +397,8 @@ def _main(args):
             args.size = hooping.fit_size(args, args.input, args.fit_hoop)
             print(f'--fit-hoop {args.fit_hoop}: size {args.size:.1f} mm on the long side')
         import sketchprep
+        args.outline_color = common.outline_for_fabric(getattr(args, 'outline_color', None),
+                                                       getattr(args, 'fabric', 'light'))
         clean, rep = sketchprep.clean_for(args, args.input)
         if clean:
             print(f'--clean-svg: {rep}')
