@@ -48,6 +48,7 @@ class UserError(Exception):
 HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
           'hoop', 'fit_hoop',   # the hoop comes from the page's hoop picker; fit_hoop is CLI only
           'cf_pack', 'cf_formats', 'cf_title',   # the page has its own Creative Fabrica pack panel
+          'thread_order',   # the page changes the sewing order of the result (reorder)
           'style'}  # the page sets a style's options itself (style cards, presets.py)
 # shown at the top of the form under the style cards, in this order: what every style needs
 # (the size, the hoop, how many threads). Everything else, the mode included, is fine-tuning
@@ -812,6 +813,26 @@ def recolour(req):
     except (KeyError, TypeError, ValueError) as e:
         raise UserError(400, f'Could not change the colours: {e}')
     return {'pes': base64.b64encode(data).decode(), 'threads': _jsonable(th)}
+
+
+def reorder(req):
+    """sew the thread colours of a finished design in another order (sewingorder.py):
+    req {pes (base64), order [thread indices of this PES, first sewn first], base [place of
+    each thread of this PES in the order of the conversion], threads (brand)}.
+    Returns {pes (base64), threads (stats thread list), report {exposed_mm, buried_mm,
+    exposed {new index: mm}, buried {..}, trims_before, trims, base (for the new PES)}}"""
+    import sewingorder
+    brand = str(req.get('threads') or 'design')
+    if brand != 'design':
+        import threads as thr
+        if brand not in thr.BRANDS:
+            raise UserError(400, f'Unknown thread brand {brand}')
+    try:
+        data, th, rep = sewingorder.reorder(base64.b64decode(req['pes']), list(req['order']),
+                                            req.get('base'), brand)
+    except (KeyError, TypeError, ValueError) as e:
+        raise UserError(400, f'Could not change the sewing order: {e}')
+    return {'pes': base64.b64encode(data).decode(), 'threads': _jsonable(th), 'report': _jsonable(rep)}
 
 
 def export(req):

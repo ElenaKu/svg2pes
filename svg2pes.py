@@ -141,6 +141,8 @@ def build_parser():
     budget.add_arguments(ap)
     import cfpack
     cfpack.add_arguments(ap)
+    import sewingorder
+    sewingorder.add_arguments(ap)
     return ap
 
 
@@ -149,7 +151,7 @@ def default_options():
     ap = build_parser()
     return {a.dest: a.default for a in ap._actions
             if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format', 'style',
-                              'fit_hoop', 'cf_pack', 'cf_formats', 'cf_title')}
+                              'fit_hoop', 'cf_pack', 'cf_formats', 'cf_title', 'thread_order')}
 
 
 # output file suffix of each --mode (command line, when no output name is given)
@@ -307,6 +309,11 @@ def main():
     finally:
         if shape_tmp:
             os.remove(shape_tmp)
+    if args.thread_order:
+        if args.hoopings or args.tiles:
+            raise SystemExit('--thread-order works on a design in one hooping: leave out --hoopings / --tiles')
+        import sewingorder
+        sewingorder.run_cli(args.output, args.thread_order, args.threads)
     if args.format != 'pes' and not args.hoopings and not args.tiles:
         out = want if want and os.path.splitext(want)[1].lower() == '.' + args.format else None
         print(f'{args.format.upper()}: {pesio.export_file(args.output, args.format, out)}')

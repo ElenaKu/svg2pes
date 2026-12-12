@@ -399,6 +399,10 @@ Works in every mode and with `--hoopings` (the plan lists the threads of each pa
 nearest colour of its own Brother chart, so use the printed list. The colour values are screen
 approximations from the Ink/Stitch thread palettes (GPL-3.0): check a real shade card before buying.
 
+## Sewing order of the thread colours (`--thread-order` option)
+
+The converter chooses the order of the colours itself (fills first, outlines last, and it hides some thread moves under colours sewn later). To sew them in another order: `--thread-order "#000000,3"` names threads by number (as the converter lists them) or by colour; those are sewn first, in that order, and the others follow in their own order. The stitches of every colour stay exactly as they were, so the trims do not change; the program warns when lines or thread moves that a later colour covered now lie on top, and when lines are now sewn first and covered by a fill or crosses (`sewingorder.py`). On the website: under the result, **Thread colours → Change sewing order…**, move colours with the arrows, then **Sew in this order** (**Original order** puts it back). The order is kept for the drawing when you convert it again with other settings, and it works for an opened PES file too. Not for designs in several hoopings or squares.
+
 ## Other machine formats (`--format` option)
 
 Every mode makes a PES first; `--format` rewrites it for another machine brand (with pyembroidery,

@@ -68,6 +68,7 @@ const api = BROWSER ? {
   async view(f) { return wcall('view', { pes: new Uint8Array(await f.arrayBuffer()) }); },
   async export(req) { return wcall('export', { req }); },
   async recolour(req) { return wcall('recolour', { req }); },
+  async reorder(req) { return wcall('reorder', { req }); },
   async cfpack(f, req) { return wcall('cfpack', { svg: await fileData(f), req }); },
 } : {
   async options() { return (await fetch('api/options')).json(); },
@@ -83,6 +84,7 @@ const api = BROWSER ? {
   async view(f) { const fd = new FormData(); fd.append('file', f); return post('api/view', fd); },
   async export(req) { return postJson('api/export', req); },
   async recolour(req) { return postJson('api/recolour', req); },
+  async reorder(req) { return postJson('api/reorder', req); },
   async cfpack(f, req) {
     const fd = new FormData(); fd.append('file', f); fd.append('req', JSON.stringify(req));
     return post('api/cfpack', fd);
@@ -538,7 +540,7 @@ async function inspect(fresh) {
 // and colour count are worked out again from what is left.
 let origFile = null, svgText = null, svgGone = null, svgStyle = null, chartData = null, chartState = null, chartErase = '';
 function editReset(f) {
-  origFile = f; colourSwaps = {}; svgText = null; svgGone = null; svgStyle = null; tapEnd(); if (tapShapes) tapShapes.host.remove(); tapShapes = null; tapText = null; tapImg = null; chartData = null; chartState = null; chartErase = '';
+  origFile = f; colourSwaps = {}; colourOrder = null; orderEdit = null; svgText = null; svgGone = null; svgStyle = null; tapEnd(); if (tapShapes) tapShapes.host.remove(); tapShapes = null; tapText = null; tapImg = null; chartData = null; chartState = null; chartErase = '';
   editShown(false);
 }
 function editShown(on) {
@@ -1042,7 +1044,7 @@ function showStats() {
     [`${fmt(bw)} × ${fmt(bh)}`, 'size, mm'],
     ...(s.crosses ? [[int(s.crosses), `crosses of ${fmt(s.cross_mm)} mm, grid ${s.grid[0]} × ${s.grid[1]}`]] : []),
     s.crosses ? [fmt(s.travel_mm / 10, 0), 'travel between pieces, cm, all of it hidden under crosses']
-      : [fmt(s.travel_mm / 10, 0), `travel, cm (${fmt((s.travel_hidden_mm || 0) / 10, 0)} of it under later colours)`],
+      : [fmt(s.travel_mm / 10, 0), (result.orderReport ? 'travel, cm (in the order of the conversion)' : `travel, cm (${fmt((s.travel_hidden_mm || 0) / 10, 0)} of it under later colours)`)],
     [`${fmt(s.min_len)} / ${fmt(s.median_len)} / ${fmt(s.max_len)}`, 'stitch min / median / max, mm'],
     [`≈ ${Math.max(1, Math.round(minutes))} min`, 'sewing time (600 st/min)'],
   ] : [
@@ -1101,10 +1103,16 @@ function colourStart() {
   if (!colourUsable()) { showColours(); return; }
   result.origHex = result.stats.threads.map(t => lc(t.hex));
   result.origDesign = result.stats.threads.map(t => lc(t.design || t.hex));
+  result.base = result.origHex.map((h, i) => i);   // place of each thread in the order of the conversion
+  result.orderReport = null; orderEdit = null;
   const want = {};
   if (!result.viewed) result.origHex.forEach((h, i) => { if (colourSwaps[h] && colourSwaps[h] !== h) want[i] = colourSwaps[h]; });
   showColours();
   if (Object.keys(want).length) setColours(want, true);
+  if (!result.viewed && colourOrder) {               // the sewing order chosen for this drawing before
+    const order = orderAgain(colourOrder);
+    if (order.some((b, i) => b !== i)) setOrder(order, true);
+  }
 }
 function previewColours(idx, hex) {          // the preview only, while the picker is open
   const P = result.path;
@@ -1148,8 +1156,9 @@ function showColours() {
   const th = result.stats.threads, groups = new Map();
   th.forEach((t, i) => { const h = lc(t.hex); if (!groups.has(h)) groups.set(h, []); groups.get(h).push(i); });
   box.style.display = '';
-  box.innerHTML = `<div class="colhead"><b>Thread colours</b><span class="hint">Tap a colour to change it.</span></div><div class="colrow"></div>`
-    + `<div class="hint" id="colourNote"></div>`;
+  if (orderEdit) { orderUI(box, th); return; }
+  box.innerHTML = `<div class="colhead"><b>Thread colours</b><span class="hint">In sewing order. Tap a colour to change it.</span></div><div class="colrow"></div>`
+    + `<div class="hint" id="colourNote"></div>` + orderReportHtml();
   const row = box.querySelector('.colrow');
   for (const [h, idx] of groups) {
     const t = th[idx[0]];
@@ -1176,6 +1185,128 @@ function showColours() {
     };
     row.appendChild(b);
   }
+  if (groups.size > 1) {
+    const b = document.createElement('button');
+    b.className = 'small'; b.type = 'button'; b.id = 'orderBtn'; b.textContent = '⇄ Change sewing order…';
+    b.title = 'Choose which thread colour the machine sews first, second and so on';
+    b.onclick = () => { orderEdit = [...groups.keys()]; showColours(); };
+    row.appendChild(b);
+  }
+  if (result.base && result.base.some((v, i) => v !== i)) {
+    const b = document.createElement('button');
+    b.className = 'small'; b.type = 'button'; b.textContent = 'Original order';
+    b.title = 'Sew the threads in the order of the conversion again';
+    b.onclick = () => { const back = result.base.map((v, i) => i).sort((a, c) => result.base[a] - result.base[c]); setOrder(back); };
+    row.appendChild(b);
+  }
+}
+
+// ------------------------------------------------------------------ sewing order of the threads
+// "Change sewing order": move a colour earlier or later, then the PES is written again with the
+// colour blocks in that order (web/core.reorder -> sewingorder.py: the stitches of every colour
+// stay as they are, so trims do not change). The page warns when lines or travel stitches that a
+// later colour covered now show on top, or when lines now get sewn over by a fill.
+// colourOrder: the colours as converted (origHex), in the chosen order, kept for the file.
+let colourOrder = null, orderEdit = null;      // orderEdit: colour groups (hex) while arranging them
+function orderAgain(keys) {                    // block order for this result from a remembered colour order
+  const oh = result.origHex, groups = new Map();
+  oh.forEach((h, i) => { if (!groups.has(h)) groups.set(h, []); groups.get(h).push(i); });
+  const known = keys.filter(h => groups.has(h));
+  let k = 0;
+  const seq = [...groups.keys()].map(h => known.includes(h) ? known[k++] : h);   // unknown colours keep their place
+  return seq.flatMap(h => groups.get(h));
+}
+function orderUI(box, th) {
+  const groups = new Map();
+  th.forEach((t, i) => { const h = lc(t.hex); if (!groups.has(h)) groups.set(h, []); groups.get(h).push(i); });
+  orderEdit = orderEdit.filter(h => groups.has(h)).concat([...groups.keys()].filter(h => !orderEdit.includes(h)));
+  box.innerHTML = `<div class="colhead"><b>Sewing order</b><span class="hint">Move a colour with the arrows: number 1 is sewn first.</span></div>`
+    + `<ol class="orderList">${orderEdit.map((h, i) => {
+      const idx = groups.get(h), t = th[idx[0]];
+      const name = [t.number, t.name].filter(Boolean).join(' ') || h;
+      return `<li><span class="onum">${i + 1}</span><span class="colsw" style="background:${h}"></span>`
+        + `<span class="oname">${esc(name)}${idx.length > 1 ? ` <span class="hint">(${idx.length} parts)</span>` : ''}</span>`
+        + `<button type="button" class="small" data-up="${i}" ${i ? '' : 'disabled'} aria-label="Sew earlier" title="Sew earlier">↑</button>`
+        + `<button type="button" class="small" data-down="${i}" ${i < orderEdit.length - 1 ? '' : 'disabled'} aria-label="Sew later" title="Sew later">↓</button></li>`;
+    }).join('')}</ol>`
+    + `<div class="hint">Colours sewn later lie on top. Outlines usually go last; the converter hides some thread moves under colours sewn after them.</div>`
+    + `<div class="colrow"><button type="button" id="orderApply">Sew in this order</button><button type="button" class="small" id="orderCancel">Cancel</button></div>`;
+  const move = (i, d) => { const o = orderEdit; [o[i], o[i + d]] = [o[i + d], o[i]]; showColours(); };
+  box.querySelectorAll('[data-up]').forEach(b => b.onclick = () => move(+b.dataset.up, -1));
+  box.querySelectorAll('[data-down]').forEach(b => b.onclick = () => move(+b.dataset.down, 1));
+  $('orderCancel').onclick = () => { orderEdit = null; showColours(); };
+  $('orderApply').onclick = () => {
+    const order = orderEdit.flatMap(h => groups.get(h));
+    orderEdit = null;
+    if (order.every((b, i) => b === i)) { showColours(); return; }
+    setOrder(order);
+  };
+}
+function orderReportHtml() {
+  const rep = result.orderReport;
+  if (!rep) return '';
+  const th = result.stats.threads, who = m => Object.entries(m || {}).filter(([, v]) => v >= 2)
+    .map(([i, v]) => `<span class="sw" style="background:${th[i] ? th[i].hex : '#000'}"></span> ${(v / 10).toFixed(1)} cm`).join(', ');
+  const out = [`Sewing order changed. Trims stay the same (${rep.trims}): every colour keeps its own stitches.`];
+  if (rep.exposed_mm >= 10) out.push(`<b>Check:</b> about ${(rep.exposed_mm / 10).toFixed(1)} cm of lines and thread moves that a later colour covered now lie on top and may show (${who(rep.exposed)}). Look at it in the Route view, or sew that colour later again.`);
+  if (rep.buried_mm >= 10) out.push(`<b>Check:</b> about ${(rep.buried_mm / 10).toFixed(1)} cm of lines are now sewn first and covered by a fill or crosses sewn later (${who(rep.buried)}).`);
+  if (rep.exposed_mm < 10 && rep.buried_mm < 10) out.push('Nothing that was hidden comes to the top.');
+  return `<div class="orderRep ${rep.exposed_mm >= 10 || rep.buried_mm >= 10 ? 'warn' : ''}">${out.join('<br>')}</div>`;
+}
+function reorderPath(P, order, groupOf) {      // the preview path in the new sewing order
+  if (!P || !P.c) return;
+  const perBlock = P.palette && P.palette.length === order.length;
+  const runs = [];
+  for (let i = 0; i < P.x.length; i++) {
+    if (!runs.length || P.c[i] !== P.c[runs[runs.length - 1].s]) runs.push({ s: i, e: i + 1 });
+    else runs[runs.length - 1].e = i + 1;
+  }
+  const seq = [], used = new Set();
+  if (perBlock) {
+    for (const b of order) runs.forEach((r, ri) => { if (P.c[r.s] === b && !used.has(ri)) { used.add(ri); seq.push(ri); } });
+  } else {
+    const keys = []; for (const b of order) { const g = groupOf(b); if (!keys.includes(g)) keys.push(g); }
+    for (const g of keys) runs.forEach((r, ri) => { if (lc(P.palette[P.c[r.s]]) === g && !used.has(ri)) { used.add(ri); seq.push(ri); } });
+  }
+  runs.forEach((r, ri) => { if (!used.has(ri)) seq.push(ri); });
+  let KJ = P.kinds.indexOf('jump');
+  if (KJ < 0) { P.kinds.push('jump'); KJ = P.kinds.length - 1; }
+  const KS = P.kinds.indexOf('start');
+  const nx = [], ny = [], nk = [], nc = [];
+  for (const ri of seq) {
+    const r = runs[ri];
+    for (let i = r.s; i < r.e; i++) {
+      nx.push(P.x[i]); ny.push(P.y[i]); nc.push(perBlock ? order.indexOf(P.c[i]) : P.c[i]);
+      nk.push(i === r.s && nk.length && P.k[i] !== KS ? KJ : P.k[i]);
+    }
+  }
+  if (perBlock) P.palette = order.map(b => P.palette[b]);
+  P.x = nx; P.y = ny; P.k = nk; P.c = nc;
+}
+function setOrder(order, quiet) {             // order: thread indices of the current file, first sewn first
+  const r = result;
+  colourQueue = colourQueue.then(async () => {
+    if (result !== r) return;
+    $('colourNote') && ($('colourNote').textContent = 'Changing the sewing order in the file…');
+    try {
+      const out = await api.reorder({ pes: r.pes, order, base: r.base, threads: colourBrand() });
+      if (result !== r) return;
+      const old = r.stats.threads, hexOf = b => lc(old[b].hex);
+      r.pes = out.pes;
+      r.stats.threads = order.map((b, i) => Object.assign({}, old[b], r.viewed ? {} : out.threads[i], { n: i + 1 }));
+      r.origHex = order.map(b => r.origHex[b]);
+      r.origDesign = order.map(b => r.origDesign[b]);
+      r.base = out.report.base;
+      reorderPath(r.path, order, hexOf);
+      r.orderReport = r.base.some((v, i) => v !== i) ? out.report : null;
+      if (!r.viewed) colourOrder = r.base.some((v, i) => v !== i) ? [...new Set(r.origHex)] : null;
+      showStats(); showColours(); draw();
+      if (quiet) $('colourNote').textContent = 'Your sewing order for this drawing was applied again.';
+    } catch (e) {
+      if (result === r) { showColours(); setMsgs([['err', 'Could not change the sewing order: ' + esc(e.message)]]); }
+    }
+  });
+  return colourQueue;
 }
 
 // ------------------------------------------------------------------ a colour sewn with another thread
