@@ -322,7 +322,8 @@ pink, peach: a* > 8, chroma > 12, hue -30 to 75 degrees).
 
 `--fabric light|dark|#rrggbb` (every mode): on light fabric (default) white areas of the drawing are
 paper and stay bare fabric; on dark fabric they are sewn in white, as a thread of their own
-(`--clean-svg` keeps them, `--cross-drop-white` and `--cross-background auto` leave them in).
+(`--clean-svg` keeps them, `--cross-drop-white` and `--cross-background auto` leave them in), and a
+dark outline thread (L* < 40) becomes cream (#efe6d2), else it would vanish into the fabric.
 
 ### Cross-stitch files for sale (styles `cross-sale`, `cross-sale-outline`, `cross-sale-half`)
 
