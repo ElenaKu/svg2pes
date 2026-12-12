@@ -629,12 +629,17 @@ hoop, 2.5 mm free on every side.
 
 ### Files for sale with a quality check (`sale_folder.bat`)
 
-`batch/sale_folder.bat` (or `cross_batch.py FOLDER --sale`) makes the three "for sale" styles in
+`batch/sale_folder.bat` (or `cross_batch.py FOLDER --sale`) makes the six "for sale" styles in
 5 colours for the 4x4 hoop (other colours: `sale_folder.bat "D:\my svgs" 4 6`) and checks every
 design: one within the limits goes into `drawing\ready\<FORMAT>\`, one that is not into
 `drawing\review\<FORMAT>\`; previews stay in `drawing\preview\`. `qc.csv` in the folder lists
 every design with its numbers and the reason it is in review. Limits: `--qc-stitches 13000
 --qc-colors 8 --qc-trims 20 --qc-min-stitch 0.8`; `--qc` adds the check to any batch.
+`--styles` keeps only some styles, `--fabric dark` sews the white.
+
+`batch/sketch_folder.bat` is the same for the Sketch styles "soft tatami" and "cross-hatching"
+only (`--sale --styles sketch-tatami sketch-crosshatch`); the STYLES and FABRIC lines at its top
+change the styles and the fabric.
 
 ### Looking through the results and deleting variants
 
