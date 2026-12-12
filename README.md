@@ -24,7 +24,7 @@ py presets.py                                            # list the styles and t
 | `fluffy` | Fluffy fill, chain outline: Dense fluffy satin colour with ragged fur-like edges, outlined in chain stitch; black areas in fluffy black satin. |
 | `colour-only` | Colour only, no outline: Soft long-and-short colour over a light base; the black lines and spots are covered by the colour around them. |
 | `crewel` | Crewel: Long-and-short stitches following the shapes, French knots in round centres, stem-stitch outlines. Takes a minute or two. |
-| `jacobean` | À la Jacobean: Every part of the drawing in its own filling (trellis, seeding, brick, fishbone, knots...), neighbouring parts always different, satin outlines. |
+| `jacobean` | À la Jacobean: Every thread colour in its own filling (trellis, seeding, brick, waves, knots...): all areas of one colour look the same, the colours differ. Satin outlines. |
 | `cross` | Cross-stitch: The colours as a grid of bold machine crosses, 2 mm each. |
 | `cross-big` | Big crosses: Machine cross-stitch with 3 mm crosses: bold and simple, quick to sew. |
 | `cross-small` | Small crosses: Machine cross-stitch with 1.5 mm crosses: more detail, lighter crosses. |
@@ -97,11 +97,12 @@ py handfill.py flower.svg                                # the same, directly
 
 ### À la Jacobean (`--mode jacobean`)
 
-Like Jacobean crewel work: every part of the drawing is sewn in its own filling, and parts that touch (also across an outline) never get the same one. The parts are the areas the outlines enclose (outline lines that stop short are drawn on until they meet another line; big areas are also split by colour; spots inside a part do not divide it). Painterly drawings without an outlines layer (the outlines are then made from their dark colours) are handled differently: the parts are the petals and leaves, wide dark areas are parts with fillings of their own, each part is sewn in one thread (its main colour) and gets an outline along its border, so every part is clearly a shape of its own. Each part gets a filling that suits its size and shape, the one used least so far, so the whole catalogue shows up: long-and-short, satin, stem-rows, knots, dots, seeding, brick, trellis, lattice, triangles, laid (laid and couched), fishbone, chevron, waves, contour. Colours are sewn light to dark, the outlines on top; travel hides under the outlines and under parts covered later.
+Like Jacobean crewel work, every thread colour is sewn in its own filling: all areas of one colour get the same filling, different colours get different ones (colours that touch always do; when there are more colours than fillings that suit them, a far-away colour may repeat one). A colour gets the filling that fits most of its area, open decorative ones (trellis, brick, waves...) where there is room, covering ones (satin, long-and-short, stem-rows) for thin streaks and leaves. With `--jacobean-by part` every part of the drawing gets its own filling instead, and parts that touch (also across an outline) never get the same one. The parts are the areas the outlines enclose (outline lines that stop short are drawn on until they meet another line; big areas are also split by colour; spots inside a part do not divide it). Painterly drawings without an outlines layer (the outlines are then made from their dark colours) are handled differently: the parts are the petals and leaves, wide dark areas are parts with fillings of their own, each part is sewn in one thread (its main colour) and gets an outline along its border, so every part is clearly a shape of its own. Each part gets a filling that suits its size and shape, the one used least so far, so the whole catalogue shows up: long-and-short, satin, stem-rows, knots, dots, seeding, brick, trellis, lattice, triangles, laid (laid and couched), fishbone, chevron, waves, contour. Colours are sewn light to dark, the outlines on top; travel hides under the outlines and under parts covered later.
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--jacobean-colors` | 6 | Fill thread colours (similar shades merged) |
+| `--jacobean-by` | `colour` | `colour`: one filling per thread colour; `part`: one filling per part, neighbouring parts different |
 | `--jacobean-stitches` | `all` | Fillings to use, comma separated, e.g. `satin,knots,trellis,brick,fishbone` |
 | `--jacobean-outline` | `satin` | Outlines layer on top: `satin` (bold lines filled with satin), `stem`, `none` |
 | `--seed` | 1 | Another number gives another choice of fillings |
@@ -111,6 +112,7 @@ The command line also writes `<out>_stitches.png`, a map of which filling went w
 ```
 py svg2pes.py flower.svg --mode jacobean
 py svg2pes.py flower.svg --mode jacobean --seed 4 --jacobean-outline stem
+py svg2pes.py flower.svg --mode jacobean --jacobean-by part
 ```
 
 The same `--base`, `--base-tone`, `--base-spacing` and `--base-inset` work in `--mode crewel`: the base rows follow the crewel direction field (no angle), even 2.5–3.5 mm stitches, no ragged overshoot; knots and open fillings get no base.

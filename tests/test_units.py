@@ -175,6 +175,28 @@ def test_jacobean_fillings_and_neighbours():
         jacobean.parse_stitches('satin,nope')
 
 
+def test_jacobean_one_filling_per_colour():
+    """every part of one colour gets the same filling, the colours get different ones"""
+    import numpy as np
+    import jacobean
+    ppmm = jacobean.PPMM
+    # six squares in a row, three colours alternating, divided by ink lines
+    cl = np.zeros((20 * ppmm, 120 * ppmm), np.int32)
+    ink = np.zeros(cl.shape, bool)
+    for k in range(6):
+        cl[:, k * 20 * ppmm:(k + 1) * 20 * ppmm] = k % 3
+        if k:
+            ink[:, k * 20 * ppmm - 8:k * 20 * ppmm + 8] = True
+    sec = jacobean.sectors(cl, ink, ppmm, min_sector=8.0, split_from=0.0, split_piece=8.0)
+    nb = jacobean.neighbours(sec, ppmm)
+    choice, _, by_col = jacobean.assign_by_colour(sec, nb, cl, jacobean.parse_stitches('all'),
+                                                  np.random.default_rng(0), ppmm)
+    assert len(choice) == 6 and len(by_col) == 3
+    pcol = jacobean.part_colours(sec, cl)
+    assert all(choice[i] == by_col[pcol[i]] for i in choice)
+    assert len(set(by_col.values())) == 3
+
+
 def test_chain_stitch_line():
     import numpy as np
     import styles
