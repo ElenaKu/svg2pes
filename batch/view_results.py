@@ -23,9 +23,11 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DELETED = '_deleted'
+QC_PLACES = ('ready', 'review')
 STYLE_NAMES = {'cross': 'Cross-stitch', 'cross-big': 'Big crosses', 'cross-small': 'Small crosses',
-               'cross-outline': 'With outline', 'cross-lines': 'Lines of crosses'}
-TAG_RE = re.compile(r'^(?P<name>.+)_(?P<style>cross(?:-[a-z]+)?)(?:_(?P<colors>\d+)col)?(?:_(?P<shades>blend|nearest))?_(?P<hoop>\d+x\d+)$')
+               'cross-outline': 'With outline', 'cross-lines': 'Lines of crosses',
+               'cross-sale': 'For sale', 'cross-sale-outline': 'For sale, outline', 'cross-sale-half': 'For sale, half crosses'}
+TAG_RE = re.compile(r'^(?P<name>.+)_(?P<style>cross(?:-[a-z]+)*)(?:_(?P<colors>\d+)col)?(?:_(?P<shades>blend|nearest))?_(?P<hoop>\d+x\d+)$')
 
 
 class Store:
@@ -73,11 +75,18 @@ class Store:
         return dict(root=self.root, designs=designs, styles=STYLE_NAMES, can_undo=bool(self.undo))
 
     def files_of(self, d, tag):
-        """every file of the variant: <format folder>/<tag>.<ext>"""
+        """every file of the variant: <format folder>/<tag>.<ext>, also in ready/<format folder>
+        and review/<format folder> (a batch with the quality check, cross_batch.py --sale)"""
         out = []
         for sub in os.listdir(d):
             p = os.path.join(d, sub)
             if sub == DELETED or not os.path.isdir(p):
+                continue
+            if sub in QC_PLACES:
+                for fmt in os.listdir(p):
+                    q = os.path.join(p, fmt)
+                    if os.path.isdir(q):
+                        out += [(os.path.join(sub, fmt), f) for f in os.listdir(q) if os.path.splitext(f)[0] == tag]
                 continue
             for f in os.listdir(p):
                 if os.path.splitext(f)[0] == tag:

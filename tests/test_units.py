@@ -521,3 +521,45 @@ def test_sewing_order_keeps_every_colour_block(tmp_path):
     again, _, rep2 = sewingorder.reorder(new, [order.index(i) for i in range(n)], base=rep['base'])
     assert again == data and rep2['exposed_mm'] == rep2['buried_mm'] == 0
     assert sewingorder.parse_order('#000000', [{'hex': t.hex_color()} for t in pat.threadlist])[0] == n - 1
+
+
+def test_sale_grid_cleanup():
+    """--cross-merge-de, --cross-drop-white, --cross-min-island and --cross-half auto on a small grid"""
+    import argparse
+    import numpy as np
+    import crossstitch
+    pal = [(250, 250, 248), (150, 30, 40), (155, 33, 42), (180, 175, 170)]   # white, red, almost red, grey
+    g = np.full((8, 8), -1)
+    g[1:7, 1:7] = 1
+    g[2:4, 2:4] = 2          # almost the same red: merged
+    g[5, 5] = 0              # white inside the red: dropped, then the 1-cell hole is filled again
+    g[0, 7] = 3              # a single grey cross on the edge: left out
+    g[3, 5] = 3              # a single grey cross inside the red: takes the red
+    a = argparse.Namespace(cross_drop_white=True, cross_merge_de=12, cross_min_island=4, cross_half='auto')
+    out, _ = crossstitch.clean_grid(g, pal, a)
+    assert set(np.unique(out).tolist()) == {-1, 1}
+    assert (out[1:7, 1:7] == 1).all() and out[0, 7] == -1
+    g2 = np.full((4, 4), 1); g2[:2] = 3
+    assert crossstitch.half_colours(g2, pal, a) == {3}            # grey: half crosses, red stays full
+
+
+def test_drop_short_and_qc():
+    """pesio.drop_short leaves no stitch shorter than the limit and keeps the ends of a run; qc.measure counts"""
+    import pyembroidery as pe
+    import pesio
+    import qc
+    pat = pe.EmbPattern()
+    for x in (0, 30, 33, 36, 70, 72):          # 0.1 mm units: 3 mm, 0.3, 0.3, 3.4, 0.2
+        pat.add_stitch_absolute(pe.STITCH, x, 0)
+    pat.add_command(pe.TRIM)
+    pat.add_stitch_absolute(pe.JUMP, 200, 0)
+    pat.add_stitch_absolute(pe.STITCH, 200, 0)
+    pat.add_stitch_absolute(pe.STITCH, 230, 0)
+    pat.add_command(pe.END)
+    m = qc.measure(pat)
+    assert m['trims'] == 1 and m['colors'] == 1 and m['short'] == 3 and qc.check(m)
+    pesio.drop_short(pat, 0.8)
+    xs = [s[0] for s in pat.stitches if s[2] == pe.STITCH]
+    assert xs[0] == 0 and xs[-3] == 72 and xs[-2:] == [200, 230]
+    m = qc.measure(pat)
+    assert m['short'] == 0 and m['min_stitch'] >= 0.8 and not qc.check(m)

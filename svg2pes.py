@@ -89,6 +89,17 @@ def build_parser():
     ap.add_argument('--stitch', type=float, default=3.0, help='max running stitch length, mm (default 3.0)')
     ap.add_argument('--min-stitch', type=float, default=1.0, help='shortest stitch used on curves, mm (default 1.0)')
     ap.add_argument('--min-drop', type=float, default=1.0, help='stitches shorter than this are merged where the shape allows, mm')
+    ap.add_argument('--simplify', type=float, default=0.04,
+                    help='Douglas-Peucker tolerance for the lines before they become stitches, mm: corners and '
+                         'wiggles smaller than this are straightened, so there are no tiny stitches and jagged '
+                         'bits (default 0.04 = keep every detail; 0.5 = smooth lines for sale files)')
+    ap.add_argument('--tie-len', type=float, default=0.7,
+                    help='length of the small tie-in / tie-off stitches at the start and end of every thread run, mm '
+                         '(default 0.7; 0.8 or more = no stitch in the file shorter than 0.8 mm)')
+    ap.add_argument('--drop-short', type=float, default=0.0,
+                    help='cross-stitch modes: at the end, leave out every needle point that would make a stitch '
+                         'shorter than this, mm (the first and last point of every run stay). 0.8 = no tiny '
+                         'stitches that make thread nests or fray the thread (default 0 = off)')
     ap.add_argument('--tol', type=float, default=0.15, help='max deviation of a stitch from the curve, mm')
     ap.add_argument('--bridge', type=float, default=1000.0, help='longest stitched connection between separate pieces, mm. Default: unlimited = no jumps at all. E.g. 1.0 = bridge only invisible gaps, longer gaps become jump+trim')
     ap.add_argument('--blob-width', type=float, default=0.9, help='ink areas wider than this get outlined instead of centre line, mm')
@@ -219,6 +230,7 @@ def convert(svg_path, **options):
     opts.update(options)
     import randsatin
     randsatin.configure_from(opts)
+    pesio.TIE_MM = float(opts.get('tie_len') or 0.7)
     import crossstitch
     import chart
     if chart.is_chart(svg_path):
@@ -322,6 +334,7 @@ def main():
 def _main(args):
     import randsatin
     randsatin.configure_from(args)
+    pesio.TIE_MM = float(getattr(args, 'tie_len', 0.7) or 0.7)
     if (args.hoopings or args.tiles) and args.mode == 'jacobean':
         raise SystemExit('a la Jacobean is sewn in one hooping: leave out --hoopings / --tiles')
     if args.hoopings and args.mode == 'lace':

@@ -59,7 +59,8 @@ import svg2pes
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('cross', 'cross_passes', 'cross_overlap', 'cross_spread', 'cross_underlay', 'cross_cover',
                 'cross_travel', 'cross_min_piece', 'cross_max_trims', 'cross_small_line',
-                'chart_colors', 'chart_region', 'chart_blends', 'chart.chart_erase', 'shades', 'cross_as')
+                'chart_colors', 'chart_region', 'chart_blends', 'chart.chart_erase', 'shades', 'cross_as',
+                'cross_merge_de', 'cross_drop_white', 'cross_min_island', 'cross_half')
 # handfill options this mode uses too
 SHARED_DESTS = ('fills_layer', 'colors', 'min_area', 'grow', 'seed')
 OWN_COST = 0.2      # travel over crosses of the same colour (same holes) costs this per cell, under later colours 1
@@ -131,6 +132,23 @@ def add_arguments(ap):
                         'each arm covered half as often: a lighter tone of #to; crosses smaller than 2 mm are '
                         'light already, then it is the same as full) or half (a half cross "/", only one leg: '
                         'lighter still). E.g. "#f4a0b0=#e03050:half". The website sets it from the thread colours')
+    g.add_argument('--cross-merge-de', type=float, default=0.0,
+                   help='drawings: colours of the crosses closer than this colour difference (Delta E in Lab) are '
+                        'made one thread, the colour with more crosses wins. 12 = shades a buyer hardly tells '
+                        'apart become one thread (default 0 = off)')
+    g.add_argument('--cross-drop-white', action=argparse.BooleanOptionalAction, default=False,
+                   help='drawings: no crosses in white and light cream (lightness L* over 88, almost no colour): '
+                        'the fabric shows there instead (default off)')
+    g.add_argument('--cross-min-island', type=int, default=0,
+                   help='drawings: pieces of one colour with fewer crosses than this (crosses touching at a side '
+                        'or a corner count as one piece) are cleaned up before sewing: a piece mostly on bare '
+                        'fabric is left out, a piece inside other colours takes the most common colour around '
+                        'it. Removes single-cross noise and the trims it costs (default 0 = off; 4 is a good value)')
+    g.add_argument('--cross-half', choices=['off', 'auto'], default='off',
+                   help='half crosses for quiet colours: auto = light, pastel and grey colours (leaves, haze, '
+                        'shadows, background) are sewn as half crosses, a single leg along the top leg "\\" '
+                        'of the full crosses, and the saturated accent colours as full crosses. About half the '
+                        'stitches in the half-cross areas and the accents stand out (default off)')
     g.add_argument('--cross-max-trims', type=int, default=10,
                    help='at most this many jumps with trims inside the colours: when there are more, '
                         'the hidden travel gets longer (up to 4x --cross-travel), then small pieces are '
@@ -200,6 +218,9 @@ FULL, FWD, BACK = 0, 1, 2   # whole cross; only the bottom "/" leg; only the top
 # a half cross "/" on purpose (--cross-as half: a lighter look of a thread): sewn like FWD, but
 # it is all there is of that cross, so travel may run only along its "/" leg, which covers it
 HALF = 3
+# a half cross "\\" on purpose (--cross-half auto): the same leg as the top leg of a full cross
+HALF_B = 4
+HALFS = (HALF, HALF_B)
 SEAM = (FWD, BACK)
 CROSS_AS_STYLES = ('full', 'light', 'half')
 
@@ -318,7 +339,7 @@ def corner_ok(kinds, i, j, p):
     if k == FULL:
         return True
     tl, tr, bl, br = cell_corners(i, j)
-    return p in ((bl, tr) if k in (FWD, HALF) else (tl, br))
+    return p in ((bl, tr) if k in (FWD, HALF) else (tl, br))     # BACK, HALF_B: the "\\" leg
 
 
 def cell_entries(kinds, i, j):
@@ -454,7 +475,7 @@ def hidden_path(p, cost, targets, budget, kinds=None, edge_ok=None):
                 # hooping sews on top ("\\" of a "/" cell) or which is sewn already ("/" of a "\\" cell);
                 # a half cross on purpose (HALF): only along its one leg "/", the only cover there is
                 tl, tr, bl, br = ends
-                ends = (tl, br) if kinds[j, i] == FWD else (bl, tr)
+                ends = (tl, br) if kinds[j, i] in (FWD, HALF_B) else (bl, tr)
                 if a not in ends:
                     continue
             for b in ends:
@@ -558,7 +579,8 @@ def colour_route(cells, colour, later, pos, passes, budget, kinds=None, geo=None
     rows, cols = cells.shape
     own = cells == colour if own is None else own
     half = np.zeros(cells.shape, bool) if kinds is None else np.isin(kinds, SEAM)
-    edge_ok = None if kinds is None or not (own & (kinds == HALF)).any() else own & (kinds == HALF)
+    hk = None if kinds is None else np.isin(kinds, HALFS)
+    edge_ok = None if hk is None or not (own & hk).any() else own & hk
     done = np.zeros_like(own)
     comp, n = ndi.label(own, structure=np.ones((3, 3), int))
 
@@ -831,10 +853,110 @@ def build(args):
                                                     white_inside=handfill.white_inside(args))
     grid, gx, gy = cell_grid(cl, len(palette), ppmm, cell, w_mm, h_mm, cover)
     grid = fill_small_holes(grid)
+    grid, palette = clean_grid(grid, palette, args)
     if not (grid >= 0).any():
         raise SystemExit('nothing to embroider in the fills layer (try a smaller --cross)')
     grid, palette, blends = svg_shades(grid, palette, args)
+    args.half_colours = half_colours(grid, palette, args)
     return sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, cl.shape, blends=blends)
+
+
+# --cross-drop-white: colours lighter than this L* with less chroma than WHITE_CHROMA are fabric
+WHITE_L, WHITE_CHROMA = 88.0, 12.0
+
+
+def merge_close_colours(grid, palette, de):
+    """colours of the grid closer than de (Delta E 1976 in Lab) become one: the colour with
+    more crosses takes the other's crosses (repeated until no pair is that close)"""
+    grid = grid.copy()
+    lab = common.rgb_to_lab(np.array(palette, float))
+    while True:
+        used = [c for c in range(len(palette)) if (grid == c).any()]
+        best = None
+        for a in used:
+            for b in used:
+                if a < b:
+                    d = float(np.linalg.norm(lab[a] - lab[b]))
+                    if d < de and (best is None or d < best[0]):
+                        best = (d, a, b)
+        if best is None:
+            return grid
+        _, a, b = best
+        keep, lose = (a, b) if (grid == a).sum() >= (grid == b).sum() else (b, a)
+        grid[grid == lose] = keep
+
+
+def clean_islands(grid, min_cells):
+    """pieces of one colour (8-connected) smaller than min_cells crosses: left out when most of
+    the cells around them are bare fabric, else they take the most common colour around them"""
+    if min_cells <= 1:
+        return grid
+    grid = grid.copy()
+    ring = np.ones((3, 3), int)
+    for _ in range(3):
+        changed = False
+        for c in np.unique(grid[grid >= 0]).tolist():
+            comp, n = ndi.label(grid == c, structure=ring)
+            if n == 0:
+                continue
+            sizes = np.bincount(comp.ravel())
+            for idx in np.flatnonzero(sizes < min_cells):
+                if idx == 0:
+                    continue
+                m = comp == idx
+                if not (grid[m] == c).all():
+                    continue
+                around = grid[ndi.binary_dilation(m, structure=ring) & ~m]
+                other = around[(around >= 0) & (around != c)]
+                if (around < 0).sum() * 2 >= len(around) or not len(other):
+                    grid[m] = -1                        # on the edge: the fabric shows there
+                else:
+                    grid[m] = np.bincount(other).argmax()
+                changed = True
+        if not changed:
+            break
+    return grid
+
+
+def clean_grid(grid, palette, args):
+    """--cross-drop-white, --cross-merge-de, --cross-min-island on the grid of a drawing"""
+    palette = [tuple(int(v) for v in p) for p in palette]
+    lab = common.rgb_to_lab(np.array(palette, float))
+    if getattr(args, 'cross_drop_white', False):
+        white = [c for c in range(len(palette))
+                 if lab[c][0] > WHITE_L and math.hypot(lab[c][1], lab[c][2]) < WHITE_CHROMA]
+        if white:
+            grid = np.where(np.isin(grid, white), -1, grid)
+    de = float(getattr(args, 'cross_merge_de', 0) or 0)
+    if de > 0:
+        grid = merge_close_colours(grid, palette, de)
+    n = int(getattr(args, 'cross_min_island', 0) or 0)
+    if n > 1:
+        grid = fill_small_holes(clean_islands(grid, n))     # no single bare cells left inside an area
+    return grid, palette
+
+
+# --cross-half auto: a colour is quiet (half crosses) when it is grey (chroma under HALF_GREY) or
+# light and soft (L* over HALF_LIGHT_L and chroma under HALF_PASTEL); the others are accents
+# (a dark grey, L* under HALF_GREY_L, is a shadow line or a stem: full crosses)
+HALF_GREY, HALF_GREY_L, HALF_LIGHT_L, HALF_PASTEL = 18.0, 50.0, 70.0, 40.0
+
+
+def half_colours(grid, palette, args):
+    """--cross-half auto: the colours sewn as half crosses (light, pastel and grey ones).
+    At least one colour (the most saturated) stays in full crosses."""
+    if getattr(args, 'cross_half', 'off') != 'auto':
+        return set()
+    used = [c for c in range(len(palette)) if (grid == c).any()]
+    if len(used) < 2:
+        return set()
+    lab = common.rgb_to_lab(np.array(palette, float))
+    chroma = {c: math.hypot(lab[c][1], lab[c][2]) for c in used}
+    quiet = {c for c in used if (chroma[c] < HALF_GREY and lab[c][0] > HALF_GREY_L)
+             or (lab[c][0] > HALF_LIGHT_L and chroma[c] < HALF_PASTEL)}
+    if quiet == set(used):
+        quiet.discard(max(used, key=lambda c: chroma[c]))
+    return quiet
 
 
 def shade_count(args):
@@ -934,9 +1056,11 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
         light = np.isin(cells, [c for c, (_, st) in sub_of.items() if st == 'light'])
         kinds_t = kinds
         halfs = np.isin(cells, [c for c, (_, st) in sub_of.items() if st == 'half'])
-        if halfs.any():
+        quiet = np.isin(cells, sorted(getattr(args, 'half_colours', None) or ())) & ~halfs
+        if halfs.any() or quiet.any():
             kinds_t = np.zeros(cells.shape, np.int8) if kinds is None else kinds.copy()
             kinds_t[halfs & (kinds_t == FULL)] = HALF       # a seam half stays a seam half
+            kinds_t[quiet & (kinds_t == FULL)] = HALF_B     # --cross-half: along the top leg
         # a blend: each of its threads sews the whole cross with 2 passes (the same thread as a plain
         # cross with 4), so the cross is as full as a plain one and both colours show;
         # a light cross (--cross-as light) also has 2 passes, in one thread: a lighter tone of it
@@ -1347,6 +1471,14 @@ def build_chart(args):
 
 
 def _build_any(args):
+    res = _build_kind(args)
+    n = pesio.drop_short(res[0], float(getattr(args, 'drop_short', 0) or 0))
+    if n:
+        res[3]['short_dropped'] = n
+    return res
+
+
+def _build_kind(args):
     if chart.is_chart(args.input):
         return build_chart(args)
     mode = getattr(args, 'mode', 'cross')

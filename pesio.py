@@ -12,8 +12,13 @@ import pyembroidery as pe
 
 import threads
 
-def lock(points, at_start, n=2, l=0.7):
+# length of the tie stitches, mm (--tie-len sets it for one conversion)
+TIE_MM = 0.7
+
+
+def lock(points, at_start, n=2, l=None):
     """small back-and-forth tie stitches along the first/last segment"""
+    l = TIE_MM if l is None else l
     if len(points) < 2:
         return []
     if at_start:
@@ -28,6 +33,50 @@ def lock(points, at_start, n=2, l=0.7):
     for _ in range(n):
         seq += [a + u, a]
     return seq
+
+
+def drop_short(pattern, min_mm):
+    """remove needle points that make a stitch shorter than min_mm (mm): such a point is skipped and
+    the next stitch goes on from the last kept one. The first and the last point of every run (between
+    jumps, trims and thread changes) stay where they are. Returns the number of points removed.
+    min_mm 0 = nothing changes."""
+    if not min_mm or min_mm <= 0:
+        return 0
+    lim = min_mm * 10.0 - 1e-6
+    out, removed = [], 0
+    run, pending = [], None         # kept stitches of the current run; the last skipped point
+
+    def dist(a, b):
+        return math.hypot(a[0] - b[0], a[1] - b[1])
+
+    def close_run():
+        nonlocal removed, pending
+        if pending is not None:
+            # the run ends on a skipped point: it must stay, the kept points before it give way
+            while len(run) >= 2 and dist(run[-1], pending) < lim:
+                run.pop()
+                removed += 1
+            run.append(pending)
+            removed -= 1
+            pending = None
+        out.extend(run)
+        run.clear()
+
+    for x, y, c in pattern.stitches:
+        if (c & pe.COMMAND_MASK) == pe.STITCH:
+            p = [x, y, c]
+            if run and dist(run[-1], p) < lim:
+                pending = p
+                removed += 1
+                continue
+            pending = None
+            run.append(p)
+        else:
+            close_run()
+            out.append([x, y, c])
+    close_run()
+    pattern.stitches = out
+    return removed
 
 
 MACHINE_MAX_STITCH_MM = 12.1

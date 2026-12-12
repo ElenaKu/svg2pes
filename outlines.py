@@ -192,6 +192,19 @@ def smooth(p, sigma):
     return p * (1 - w) + s * w
 
 
+def chaikin(p, n):
+    """corner cutting (Chaikin) n times; the end points stay, a closed line (first == last) stays closed"""
+    p = np.asarray(p, float)
+    for _ in range(n):
+        if len(p) < 3:
+            return p
+        q = np.empty((2 * (len(p) - 1), 2))
+        q[0::2] = 0.75 * p[:-1] + 0.25 * p[1:]
+        q[1::2] = 0.25 * p[:-1] + 0.75 * p[1:]
+        p = np.vstack([p[:1], q, p[-1:]])
+    return p
+
+
 def rdp(p, eps):
     if len(p) < 3:
         return p
@@ -699,7 +712,12 @@ def build_graph(args):
     for u, v, k, d in G.edges(keys=True, data=True):
         p = smooth(d['pts'], args.smooth * ppmm / 10)
         p[0] = d['pts'][0]; p[-1] = d['pts'][-1]
-        d['pts'] = rdp(p, 0.04)
+        tol = max(0.0, float(getattr(args, 'simplify', 0.04) or 0.0))
+        d['pts'] = rdp(p, tol)
+        if tol > 0.1:
+            # a coarse Douglas-Peucker leaves long straight sides on big curves: round the corners off
+            # again (Chaikin), the line moves less than the tolerance and stays free of tiny wiggles
+            d['pts'] = chaikin(d['pts'], 2)
     return dict(G=G, mask=mask, skel=skel, labels=labels, n_labels=n_labels, w_mm=w_mm, h_mm=h_mm, ppmm=ppmm)
 
 

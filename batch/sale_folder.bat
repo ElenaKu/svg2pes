@@ -1,0 +1,45 @@
+@echo off
+rem Makes files for sale from every SVG in a folder: the 3 "for sale" cross-stitch styles
+rem (cross-sale, cross-sale-outline, cross-sale-half), 5 thread colours, hoop 4x4, every format,
+rem and checks each design: the ones within the limits go into drawing\ready\<FORMAT>,
+rem the others into drawing\review\<FORMAT>; qc.csv in the folder lists the numbers and why.
+rem Limits: 13000 stitches, 8 colours, 20 trims, no stitch shorter than 0.8 mm.
+rem
+rem Usage:
+rem   sale_folder.bat                       - the folder the bat is run from
+rem   sale_folder.bat "D:\my svgs"          - that folder (or drag a folder onto the bat)
+rem   sale_folder.bat "D:\my svgs" 4 6      - that folder, 4 and 6 colours
+rem
+rem Change these lines if needed:
+set "SVG2PES_DIR=%~dp0.."
+set "HOOPS=4x4"
+rem conversions at the same time: 0 = one per processor core
+set "JOBS=0"
+
+setlocal
+if not exist "%SVG2PES_DIR%\svg2pes.py" set "SVG2PES_DIR=D:\svg2pes"
+if not exist "%SVG2PES_DIR%\svg2pes.py" (
+    echo svg2pes.py not found. Edit the SVG2PES_DIR line at the top of this bat.
+    pause
+    exit /b 1
+)
+
+set "DIR=%~1"
+if "%DIR%"=="" set "DIR=%CD%"
+if not exist "%DIR%\" (
+    echo Folder not found: %DIR%
+    pause
+    exit /b 1
+)
+
+set "COLORS="
+:args
+shift
+if "%~1"=="" goto run
+set "COLORS=%COLORS% %~1"
+goto args
+:run
+if "%COLORS%"=="" set "COLORS=5"
+
+py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --sale --colors %COLORS% --hoops %HOOPS% --jobs %JOBS%
+pause
