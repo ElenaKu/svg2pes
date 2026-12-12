@@ -18,10 +18,11 @@ How it works
      bridges over 3 mm become trims while the trim budget allows;
   4. same: each colour's outlines are sewn with the same thread right after the last block of that
      colour (no extra thread change); a line on the border of two colours takes the colour sewn
-     later, so the later area cannot cover it. darker: in both, the outlines are sewn after all
-     the areas, one block per colour; in cross-outline each colour's darker outline is its own
-     thread sewn right after that colour (same order as same), its bridges hidden only under
-     the crosses sewn later (else trims; the crosses are made again with fewer trims if needed).
+     later, so the later area cannot cover it. darker: the outlines are sewn after all the areas,
+     one block per thread (so the machine can be stopped there to leave the outline out); in
+     cross-outline a thread of the design that is a close darker shade is used again, alike new
+     shades are one thread, and every bridge over 3 mm is a trim (the crosses are made again with
+     fewer trims to make room).
 A closed black spot (leopard spot) is not split: all of its outline takes one colour, the one
 around it (and with --fill the spot is filled in that colour too).
 """
@@ -46,8 +47,8 @@ def add_arguments(g):
                         'a line in the thread of the colour area it lies in (green on green, pink on pink), sewn '
                         'right after that colour with the same thread: no extra thread change (a bold --line such '
                         'as triple or chain makes it stand out); darker = a deeper shade of that thread, one more '
-                        'thread change per colour (at the end in both, right after its colour in cross-outline; '
-                        'the "Cross-stitch with outline" style uses it) (default off)')
+                        'thread change per colour, sewn after all the areas (in cross-outline: darker threads of the '
+                        'design used again where close; the "Cross-stitch with outline" style uses it) (default off)')
 
 
 REUSE_DE = 14.0     # darker outline: a thread of the design this close (Lab) to the ideal shade is used
@@ -347,7 +348,23 @@ def append(args, pat, sp, ti, stats, rgb, mask_f, cuts=0):
         if h not in seen:
             seen.append(h)
     a = argparse.Namespace(**vars(args))
-    parts = build(a, rgb, mask_f, seen, cuts)
+    hides = None
+    if getattr(args, 'outline_match', '') == 'darker' and getattr(args, 'cross_grid', None) is not None:
+        # cross-outline: the darker outlines after all the crosses (stop the machine there to leave
+        # them out). A thread of the design that is a close darker shade is used again, alike new
+        # shades are one thread, colours sharing a thread are sewn in one go. Nothing is sewn later
+        # to hide a bridge under: every bridge longer than 3 mm is a trim, never a line across
+        shade = shade_map(seen)
+        first = {}
+        for c, h in enumerate(seen):
+            first.setdefault(shade[h], c)
+        a.outline_shades = shade
+        a.outline_merge = {c: first[shade[h]] for c, h in enumerate(seen)}
+        hides = {c: (lambda a_, b_: None) for c in range(len(seen))}
+        stats['cross_threads'] = len(seen)
+        stats['outline_threads'] = len(set(shade.values()))
+        stats['outline_threads_new'] = new_threads(shade, seen)
+    parts = build(a, rgb, mask_f, seen, cuts, hides=hides)
     tot = dict(jumps=0, trims=0, total_mm=0.0, bridges=0, bridge_mm=0.0, double_mm=0.0, runs=0)
     lines_all = np.zeros(rgb.shape[:2], bool)
     for col, pat_o, sp_o, st_o, m in parts:

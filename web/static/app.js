@@ -1068,7 +1068,7 @@ function showStats() {
     const reuse = s.outline_threads - s.outline_threads_new;
     msgs.push(['ok', `Threads: ${s.cross_threads} for the crosses + ${s.outline_threads_new} darker one(s) only for the outline`
       + ` = ${s.cross_threads + s.outline_threads_new} spools` + (reuse ? ` (${reuse} outline thread(s) are threads of the crosses)` : '')
-      + `. Every colour's outline is sewn right after it, so the list of thread changes is longer and one spool can come up in it more than once.`]);
+      + `. The outline threads come after all the crosses: stop the machine there to leave the outline out. A spool can come up in the list of thread changes more than once.`]);
   }
   if (s.budget_note) msgs.push(['ok', 'Fewer trims: ' + esc(s.budget_note) + '.']);
   if (s.chart) {
