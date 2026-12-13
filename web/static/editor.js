@@ -1,7 +1,7 @@
 // Editor for the uploaded file: remove what should not be embroidered.
 //  - SVG drawings: tap shapes (or drag a box around them) and delete them, or every shape of a colour.
 //    The result is a new SVG without those shapes; the converter never sees them. Selected shapes can
-//    also get a stitch style of their own (appliqué, satin, tatami): they carry data-stitch="..." in
+//    also get a stitch style of their own (appliqué, satin, tatami, fluffy, Jacobean, lace, cross...): they carry data-stitch="..." in
 //    the new SVG, and the converter sews them in that style under the rest (see areas.py).
 //  - Cross-stitch charts (.xsd): erase cells with a brush or a box, or whole thread colours; each
 //    can be limited to crosses, back stitches or french knots. The result is the converter's
@@ -13,12 +13,49 @@ const KINDS = 'xlk';                         // crosses, back stitches (lines), 
 const KIND_NAMES = { x: 'Crosses', l: 'Back stitches', k: 'Knots' };
 const SHAPE_SEL = 'path,rect,circle,ellipse,polygon,polyline,line,text,use,image';
 const NOT_DRAWN = 'defs,clipPath,mask,pattern,symbol,marker,linearGradient,radialGradient,filter';
-// stitch styles for chosen areas (areas.AREA_STYLES): label, hint, colour of the marking on the picture
+// stitch styles for chosen areas (areas.AREA_STYLES, areafill.FILLINGS): label, hint, colour of the
+// marking on the picture, group. The first group are buttons; the others are in a "More stitches" list
+const STYLE_GROUPS = { machine: 'Machine', hand: 'Hand-stitch look', jacobean: 'Jacobean fillings', lace: 'Lace', cross: 'Cross stitch' };
 const STYLES = {
-  applique: ['Appliqué', 'Sewn on a piece of fabric: placement line, stop to lay the fabric, tack-down, stop to trim it, satin border', '#7b1fa2'],
-  satin: ['Satin', 'Dense satin across the area (tatami where it is wider than 7 mm)', '#e65100'],
-  tatami: ['Tatami', 'Dense machine fill of short stitches', '#00796b'],
+  applique: ['Appliqué', 'Sewn on a piece of fabric: placement line, stop to lay the fabric, tack-down, stop to trim it, satin border', '#7b1fa2', 'machine'],
+  satin: ['Satin', 'Dense satin across the area (tatami where it is wider than 7 mm)', '#e65100', 'machine'],
+  tatami: ['Tatami', 'Dense machine fill of short stitches', '#00796b', 'machine'],
+  fluffy: ['Fluffy', 'Fluffy satin with ragged fur-like edges over a light base, along the length of each piece (like the Fluffy style)', '#ad1457', 'hand'],
+  'hand-satin': ['Hand satin', 'Even rows of long satin along each piece, like satin stitch by hand', '#ad1457', 'hand'],
+  'hand-longshort': ['Long-and-short rows', 'Straight rows of long and short stitches, like hand shading', '#ad1457', 'hand'],
+  hatch: ['Hatching', 'Sparse light rows, like a pencil sketch', '#ad1457', 'hand'],
+  'cross-hatch': ['Cross-hatching', 'Two layers of sparse rows that cross, like the Sketch styles', '#ad1457', 'hand'],
+  'long-and-short': ['Long-and-short (follows the shape)', 'Crewel long-and-short that follows the form', '#6d4c41', 'jacobean'],
+  'stem-rows': ['Stem-stitch rows', 'Rows of stem stitch that follow the form', '#6d4c41', 'jacobean'],
+  knots: ['French knots', 'Close French knots', '#6d4c41', 'jacobean'],
+  dots: ['Scattered knots', 'Knots scattered over the area', '#6d4c41', 'jacobean'],
+  seeding: ['Seeding', 'Tiny straight stitches scattered at random', '#6d4c41', 'jacobean'],
+  brick: ['Brick', 'Short stitches in staggered rows, like bricks', '#6d4c41', 'jacobean'],
+  trellis: ['Trellis', 'A square trellis of laid threads tied at the crossings', '#6d4c41', 'jacobean'],
+  lattice: ['Lattice with knots', 'A laid lattice with a knot in every square', '#6d4c41', 'jacobean'],
+  triangles: ['Triangle net', 'Three families of lines that make a net of triangles', '#6d4c41', 'jacobean'],
+  laid: ['Laid and couched', 'Close laid threads held by a sparse grid on top', '#6d4c41', 'jacobean'],
+  fishbone: ['Fishbone', 'Open V stitches to a vein down the middle', '#6d4c41', 'jacobean'],
+  chevron: ['Chevron', 'Rows of zigzag', '#6d4c41', 'jacobean'],
+  waves: ['Waves', 'Rows of waves', '#6d4c41', 'jacobean'],
+  contour: ['Contour rows', 'Rows that follow the edge, one inside the other', '#6d4c41', 'jacobean'],
+  'lace-net': ['Lace net', 'The tied diamond net of the lace style with a cord round the edge', '#1565c0', 'lace'],
+  'lace-beads': ['Lace net + beads', 'The lace net edged with a string of beads', '#1565c0', 'lace'],
+  'lace-satin': ['Lace net + satin edge', 'The lace net edged with a narrow satin cord', '#1565c0', 'lace'],
+  pearls: ['Pearls', 'Rows of big and small star-stitch pearls', '#1565c0', 'lace'],
+  cross: ['Cross stitch', 'Machine cross stitch on a 2 mm grid (the same grid for every area, so the crosses line up)', '#2e7d32', 'cross'],
+  'half-cross': ['Half crosses', 'Only one leg of every cross: a lighter cover', '#2e7d32', 'cross'],
 };
+// a <select> with every style but the machine ones, by group; onPick(key) when one is chosen
+function moreStyles(onPick) {
+  const s = document.createElement('select');
+  s.className = 'small'; s.style.width = 'auto'; s.style.flex = '0 0 auto'; s.style.maxWidth = '100%'; s.title = 'More stitches for the selected areas: hand-stitch look, Jacobean fillings, lace, cross stitch';
+  s.innerHTML = '<option value="">More stitches…</option>' + Object.entries(STYLE_GROUPS).filter(([g]) => g !== 'machine').map(([g, gl]) =>
+    `<optgroup label="${gl}">` + Object.entries(STYLES).filter(([, v]) => v[3] === g)
+      .map(([k, v]) => `<option value="${k}" title="${v[1].replace(/"/g, '&quot;')}">${v[0]}</option>`).join('') + '</optgroup>').join('');
+  s.onchange = () => { const k = s.value; s.value = ''; if (k) onPick(k); };
+  return s;
+}
 
 const css = `
 #ed { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.5); display: none; }
@@ -267,9 +304,10 @@ function openSvg({ text, name, gone: gone0, style: style0, threads, styles = tru
   const g3 = el('div', { class: 'grp' });
   const sLab = el('span', {}, 'Stitch style:'); sLab.style.color = 'var(--muted, #777)';
   const bStyle = {};
-  for (const [k, [label, hint]] of Object.entries(STYLES)) bStyle[k] = btn(label, hint + ' (for the selected shapes)');
+  for (const [k, [label, hint, , g]] of Object.entries(STYLES)) if (g === 'machine') bStyle[k] = btn(label, hint + ' (for the selected shapes)');
+  const sMore = moreStyles(k => setStyle(sel, k));
   const bPlain = btn('As the rest', 'The selected shapes are sewn like the rest of the design (in the chosen mode)');
-  g3.append(sLab, ...Object.values(bStyle), bPlain);
+  g3.append(sLab, ...Object.values(bStyle), sMore, bPlain);
   ui.tools.append(g1, el('span', { class: 'sep' }), g2);
   if (styles) ui.tools.append(el('span', { class: 'sep' }), g3);
   else ui.hint.textContent = ui.hint.textContent.replace(', or pick a stitch style for them (the rest is sewn in the chosen mode)', '');
@@ -325,7 +363,7 @@ function openSvg({ text, name, gone: gone0, style: style0, threads, styles = tru
       const p = document.createElementNS(NS, 'pattern');
       for (const [a, v] of Object.entries({ id: `ed-st-${k}`, patternUnits: 'userSpaceOnUse', width: u, height: u }))
         p.setAttribute(a, v);
-      p.innerHTML = `<rect width="${u}" height="${u}" fill="#fff"/><path d="${lines[k]}" stroke="${c}" stroke-width="${u * 0.22}" fill="none"/>`;
+      p.innerHTML = `<rect width="${u}" height="${u}" fill="#fff"/><path d="${lines[k] || `M0,${u} L${u},0`}" stroke="${c}" stroke-width="${u * 0.22}" fill="none"/>`;
       defs.appendChild(p);
     }
     svg.insertBefore(defs, svg.firstChild);
@@ -387,6 +425,7 @@ function openSvg({ text, name, gone: gone0, style: style0, threads, styles = tru
       + (sel.size ? ` · ${plural(sel.size, 'selected', 'selected')}` : '');
     bDel.disabled = bCol.disabled = bNone.disabled = bInv.disabled = !sel.size;
     for (const b of Object.values(bStyle)) b.disabled = !sel.size;
+    sMore.disabled = !sel.size;
     bPlain.disabled = !sel.size || ![...sel].some(i => style.has(i));
     ui.undo.disabled = !hist.canUndo(); ui.redo.disabled = !hist.canRedo(); ui.reset.disabled = !gone.size && !style.size;
     legend();
@@ -906,5 +945,5 @@ function svgShapes(text) {
 }
 const svgWriteStyles = (text, gone, style, threadOf) => svgWrite(text, gone, style, threadOf);
 
-window.Editor = { svg: openSvg, chart: openChart, chartSummary, eraseText, stateEmpty, applyErase, svgShapes, svgWrite: svgWriteStyles, STYLES };
+window.Editor = { svg: openSvg, chart: openChart, chartSummary, eraseText, stateEmpty, applyErase, svgShapes, svgWrite: svgWriteStyles, STYLES, STYLE_GROUPS, moreStyles };
 })();

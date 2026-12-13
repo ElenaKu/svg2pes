@@ -11,6 +11,10 @@ rest of the design, whatever --mode is:
   satin     satin across the narrow side of the area; parts wider than
             --satin-max are sewn in tatami
   tatami    rows of short stitches with a staggered offset (a dense machine fill)
+  ...       every decorative filling of the other modes: hand-stitch look (fluffy,
+            hand-satin, hatch, cross-hatch...), Jacobean fillings (trellis, brick,
+            knots...), lace (net with cord / beads / satin edge, pearls) and cross
+            stitch: see areafill.py
 
 A shape gets a style from its own SVG attribute data-stitch="applique" (written
 by the site editor) or by its fill colour: --area-style "#f12570=applique;
@@ -33,11 +37,16 @@ import numpy as np
 
 import common
 
-AREA_STYLES = ('applique', 'satin', 'tatami')
+import areafill
+
+AREA_STYLES = ('applique', 'satin', 'tatami') + tuple(areafill.FILLINGS)
 ATTR = 'data-stitch'
 THREAD_ATTR = 'data-thread'
 SHAPES = {'path', 'rect', 'circle', 'ellipse', 'polygon'}
+# appliqué first (the fabric lies under everything), then the covering fills, then the
+# open fillings (lace, knots, ...) that show the fabric and the fills around them
 STYLE_ORDER = {'applique': 0, 'satin': 1, 'tatami': 1}
+STYLE_ORDER.update({k: (1 if k in areafill.COVER else 2) for k in areafill.FILLINGS})
 CONNECT_MM = 1.5
 # (gap closed, smaller holes filled in mm2, smaller pieces dropped in mm2): appliqué fabric
 # is cut as one piece over small gaps and spots; fills only close hairline seams
@@ -48,8 +57,8 @@ CLOSE_FILL = (0.35, 2.0, 1.0)          # pieces of one colour closer than this a
 def add_arguments(ap):
     ap.add_argument('--area-style', default='', metavar='COLOUR=STYLE;...',
                     help='sew the fill shapes of a colour in a style of their own, whatever --mode is: '
-                         'e.g. "#f12570=applique;#ffbb01=satin". Styles: ' + ', '.join(AREA_STYLES)
-                         + '. A shape can also carry its own style as the SVG attribute data-stitch="applique" '
+                         'e.g. "#f12570=applique;#ffbb01=fluffy". Styles: ' + ', '.join(AREA_STYLES)
+                         + ' (hand-stitch look, Jacobean fillings, lace and cross stitch: see areafill.py). A shape can also carry its own style as the SVG attribute data-stitch="applique" '
                          '(the site editor writes it). The areas are sewn first, the rest of the design on top')
 
 
@@ -424,18 +433,29 @@ def _lum(rgb):
     return 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
 
 
-def build(groups, frame, opts):
+def build(groups, frame, opts, design_pts=None):
     """groups: read_areas() output; frame: (xc, yc, scale mm per SVG unit).
+    design_pts: the stitch runs of the rest of the design in the same mm (sewn on top: travel
+    between pieces of an area may hide under them instead of a trim).
     Returns [(rgb, style, seq)] in sewing order, seq = [(x_mm, y_mm, kind)] around (0, 0)."""
     from shapely import affinity
     xc, yc, sc = frame
     blocks = []
     cur = np.array([0.0, 0.0])
+    todo = []
     for style, rgb, g in sorted(groups, key=lambda t: (STYLE_ORDER[t[0]], -_lum(t[1]))):
-        g = _tidy(affinity.affine_transform(g, [sc, 0, 0, sc, -xc * sc, -yc * sc]).buffer(0), style)
+        todo.append((style, rgb, _tidy(affinity.affine_transform(g, [sc, 0, 0, sc, -xc * sc, -yc * sc]).buffer(0), style)))
+    hide = None
+    if design_pts is not None and todo:
+        b = np.array([g.bounds for _, _, g in todo if not g.is_empty] or [(0, 0, 1, 1)])
+        hide = areafill.Hiding(design_pts, (b[:, 0].min(), b[:, 1].min(), b[:, 2].max(), b[:, 3].max()))
+        masks = [hide.mask([g]) for _, _, g in todo]
+        covers = [s in ('satin', 'tatami', 'applique') or s in areafill.COVER for s, _, _ in todo]
+    for ti, (style, rgb, g) in enumerate(todo):
         parts = _parts(g)
         if not parts:
             continue
+        nb = len(blocks)
         if style == 'applique':
             big = [p for p in parts if p.area >= opts['applique_min']]
             small = [p for p in parts if p.area < opts['applique_min']]
@@ -445,9 +465,20 @@ def build(groups, frame, opts):
             if small:
                 seq, cur = _filled(small, cur, 'auto', opts)
                 blocks.append((rgb, 'satin', seq))
-        else:
-            seq, cur = _filled(parts, cur, 'satin' if style == 'satin' else 'tatami', opts)
+        elif style in ('satin', 'tatami'):
+            seq, cur = _filled(parts, cur, style, opts)
             blocks.append((rgb, style, seq))
+        else:
+            seq, cur = areafill.sew(style, parts, cur, opts, hide)
+            if seq:
+                blocks.append((rgb, style, seq))
+        if hide is not None and len(blocks) > nb and blocks[-1][1] != 'applique':
+            later = np.zeros(hide.shape, bool)
+            for k in range(ti + 1, len(todo)):
+                if covers[k]:
+                    later |= masks[k]
+            r_, s_, q_ = blocks[-1]
+            blocks[-1] = (r_, s_, hide.join(q_, masks[ti], later, covers[ti]))
     return blocks
 
 
@@ -481,7 +512,7 @@ def combine(res, blocks, opts, polys_mm=None):
     for bi, (rgb, style, seq) in enumerate(blocks):
         hexc = '#%02x%02x%02x' % tuple(rgb)
         names = {'applique': ['Appliqué placement', 'Appliqué tack-down', 'Appliqué border'],
-                 'satin': ['Satin'], 'tatami': ['Tatami']}[style]
+                 'satin': ['Satin'], 'tatami': ['Tatami']}.get(style) or [areafill.label(style)]
         ti = len(palette)
         palette.append(hexc)
         if bi:
@@ -581,6 +612,9 @@ def _paint(res, polys_mm, c, opts):
     res[key] = img.astype(bool) if key == 'mask' else img
 
 
+VISIBLE_STEPS = (3.0, 6.0, 10.0)      # mm of travel that may show between pieces of an area, by try
+
+
 def convert(svg_path, opts, run_mode):
     """svg2pes.convert with area styles. run_mode(path, opts) converts the rest of
     the design. Returns the result, or None when no shape is styled."""
@@ -607,7 +641,31 @@ def convert(svg_path, opts, run_mode):
         if fr is None:
             sc = float(opts['size']) / max(bbox[2] - bbox[0], bbox[3] - bbox[1])
             fr = ((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2, sc)
-        blocks = build(groups, fr, opts)
+        c = _centre(res)
+        design, run = [], []
+        for x, y, k in res['stitch_pts']:
+            # (travel and bridges of the design may cross bare fabric: no cover there)
+            if k in ('jump', 'stop', 'travel', 'bridge', 'conn', 'under'):
+                if len(run) > 1:
+                    design.append(run)
+                run = []
+            else:
+                run.append((x - c[0], y - c[1]))
+        if len(run) > 1:
+            design.append(run)
+        # over the trim budget (--max-trims, counted with the rest of the design): more
+        # travel may show between the pieces of an area, a little more each time
+        limit = int(opts.get('max_trims', 0) or 0)
+        base = int(res['stats'].get('trims', 0) or 0)
+        for vis in VISIBLE_STEPS:
+            areafill.MAX_VISIBLE = vis
+            try:
+                blocks = build(groups, fr, opts, design)
+            finally:
+                areafill.MAX_VISIBLE = VISIBLE_STEPS[0]
+            if not limit or base + sum(k == 'jump' for _, _, q in blocks for _, _, k in q) <= limit:
+                break
+        res['stats']['area_travel_visible_mm'] = vis
         from shapely import affinity
         xc, yc, sc = fr
         polys_mm = [(rgb, affinity.affine_transform(g, [sc, 0, 0, sc, -xc * sc, -yc * sc]))

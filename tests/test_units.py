@@ -714,3 +714,21 @@ def test_botanical_style_converts():
                           size=40.0)
     st = res['stats']
     assert res['pes'][:4] == b'#PES' and st['stitches'] > 100 and st['colors'] <= 6
+
+
+def test_area_fillings_of_other_modes():
+    """every decorative filling (areafill.py) can be chosen for an area, in the site list too"""
+    import areafill
+    import areas
+    import svg2pes
+    js = open(os.path.join(ROOT, 'web', 'static', 'editor.js'), encoding='utf-8').read()
+    for k in areafill.FILLINGS:
+        assert k in areas.AREA_STYLES
+        assert (f"'{k}':" in js) or (f'  {k}:' in js), k
+    assert areas.parse('#66bb6a=trellis;#fdd835=fluffy') == {'#66bb6a': 'trellis', '#fdd835': 'fluffy'}
+    svg = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
+    for st in ('fluffy', 'trellis', 'lace-net', 'cross'):
+        r = svg2pes.convert(svg, mode='outlines', area_style=f'#66bb6a={st};#fdd835={st}')
+        blocks = r['stats']['area_blocks']
+        assert blocks and all(b['style'] in (st, 'satin') for b in blocks), (st, blocks)
+        assert r['stats']['trims'] <= 10, (st, r['stats']['trims'])
