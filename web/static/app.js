@@ -453,13 +453,15 @@ async function pick(f) {
     $('thumbWrap').classList.remove('on'); $('thumbLayers').innerHTML = ''; thumbSvg = null;
     $('capHint').textContent = 'A ready embroidery file: shown as it is, nothing to convert. Drop or tap above to choose another file.';
     $('fsub').textContent = (f.size / 1024).toFixed(0) + ' KB · PES embroidery · tap to choose another';
+    workChanged(true);
     return viewPes(f);
   }
   setStyleKind(isChart(f) ? 'chart' : 'svg');   // charts: the chart styles (cross-stitch, satin, stem)
   if (isChart(f)) {
     $('thumbWrap').classList.remove('on'); $('thumbLayers').innerHTML = ''; thumbSvg = null;
   } else showThumb(f);
-  inspect(true);
+  workChanged(true);
+  return inspect(true);
 }
 
 // preview of the uploaded SVG itself, rendered in the browser (as <img>: no scripts run)
@@ -565,13 +567,13 @@ function chartEdited(st) {
   const s = chartState ? Editor.chartSummary(chartData, chartState) : null;
   unsetChartColors();
   showChart({ chart_box: s ? s.box : chartData._box, thumb: s ? s.thumb : chartData._thumb, chart_colors: s ? s.colors : chartData._colors });
-  result = null;
+  result = null; workChanged();
 }
 async function svgEdited(st) {
   svgGone = st.gone; svgStyle = null;
   const f = svgGone.size ? new File([st.text], origFile.name, { type: 'image/svg+xml' }) : origFile;
   f._chart = false;
-  file = f; result = null;
+  file = f; result = null; workChanged();
   await showThumb(f);
   editShown(true);
   inspect();
@@ -664,6 +666,7 @@ function clampFrame() {
 function partCross() { return Math.floor(chart.c * 100 + 1e-6) / 100; }   // what is sent: never larger than shown
 function chartLayout() {
   if (!chart) return;
+  workChanged();
   clampCross();
   const big = chartBig(), part = partMode(), cmax = crossMax();
   const [W, H] = hoopField();
@@ -874,20 +877,22 @@ $('tryAll').onclick = async () => {
   if (allResults[keep]) { showResult(allResults[keep]); cards[keep].classList.add('on'); }
   $('allState').textContent = (stopped ? 'Stopped. ' : '') + `${done} style(s) converted. Tap a picture to choose that style: ` +
     'its embroidery opens above, ready to download.';
+  if (file === want) allSave(list, cards);
 };
 
-function showResult(j) {
-  result = j;
+function showResult(j, restored) {
+  result = j; workChanged();
   if (j.thread_svg && tapShapes && tapText !== j.thread_svg) tapLoad(j.thread_svg);
   tapShow();
   $('empty').style.display = 'none';
   const n = j.path.x.length;
   $('prog').max = n; $('prog').value = n; $('prog').disabled = false; $('play').disabled = false;
-  $('dlPes').disabled = false; $('dlPng').disabled = false;
+  $('dlPes').disabled = false; $('dlPng').disabled = false; $('clearResult').disabled = false;
   dlLabel(); packButton();
   maskImg = null;
   if (j.mask) { maskImg = new Image(); maskImg.onload = draw; maskImg.src = j.mask; }
   showStats(); resetView(); draw();
+  if (restored) { showColours(); return; }   // brought back after a reload: colours/order are in it already
   colourStart();
   // on a phone the preview is below the settings: bring it into view
   if (window.matchMedia("(max-width: 900px)").matches) $("stage").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1141,7 +1146,7 @@ function setColours(want, quiet) {           // want: {thread index: '#rrggbb'}
       else if (P.palette) P.palette = P.palette.map(h => { const i = (r.origHex || []).indexOf(lc(h)); return i >= 0 ? hx[i] : h; });
       else if (new Set(hx.map(lc)).size === 1) P.ink = hx[0];
       for (const i in want) if (r.origHex) colourSwaps[r.origHex[i]] = lc(want[i]);
-      showStats(); showColours(); draw();
+      showStats(); showColours(); draw(); workChanged();
       if (!quiet) $('colourNote').textContent = colourBrand() !== 'design'
         ? 'Done: the nearest thread of the chosen brand is used, see the list below.' : 'Done: the file to download has the new colours.';
       else $('colourNote').textContent = 'Your colour choices for this drawing were applied again.';
@@ -1301,7 +1306,7 @@ function setOrder(order, quiet) {             // order: thread indices of the cu
       reorderPath(r.path, order, hexOf);
       r.orderReport = r.base.some((v, i) => v !== i) ? out.report : null;
       if (!r.viewed) colourOrder = r.base.some((v, i) => v !== i) ? [...new Set(r.origHex)] : null;
-      showStats(); showColours(); draw();
+      showStats(); showColours(); draw(); workChanged();
       if (quiet) $('colourNote').textContent = 'Your sewing order for this drawing was applied again.';
     } catch (e) {
       if (result === r) { showColours(); setMsgs([['err', 'Could not change the sewing order: ' + esc(e.message)]]); }
@@ -1326,7 +1331,7 @@ function crossAsText() {
   return Object.entries(crossAs).map(([a, v]) => `${a}=${v.to}:${v.style}`).join(';');
 }
 function crossAsApply(next) {
-  crossAs = next; crossPick = null;
+  crossAs = next; crossPick = null; workChanged();
   if (!file || $('go').disabled) { showColours(); return; }
   $('go').click();
 }
@@ -1894,7 +1899,7 @@ function tapApply(style) {
   const cnt = {};
   for (const s of d.querySelectorAll('[data-stitch]')) { const k = s.getAttribute('data-stitch'); if (Editor.STYLES[k]) cnt[k] = (cnt[k] || 0) + 1; }
   f._styled = Object.entries(cnt).map(([k, c]) => `${c} block${c === 1 ? '' : 's'} in ${Editor.STYLES[k][0].toLowerCase()}`).join(', ');
-  file = f;                                  // the preview stays until the new result comes
+  file = f; workChanged();                   // the preview stays until the new result comes
   tapLoad(text);
   editShown(true);
   showThumb(f);
@@ -1934,4 +1939,194 @@ function drawThreads() {                     // the thread SVG in place of the s
 }
 $('tapBtn').onclick = () => { if (tapOn) { tapEnd(); draw(); } else tapStart(); };
 
-initOptions().catch(e => setMsgs([['err', (BROWSER ? 'Could not load the program: ' : 'Server unavailable: ') + e.message]]));
+// ------------------------------------------------------------------ keep the work after a reload
+// Phones reload a page that was in the background (or ran out of memory), and everything on it was
+// gone. The file, its edits, the chosen settings, the result with its colour and order changes and
+// the "every style" pictures are kept in this browser (IndexedDB): nothing leaves the device, no
+// account. On the next visit they come back by themselves; "Forget my work" removes them.
+const KEEP_DB = 'svg2pes', KEEP_STORE = 'work';
+let keepDb = null, keepTimer = null, keepBusy = false, keepAgain = false, keepRestoring = false, keepPersist = false;
+const keepBufs = new WeakMap();          // File -> its bytes (read once)
+function keepOpen() {
+  if (keepDb) return keepDb;
+  keepDb = new Promise((resolve, reject) => {
+    if (!window.indexedDB) return reject(new Error('no IndexedDB'));
+    const rq = indexedDB.open(KEEP_DB, 1);
+    rq.onupgradeneeded = () => rq.result.createObjectStore(KEEP_STORE);
+    rq.onsuccess = () => resolve(rq.result);
+    rq.onerror = () => reject(rq.error);
+  });
+  keepDb.catch(() => { keepDb = null; });
+  return keepDb;
+}
+async function keepDo(how, key, value) {
+  const db = await keepOpen();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(KEEP_STORE, how === 'get' ? 'readonly' : 'readwrite'), st = tx.objectStore(KEEP_STORE);
+    const rq = how === 'get' ? st.get(key) : how === 'put' ? st.put(value, key) : how === 'clear' ? st.clear() : st.delete(key);
+    tx.oncomplete = () => resolve(rq.result);
+    tx.onerror = tx.onabort = () => reject(tx.error || rq.error);
+  });
+}
+async function keepBytes(f) {
+  if (!keepBufs.has(f)) keepBufs.set(f, await f.arrayBuffer());
+  return keepBufs.get(f);
+}
+// something worth keeping changed: written a moment later (many changes, one write)
+function workChanged(fresh) {
+  if (keepRestoring) return;
+  if (fresh) keepDo('delete', 'all').catch(() => {});   // a new file: the old "every style" pictures go
+  keepNote();
+  clearTimeout(keepTimer);
+  keepTimer = setTimeout(workSave, fresh ? 50 : 700);
+}
+async function workSave() {
+  clearTimeout(keepTimer); keepTimer = null;
+  if (keepRestoring || !origFile) return;
+  if (keepBusy) { keepAgain = true; return; }
+  keepBusy = true;
+  try {
+    const opts = {};
+    for (const o of schema) { try { opts[o.name] = getValue(o); } catch (e) { /* hidden field */ } }
+    const fit = document.querySelector('input[name=chartFit]:checked');
+    const w = {
+      v: 1, t: Date.now(),
+      orig: { name: origFile.name, type: origFile.type || '', buf: await keepBytes(origFile) },
+      cur: file && file !== origFile ? { name: file.name, buf: await keepBytes(file), styled: file._styled || '' } : null,
+      style: styleId, opts, sizeTouched,
+      svgGone: svgGone || null, chartState: chartState || null, chartErase,
+      frame: chart ? { fx: chart.fx, fy: chart.fy, c: chart.c } : null, chartFit: fit ? fit.value : null,
+      colourSwaps, colourOrder, crossAs,
+      result: result || null,
+    };
+    await keepDo('put', 'work', w);
+    keepNote();
+    if (!keepPersist && navigator.storage && navigator.storage.persist) {   // ask the browser not to clear it when space is low
+      keepPersist = true; navigator.storage.persist().catch(() => {});
+    }
+  } catch (e) {
+    keepNote('Could not keep this work on the device (' + (e && e.name === 'QuotaExceededError' ? 'no space left' : (e && e.message) || 'error') + '): it will be lost if the page reloads.');
+  } finally {
+    keepBusy = false;
+    if (keepAgain) { keepAgain = false; workSave(); }
+  }
+}
+// leaving the page (switching apps on a phone): write now, not in a moment
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && keepTimer) workSave(); });
+window.addEventListener('pagehide', () => { if (keepTimer) workSave(); });
+
+function allSave(list, cards) {
+  const pics = {};
+  for (const st of list) {
+    const c = cards[st.id];
+    if (allResults[st.id] && c) pics[st.id] = { img: c.querySelector('img').src, text: c.querySelector('small').textContent };
+  }
+  if (!Object.keys(pics).length) return;
+  keepDo('put', 'all', { ids: list.map(s => s.id), pics, results: allResults }).catch(() => {});
+}
+function allRestore(a) {
+  allResults = a.results || {};
+  const grid = $('allGrid'); grid.innerHTML = '';
+  for (const id of a.ids) {
+    const st = styleOf(id); if (!st) continue;
+    const card = allCard(st), p = a.pics[id];
+    card.classList.remove('wait');
+    if (p) { card.querySelector('img').src = p.img; card.querySelector('small').textContent = p.text; }
+    else card.querySelector('small').textContent = 'not converted';
+    if (id === styleId && result && allResults[id]) card.classList.add('on');
+    grid.appendChild(card);
+  }
+  $('allPanel').hidden = false;
+  $('allState').textContent = 'Tap a picture to choose that style: its embroidery opens above, ready to download.';
+}
+
+function keepNote(err) {
+  const el = $('keepNote');
+  if (!el) return;
+  if (err) { el.hidden = false; $('keepText').textContent = err; $('keepText').style.color = 'var(--err)'; return; }
+  el.hidden = !origFile; $('keepText').style.color = '';
+  $('keepText').textContent = 'Your file, settings and result are kept in this browser, so a page reload does not lose them.';
+}
+$('keepForget').onclick = async () => {
+  clearTimeout(keepTimer); keepTimer = null; keepRestoring = true;
+  try { await keepDo('clear'); } catch (e) { /* nothing kept */ }
+  try { sessionStorage.removeItem('svg2pes.restoring'); } catch (e) {}
+  location.reload();
+};
+// "Clear results": the embroidery goes from the page and from what is kept; the file and settings stay
+$('clearResult').onclick = () => {
+  if (allRun) return;
+  result = null; allResults = {}; maskImg = null; tapEnd();
+  $('allPanel').hidden = true; $('allGrid').innerHTML = '';
+  $('empty').style.display = '';
+  $('prog').max = 0; $('prog').value = 0; $('prog').disabled = true; $('play').disabled = true;
+  $('dlPes').disabled = true; $('dlPng').disabled = true; $('clearResult').disabled = true;
+  $('stats').innerHTML = '<div class="hint">Nothing converted yet.</div>';
+  showColours(); packButton(); draw();
+  setMsgs([['ok', 'Results cleared. The file and settings are still here: press Convert to make a new one.']]);
+  keepDo('delete', 'all').catch(() => {});
+  if (origFile) workChanged();
+};
+$('keepRestore').onclick = () => { $('keepRestore').hidden = true; workRestore(true); };
+
+async function workRestore(asked) {
+  let w = null;
+  try { w = await keepDo('get', 'work'); } catch (e) { return; }
+  if (!w || !w.orig || file) return;
+  // the page closed while bringing the work back last time (a phone out of memory?): ask first
+  let crashed = false;
+  try { crashed = !!sessionStorage.getItem('svg2pes.restoring'); sessionStorage.setItem('svg2pes.restoring', '1'); } catch (e) {}
+  if (crashed && !asked) {
+    try { sessionStorage.removeItem('svg2pes.restoring'); } catch (e) {}
+    $('keepNote').hidden = false; $('keepRestore').hidden = false;
+    $('keepText').textContent = `The page closed while bringing back your last work (“${w.orig.name}”).`;
+    return;
+  }
+  keepRestoring = true;
+  try {
+    const of = new File([w.orig.buf], w.orig.name, { type: w.orig.type });
+    keepBufs.set(of, w.orig.buf);
+    await pick(of);
+    if (file !== of) return;                                // not readable now, or another file was chosen
+    if (w.cur) {
+      const f = new File([w.cur.buf], w.cur.name, { type: 'image/svg+xml' });
+      keepBufs.set(f, w.cur.buf);
+      f._chart = false; if (w.cur.styled) f._styled = w.cur.styled;
+      file = f; svgGone = w.svgGone || null;
+      if (svgGone && svgGone.size) svgText = await of.text();
+      await showThumb(f); editShown(true);
+      await inspect();
+    }
+    if (w.style && styleOf(w.style) && !file._pes) applyStyle(w.style);
+    for (const o of schema) if (w.opts && w.opts[o.name] !== undefined && o.name !== 'layer' && o.name !== 'fills_layer')
+      try { setValue(o, w.opts[o.name]); } catch (e) { /* field gone in a newer version */ }
+    for (const id of ['opt_layer', 'opt_fills_layer']) {    // the layer lists were filled by inspect
+      const el = $(id), v = w.opts && w.opts[id.slice(4)];
+      if (el && v && [...el.options].some(x => x.value === v)) el.value = v;
+    }
+    sizeTouched = !!w.sizeTouched;
+    applyMode(); styleNote();
+    if (chart) {
+      if (w.chartState && chartData) chartEdited({ state: w.chartState, text: w.chartErase || '' });
+      const img = $('chartImg');                            // showChart centres the frame once its picture loads
+      await new Promise(r => { if (img.complete && img.naturalWidth) setTimeout(r, 60); else img.addEventListener('load', () => setTimeout(r, 0), { once: true }); });
+      if (w.chartFit) { const r = document.querySelector(`input[name=chartFit][value=${w.chartFit}]`); if (r) r.checked = true; }
+      if (w.frame) { Object.assign(chart, w.frame); clampCross(); clampFrame(); }
+      chartLayout();
+    }
+    colourSwaps = w.colourSwaps || {}; colourOrder = w.colourOrder || null; crossAs = w.crossAs || {};
+    if (w.result) showResult(w.result, true);
+    try { const a = await keepDo('get', 'all'); if (a && origFile === of) allRestore(a); } catch (e) {}
+    const when = new Date(w.t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    setMsgs([['ok', `Your last work was brought back (kept in this browser, ${when}).`
+      + (w.result ? ' The result is ready to download.' : '')]]);
+  } catch (e) {
+    setMsgs([['warn', 'Could not bring back your last work: ' + esc(e.message)]]);
+  } finally {
+    keepRestoring = false;
+    try { sessionStorage.removeItem('svg2pes.restoring'); } catch (e) {}
+    keepNote();
+  }
+}
+
+initOptions().then(() => workRestore(), e => setMsgs([['err', (BROWSER ? 'Could not load the program: ' : 'Server unavailable: ') + e.message]]));
