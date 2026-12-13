@@ -31,6 +31,7 @@ import io
 import math
 import os
 import re
+import threading
 import zipfile
 
 import numpy as np
@@ -225,8 +226,19 @@ def _font(size, bold=False):
         return ImageFont.load_default()
 
 
+LOOKS = ('realistic', 'preview')   # realistic: thread on woven fabric; preview: like the --preview pictures
+_look = threading.local()           # the look of the pack being built (build(look=...)), per thread
+
+
+def _flat():
+    """True while a pack is drawn like the --preview pictures (flat thread lines on plain fabric)"""
+    return getattr(_look, 'value', 'realistic') == 'preview'
+
+
 def _realistic():
     """the realistic renderer (realistic.py), or None"""
+    if _flat():
+        return None
     try:
         import realistic
         return realistic
@@ -235,7 +247,9 @@ def _realistic():
 
 
 def _fabric(w, h, colour=FABRIC, seed=3, ppmm=8.0):
-    """plain-weave fabric: the colour with a thread texture"""
+    """plain-weave fabric: the colour with a thread texture (plain colour in the preview look)"""
+    if _flat():
+        return Image.new('RGB', (w, h), tuple(colour))
     rl = _realistic()
     if rl is not None and hasattr(rl, '_fabric'):
         try:
@@ -276,6 +290,8 @@ def draw_design(info, px_per_mm, pes=None, fabric=FABRIC):
             img = img.convert('RGBA')
         return img
     ss = 3                                                 # supersampling
+    if _flat():
+        return _draw_flat(info, px_per_mm, ss)
     s = px_per_mm * ss
     pad = 6 * ss
     W, H = int(info['w'] * s) + 2 * pad, int(info['h'] * s) + 2 * pad
@@ -297,6 +313,25 @@ def draw_design(info, px_per_mm, pes=None, fabric=FABRIC):
     shadow = shadow.filter(ImageFilter.GaussianBlur(off))
     out = Image.alpha_composite(shadow, img)
     return out.resize((W // ss, H // ss), Image.LANCZOS)
+
+
+def _draw_flat(info, px_per_mm, ss=3):
+    """the design drawn as the --preview pictures draw it (handfill.preview): every stitch a 0.3 mm
+    line in its thread colour with a darker edge, no shadow; RGBA, transparent around it"""
+    s = px_per_mm * ss
+    pad = 6 * ss
+    W, H = int(info['w'] * s) + 2 * pad, int(info['h'] * s) + 2 * pad
+    img = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    thick = max(1, int(round(0.3 * s)))
+    for col, pts in info['blocks']:
+        if len(pts) < 2:
+            continue
+        rgb = info['threads'][col]['rgb']
+        xy = [(pad + x * s, pad + y * s) for x, y in pts]
+        d.line(xy, fill=_shade(rgb, 0.72) + (255,), width=thick + ss, joint='curve')
+        d.line(xy, fill=rgb + (255,), width=max(1, thick - ss // 2), joint='curve')
+    return img.resize((W // ss, H // ss), Image.LANCZOS)
 
 
 def _paste_centre(canvas, img, box):
@@ -648,8 +683,19 @@ def convert_for_hoops(path, options, hoops, convert, progress=None):
 
 
 def build(path, options, hoops=None, formats=None, name=None, title=None, style_name=None,
-          convert=None, progress=None):
-    """the whole pack. Returns dict(zip=bytes, name=folder name, sizes=[...], listing=text)"""
+          convert=None, progress=None, look='realistic'):
+    """the whole pack. Returns dict(zip=bytes, name=folder name, sizes=[...], listing=text).
+    look: 'realistic' (thread on woven fabric) or 'preview' (drawn like the --preview pictures)"""
+    if look not in LOOKS:
+        raise ValueError(f'unknown picture look {look}: use {", ".join(LOOKS)}')
+    _look.value = look
+    try:
+        return _build(path, options, hoops, formats, name, title, style_name, convert, progress)
+    finally:
+        _look.value = 'realistic'
+
+
+def _build(path, options, hoops, formats, name, title, style_name, convert, progress):
     if convert is None:
         import svg2pes
         convert = svg2pes.convert

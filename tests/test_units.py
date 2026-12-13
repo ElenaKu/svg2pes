@@ -788,3 +788,20 @@ def test_results_viewer_makes_a_creative_fabrica_pack(tmp_path):
     import pytest
     with pytest.raises(ValueError):
         jobs.start(dict(design='flower', tag=tag, hoops=[], formats=['pes']))
+
+
+def test_cf_pack_pictures_can_look_like_the_previews():
+    """cfpack look='preview' draws plain thread lines on plain fabric (as --preview); the default stays realistic"""
+    import cfpack
+    import pytest
+    assert not cfpack._flat()
+    cfpack._look.value = 'preview'
+    try:
+        assert cfpack._flat() and cfpack._realistic() is None
+        assert cfpack._fabric(20, 20).getextrema() == ((243, 243), (240, 240), (234, 234))
+        info = dict(w=5.0, h=5.0, blocks=[(0, [(0, 0), (5, 5)])], threads=[dict(rgb=(200, 30, 90))])
+        assert cfpack.draw_design(info, 10).mode == 'RGBA'
+    finally:
+        cfpack._look.value = 'realistic'
+    with pytest.raises(ValueError):
+        cfpack.build('x.svg', {}, look='photo')
