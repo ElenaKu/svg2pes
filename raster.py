@@ -62,6 +62,56 @@ def _copy(x):
     return x
 
 
+_NUM = r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?'
+_POLY_RING = None
+
+
+def flatten_polygon_d(d, tol):
+    """the sub-paths of a path made only of straight lines ("M x,y L x,y ... Z", absolute, as
+    sketchprep and layers write them), flattened exactly as svgelements Path.npoint does it
+    (the same floats), without building a Python object per segment: a traced drawing has
+    hundreds of thousands. None when d has anything else (svgelements reads it then)."""
+    import re
+    global _POLY_RING
+    if _POLY_RING is None:
+        pt = rf'\s*({_NUM})\s*,\s*({_NUM})\s*'
+        _POLY_RING = (re.compile(rf'\s*M{pt}((?:L?{pt})*)Z\s*'), re.compile(rf'L?{pt}'))
+    ring, line = _POLY_RING
+    out, pos = [], 0
+    while pos < len(d):
+        m = ring.match(d, pos)
+        if m is None:
+            return None if d[pos:].strip() else out
+        pos = m.end()
+        start = (float(m.group(1)), float(m.group(2)))
+        pts = [start] + [(float(a), float(b)) for a, b in line.findall(m.group(3))]
+        pts.append(start)                       # Z: back to the start (its Close segment)
+        q = np.array(pts, float)
+        dx = q[1:, 0] - q[:-1, 0]; dy = q[1:, 1] - q[:-1, 1]
+        lengths = np.sqrt(dx * dx + dy * dy)   # Point.distance of every Line / Close
+        total = sum(lengths.tolist())          # Python's sum, as svgelements adds them (3.12+ compensates)
+        if not total or total < 1e-6:
+            continue
+        n = max(4, int(total / tol))
+        positions = np.linspace(0, 1, n)
+        bounds = np.concatenate([[0.0], np.cumsum(lengths / total)])      # segment starts, in turn
+        xy = np.empty((n, 2), float)
+        i = np.searchsorted(bounds, positions, side='right') - 1          # bounds[i] <= p < bounds[i+1]
+        ok = i < len(lengths)
+        i_ = np.minimum(i, len(lengths) - 1)
+        s0 = bounds[i_]; dseg = bounds[i_ + 1] - s0
+        with np.errstate(invalid='ignore', divide='ignore'):
+            t = np.where(dseg == 0, 0.0, (positions - s0) / np.where(dseg == 0, 1.0, dseg))
+        a = q[i_]; b = q[i_ + 1]
+        # np.interp(t, [0, 1], [a, b]) as Line.npoint computes it
+        x = np.where(t == 1, b[:, 0], (b[:, 0] - a[:, 0]) * t + a[:, 0])
+        y = np.where(t == 1, b[:, 1], (b[:, 1] - a[:, 1]) * t + a[:, 1])
+        xy[:, 0] = np.where(ok, x, np.nan); xy[:, 1] = np.where(ok, y, np.nan)
+        xy[positions == 1] = q[-1]
+        out.append(xy)
+    return out
+
+
 def outline_polygons(svg_path, layer, tol=0.5):
     """all sub-paths of the filled paths inside layer <g id=layer>, flattened to
     polygons in SVG user units (transforms applied). Returns list of (N,2) arrays."""
@@ -76,13 +126,18 @@ def _outline_polygons(svg_path, layer, tol):
     vb = [float(v) for v in vb.replace(',', ' ').split()] if vb else None
     polys = []
 
-    def walk(el, m, inside):
+    def walk(el, m, inside, plain):
         t = el.get('transform')
         if t:
             m = Matrix(t) * m
+            plain = False
         if common.local_tag(el.tag) == 'g' and el.get('id') == layer:
             inside = True
         if inside and common.local_tag(el.tag) == 'path' and el.get('d'):
+            fast = flatten_polygon_d(el.get('d'), tol) if plain else None
+            if fast is not None:
+                polys.extend(fast)
+                return
             p = Path(el.get('d')) * m
             p.reify()                         # apply the transform (as_subpaths ignores it)
             for sp in p.as_subpaths():
@@ -94,9 +149,9 @@ def _outline_polygons(svg_path, layer, tol):
                 pts = np.asarray(sp.npoint(np.linspace(0, 1, n)), float).reshape(-1, 2)
                 polys.append(pts)
         for c in el:
-            walk(c, m, inside)
+            walk(c, m, inside, plain)
 
-    walk(root, Matrix(), False)
+    walk(root, Matrix(), False, True)
     if not polys:
         raise SystemExit(f'layer "{layer}" not found or empty')
     return polys, vb

@@ -515,11 +515,12 @@ def _chain(runs, area, tcost, ppmm, start, fill_alone=None):
         return []
     runs = handfill.order_runs(runs, start)
     out = [runs[0]]
+    links = {}            # handfill._link cache: area and tcost stay the same here
     for r in runs[1:]:
         a = out[-1][-1][:2]; b = r[0][:2]
         link = None
         if math.hypot(b[0] - a[0], b[1] - a[1]) < 30.0:
-            link = handfill._link(a, b, area, tcost, ppmm)
+            link = handfill._link(a, b, area, tcost, ppmm, links)
         if link is None:
             out.append(r)
         else:
