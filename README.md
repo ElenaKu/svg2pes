@@ -319,13 +319,21 @@ specks under `--clean-speck` 6 mm2 merged, and a line added round red / pink bud
 drawing has none (`--clean-rose-lines`). `py sketchprep.py in.svg out.svg --size 95` saves the
 cleaned SVG.
 
+`--clean-ink keep` leaves the lines exactly as drawn (the SVG's own shapes, no closing; only ink bits
+under the area / size limits go, and a stroke lying mostly within 0.6 mm of a longer one, so dense
+hatching does not clump into a bar). `--clean-dark ink|fill|drop`: dark grey areas join the lines
+(default), stay colour areas, or are left out (the colours stay as with `ink`). `--line-curve` sews
+the lines close to the drawing: a light 0.3 mm smoothing, `--simplify`, then a smooth centripetal
+Catmull-Rom curve through the points, instead of the strong `--smooth`.
+
 The `sketch` style: cleaned drawing, 5 colours as light hatching (0.75 mm rows, 2.5 mm stitches,
 no underlay; colour thread never travels over other colours, only short hops of up to 8 mm under
 one line of the outline, `--travel-under short`, else a trim), then all lines in one dark graphite
-running stitch (2.2 mm, shorter on bends so the thread stays within 0.07 mm of the curve,
-strongly smoothed: `--smooth 14 --simplify 0.06 --tol 0.07`, no pearls), with extra lines along the shade borders inside the
-roses (petals), ties of 1 mm, no stitch under 0.9 mm. On the "romantic" drawings: 2 100 - 3 900
-stitches, 6 threads, 19 - 25 trims.
+running stitch (2.2 mm, shorter on bends so the thread stays within 0.07 mm of the curve; the lines
+are the drawing's own: `--clean-ink keep --clean-dark drop --line-curve`, ink bits under 0.6 mm2 /
+1.5 mm dropped; thin strokes along their middle, ink wider than 0.9 mm along its edge; no pearls), with extra lines along the shade borders inside the
+roses (petals), ties of 1 mm, no stitch under 0.9 mm. Earlier the dark areas and merged hatching
+were sewn along their skeleton (neither a stroke nor an outline); now the lines follow the SVG.
 
 Two variants of the sketch: `sketch-tatami` adds a soft tatami under the hatching (rows 0.55 mm,
 `--base light --base-spacing 0.55`): solid velvety colours, no stripes in the roses, about 1.5x the

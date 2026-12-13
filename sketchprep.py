@@ -37,6 +37,7 @@ WHITE_L, WHITE_C = 88.0, 12.0    # white / cream: L* above, chroma below (leaves
 DARK_L, DARK_C = 45.0, 15.0      # ink-like dark grey: L* below, chroma below
 ROSE_A, ROSE_C = 8.0, 12.0       # a flower colour: a* (red) above and chroma above, warm hue (pale pink, peach too)
 ROSE_HUE = (-30.0, 75.0)         # hue angle of a flower colour, degrees (red ... peach / orange)
+CROWD_MM, CROWD_SHARE = 0.6, 0.5  # --clean-ink keep: strokes this close (mm) to a longer one, by this share, go
 
 
 def add_arguments(ap):
@@ -56,6 +57,13 @@ def add_arguments(ap):
     g.add_argument('--clean-speck', type=float, default=6.0,
                    help='--clean-svg: colour specks smaller than this, mm2, take the colour around them '
                         'or are dropped (default 6)')
+    g.add_argument('--clean-ink', choices=('merge', 'keep'), default='merge',
+                   help='--clean-svg: merge = close lines join (dense hatching one shape, sewn as its outline); '
+                        'keep = the lines stay exactly as drawn, only tiny ink bits go (default merge)')
+    g.add_argument('--clean-dark', choices=('ink', 'fill', 'drop'), default='ink',
+                   help='--clean-svg: dark grey areas (L* < 45) join the lines (ink), stay colour areas (fill) or '
+                        'are left out (drop: only the drawing\'s own lines are sewn; the colours as with ink); '
+                        'default ink')
     g.add_argument('--clean-rose-lines', action=argparse_bool(), default=True,
                    help='--clean-svg: add a line round red and pink buds that have none (default on)')
     return ap
@@ -66,7 +74,8 @@ def argparse_bool():
     return argparse.BooleanOptionalAction
 
 
-OPTION_DESTS = ('clean_svg', 'clean_close', 'clean_ink_area', 'clean_ink_size', 'clean_speck', 'clean_rose_lines')
+OPTION_DESTS = ('clean_svg', 'clean_close', 'clean_ink_area', 'clean_ink_size', 'clean_speck', 'clean_rose_lines',
+                'clean_ink', 'clean_dark')
 
 
 def _disk(r_px):
@@ -136,7 +145,8 @@ def _d(rings):
 
 
 def clean(svg_path, size_mm, colors, close_mm=0.45, ink_area=1.5, ink_size=2.5, speck=6.0,
-          rose_lines=True, out_path=None, layer='outlines', fills_layer='fills', keep_white=False):
+          rose_lines=True, out_path=None, layer='outlines', fills_layer='fills', keep_white=False,
+          ink_mode='merge', dark_mode='ink'):
     """write the cleaned SVG (a temp file when out_path is None); returns (path, report dict)"""
     import cv2
     groups = handfill.fill_groups(svg_path, fills_layer)
@@ -173,7 +183,11 @@ def clean(svg_path, size_mm, colors, close_mm=0.45, ink_area=1.5, ink_size=2.5, 
     dark = [i for i in range(len(cols)) if lab[i][0] < DARK_L and chroma[i] < DARK_C]
     rep = dict(white_mm2=round(float(np.isin(lbl, white).sum() * px2), 1),
                dark_to_ink_mm2=round(float(np.isin(lbl, dark).sum() * px2), 1))
-    ink |= np.isin(lbl, dark)
+    if dark_mode == 'ink':
+        ink |= np.isin(lbl, dark)
+    elif dark_mode == 'fill':
+        dark = []                       # dark greys stay colour areas (shades of the drawing)
+    # drop: dark greys are neither lines nor colour (the colours stay as with ink)
     # white is the paper: left bare on light fabric; on dark fabric (--fabric dark) it is sewn in
     # its own white thread, besides the k colours, so it does not wash out a pale pink
     wmask = np.isin(lbl, white) if keep_white else None
@@ -230,13 +244,38 @@ def clean(svg_path, size_mm, colors, close_mm=0.45, ink_area=1.5, ink_size=2.5, 
             rep['specks'] += 1
 
     # ink: dense hatching -> one shape, tiny bits out
-    inkm = cv2.morphologyEx(ink.astype(np.uint8), cv2.MORPH_CLOSE, _disk(close_mm * PPMM))
+    # (--clean-ink keep: the lines stay as drawn, only tiny bits out)
+    inkm = ink.astype(np.uint8) if ink_mode == 'keep' else \
+        cv2.morphologyEx(ink.astype(np.uint8), cv2.MORPH_CLOSE, _disk(close_mm * PPMM))
     n, comp, st, _ = cv2.connectedComponentsWithStats(inkm, connectivity=8)
     keep = np.zeros(n, bool)
     for i in range(1, n):
         a = st[i, cv2.CC_STAT_AREA] * px2
         big = max(st[i, cv2.CC_STAT_WIDTH], st[i, cv2.CC_STAT_HEIGHT]) / PPMM
         keep[i] = a >= ink_area and big >= ink_size
+    if ink_mode == 'keep':
+        # dense parallel hatching: sewn line by line it clumps into a black bar, so a stroke lying
+        # mostly within CROWD_MM of a longer kept stroke is left out (every other hatching line stays)
+        from scipy import ndimage as ndi
+        occ = np.zeros((h, w), bool)
+        boxes = ndi.find_objects(comp)
+        size = np.array([max(st[i, cv2.CC_STAT_WIDTH], st[i, cv2.CC_STAT_HEIGHT]) for i in range(n)])
+        pad = int(math.ceil(CROWD_MM * PPMM)) + 1
+        dk = _disk(CROWD_MM * PPMM)
+        crowded = 0
+        for i in sorted(range(1, n), key=lambda i: -size[i]):
+            if not keep[i] or boxes[i - 1] is None:
+                continue
+            ys, xs = boxes[i - 1]
+            y0_, x0_ = max(0, ys.start - pad), max(0, xs.start - pad)
+            y1_, x1_ = min(h, ys.stop + pad), min(w, xs.stop + pad)
+            mk = comp[y0_:y1_, x0_:x1_] == i
+            if occ[y0_:y1_, x0_:x1_][mk].mean() > CROWD_SHARE:
+                keep[i] = False
+                crowded += 1
+                continue
+            occ[y0_:y1_, x0_:x1_] |= cv2.dilate(mk.astype(np.uint8), dk) > 0
+        rep['ink_crowded_dropped'] = crowded
     rep['ink_bits_dropped'] = int((~keep[1:]).sum())
     inkm = keep[comp]
 
@@ -286,7 +325,23 @@ def clean(svg_path, size_mm, colors, close_mm=0.45, ink_area=1.5, ink_size=2.5, 
         if r:
             parts.append(f'<path fill="{common.hex_color(rgb)}" d="{_d(r)}"/>')
     parts.append(f'</g><g id="{layer}">')
-    r = _rings(inkm, scale)
+    if ink_mode == 'keep' and ink_polys:
+        # the drawing's own line shapes, exactly (no raster steps): every sub-path of a kept ink bit
+        kept = np.zeros(n, bool); kept[1:] = keep[1:]
+        sel = []
+        for p in ink_polys:
+            q = (p - (ox, oy)) * s
+            ix = np.clip(q[:, 0].astype(int), 0, w - 1); iy = np.clip(q[:, 1].astype(int), 0, h - 1)
+            ids = comp[iy, ix]
+            if kept[ids].any():
+                sel.append(q * scale)
+        if sel:
+            d = ' '.join('M' + ' '.join(f'{x:.3f},{y:.3f}' for x, y in p) + 'Z' for p in sel)
+            parts.append(f'<path fill="#000000" fill-rule="nonzero" d="{d}"/>')
+        add_only = inkm & ~(ink & keep[comp]) if rose_lines else None
+        r = _rings(add_only, scale) if add_only is not None and add_only.any() else None
+    else:
+        r = _rings(inkm, scale)
     if r:
         parts.append(f'<path fill="#000000" d="{_d(r)}"/>')
     parts.append('</g></svg>')
@@ -308,7 +363,8 @@ def clean_for(args_or_opts, src):
     return clean(src, float(g('size', 95.0)), int(g('colors', 5) or 5), float(g('clean_close', 0.45)),
                  float(g('clean_ink_area', 1.5)), float(g('clean_ink_size', 2.5)), float(g('clean_speck', 6.0)),
                  bool(g('clean_rose_lines', True)), None, g('layer', 'outlines'), g('fills_layer', 'fills'),
-                 common.fabric_dark(g('fabric', 'light')))
+                 common.fabric_dark(g('fabric', 'light')), g('clean_ink', 'merge') or 'merge',
+                 g('clean_dark', 'ink') or 'ink')
 
 
 def main():

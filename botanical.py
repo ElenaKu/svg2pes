@@ -425,34 +425,8 @@ def parts_and_angles(seg, seg_thr, seg_w, fam_of_thr, green_fams, red_fams, ppmm
 # ----------------------------------------------------------------------------
 # 4. lines
 # ----------------------------------------------------------------------------
-def catmull_rom(p, step=0.1):
-    """centripetal Catmull-Rom curve through the points p (mm), sampled about every step mm; the
-    curve passes through every point, so corners that the simplification kept stay corners"""
-    p = np.asarray(p, float)
-    if len(p) < 3:
-        return p
-    closed = np.allclose(p[0], p[-1])
-    if closed:
-        ext = np.vstack([p[-2], p, p[1]])
-    else:
-        ext = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
-    out = [p[0]]
-    for i in range(1, len(ext) - 2):
-        P0, P1, P2, P3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
-        t0 = 0.0
-        t1 = t0 + max(np.hypot(*(P1 - P0)), 1e-6) ** 0.5
-        t2 = t1 + max(np.hypot(*(P2 - P1)), 1e-6) ** 0.5
-        t3 = t2 + max(np.hypot(*(P3 - P2)), 1e-6) ** 0.5
-        n = max(2, int(math.ceil(np.hypot(*(P2 - P1)) / step)))
-        for t in np.linspace(t1, t2, n + 1)[1:]:
-            A1 = (t1 - t) / (t1 - t0) * P0 + (t - t0) / (t1 - t0) * P1
-            A2 = (t2 - t) / (t2 - t1) * P1 + (t - t1) / (t2 - t1) * P2
-            A3 = (t3 - t) / (t3 - t2) * P2 + (t - t2) / (t3 - t2) * P3
-            B1 = (t2 - t) / (t2 - t0) * A1 + (t - t0) / (t2 - t0) * A2
-            B2 = (t3 - t) / (t3 - t1) * A2 + (t - t1) / (t3 - t1) * A3
-            out.append((t2 - t) / (t2 - t1) * B1 + (t - t1) / (t2 - t1) * B2)
-    out[-1] = p[-1]
-    return np.array(out)
+catmull_rom = outlines.catmull_rom
+
 
 
 def line_graph(mask, ppmm, spur, min_piece, simplify):

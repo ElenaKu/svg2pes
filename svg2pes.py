@@ -112,6 +112,9 @@ def build_parser():
     ap.add_argument('--spur', type=float, default=1.0, help='drop skeleton spurs shorter than this, mm')
     ap.add_argument('--min-piece', type=float, default=1.5, help='drop separate pieces shorter than this, mm')
     ap.add_argument('--smooth', type=float, default=3.0, help='line smoothing strength')
+    ap.add_argument('--line-curve', action=argparse.BooleanOptionalAction, default=False,
+                    help='lines follow the drawing closely: a light smoothing (0.3 mm), simplified by --simplify, '
+                         'then a smooth curve through the points (centripetal Catmull-Rom) instead of --smooth')
     ap.add_argument('--ppmm', type=float, default=20.0, help='raster resolution, px per mm')
     ap.add_argument('--pearl', type=float, default=3.5,
                     help='small round dots up to this diameter, mm, are sewn as a star-stitch pearl '
