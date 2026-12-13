@@ -221,10 +221,13 @@ class CFJobs:
             raise ValueError('Choose at least one hoop size and one file format')
         threads_ = body.get('threads') or v['threads']
         fabric = body.get('fabric') or 'light'
+        look = body.get('look') or 'preview'
+        if look not in ('preview', 'realistic'):
+            raise ValueError('bad picture look')
         if fabric not in FABRICS:
             raise ValueError('bad fabric')
         spec = dict(svg=v['svg'], style=v['style'], colors=v['colors'], shades=v['shades'], threads=threads_,
-                    fabric=fabric, hoops=hoops, formats=formats, out=v['out'],
+                    fabric=fabric, look=look, hoops=hoops, formats=formats, out=v['out'],
                     name=str(body.get('name') or '').strip() or None,
                     title=str(body.get('title') or '').strip() or None)
         with self.lock:
@@ -281,9 +284,13 @@ def make_cf_pack(spec):
     args = svg2pes.parse_args(argv)
     options = {k: getattr(args, k) for k in svg2pes.default_options()}
     style_name = next((s['name'] for s in presets.STYLES if s['id'] == spec['style']), None)
+    kw = {}
+    if 'look' in cfpack.build.__code__.co_varnames:     # pictures like the previews here (cfpack look=)
+        kw['look'] = spec.get('look') or 'preview'
     res = cfpack.build(spec['svg'], options, hoops=spec['hoops'], formats=spec['formats'], name=spec.get('name'),
                        title=spec.get('title'), style_name=style_name, convert=svg2pes.convert,
-                       progress=lambda what, i, n: print(f'Creative Fabrica pack: {what} ({i + 1}/{n + 1})', flush=True))
+                       progress=lambda what, i, n: print(f'Creative Fabrica pack: {what} ({i + 1}/{n + 1})', flush=True),
+                       **kw)
     # cfpack.build gives the separate upload files (files) or, in older versions, one ZIP (zip)
     files = res.get('files') or {res['name'] + '.zip': res['zip']}
     os.makedirs(spec['out'], exist_ok=True)         # a pack made again overwrites its files
@@ -368,6 +375,8 @@ button:disabled { opacity:.45; cursor:default; }
 <div class="f"><b>File formats</b><div id="cfformats"></div></div>
 <div class="f two"><div><b>Thread brand</b><select id="cfthreads"></select></div>
 <div><b>Fabric</b><select id="cffabric"><option value="light">Light (white areas left bare)</option><option value="dark">Dark (white areas sewn)</option></select></div></div>
+<div class="f"><b>Pictures</b><label><input type="radio" name="cflook" value="preview" checked> Like the previews here</label>
+<label><input type="radio" name="cflook" value="realistic"> Realistic (thread on woven fabric)</label></div>
 <div class="f"><b>Product title (empty: made from the file name)</b><input type="text" id="cftitle"></div>
 <div class="f"><b>File name (empty: made from the drawing's file name)</b><input type="text" id="cfname"></div>
 <div id="cfmsg"></div>
@@ -480,7 +489,7 @@ $('cfd').onclick = e => { if (e.target.id === 'cfd') cfClose(); };
 $('cfopen').onclick = () => post('/api/open', { path: cfOut }).catch(e => toast('Error: ' + e.message));
 $('cfgo').onclick = async () => {
   const body = { design: cur, tag: cfTag, hoops: checked('cfhoops'), formats: checked('cfformats'),
-    threads: $('cfthreads').value, fabric: $('cffabric').value, title: $('cftitle').value, name: $('cfname').value };
+    threads: $('cfthreads').value, look: document.querySelector('input[name=cflook]:checked').value, fabric: $('cffabric').value, title: $('cftitle').value, name: $('cfname').value };
   let id;
   try { id = (await post('/api/cfpack', body)).id; } catch (e) { $('cfmsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
   $('cfgo').disabled = true; $('cfopen').style.display = 'none';
