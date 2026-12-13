@@ -69,6 +69,8 @@ const api = BROWSER ? {
   async view(f) { return wcall('view', { pes: new Uint8Array(await f.arrayBuffer()) }); },
   async export(req) { return wcall('export', { req }); },
   async recolour(req) { return wcall('recolour', { req }); },
+  async reorder(req) { return wcall('reorder', { req }); },
+  async cfpack(f, req) { return wcall('cfpack', { svg: await fileData(f), req }); },
 } : {
   async options() { return (await fetch('api/options')).json(); },
   async inspect(f, layer, fills_layer, mode) {
@@ -83,6 +85,11 @@ const api = BROWSER ? {
   async view(f) { const fd = new FormData(); fd.append('file', f); return post('api/view', fd); },
   async export(req) { return postJson('api/export', req); },
   async recolour(req) { return postJson('api/recolour', req); },
+  async reorder(req) { return postJson('api/reorder', req); },
+  async cfpack(f, req) {
+    const fd = new FormData(); fd.append('file', f); fd.append('req', JSON.stringify(req));
+    return post('api/cfpack', fd);
+  },
 };
 // cross-stitch charts (.xsd) are binary: sent to the worker as bytes, SVGs as text
 // a chart is recognised by its first bytes (phones may hand over files without the .xsd ending)
@@ -137,7 +144,7 @@ function inputFor1(o) {
   } else {
     el = document.createElement('input'); el.id = id;
     el.type = o.kind === 'number' ? 'number' : 'text';
-    if (o.kind === 'number') { el.step = o.integer ? '1' : 'any'; el.min = '0'; }
+    if (o.kind === 'number') { el.step = o.integer ? '1' : 'any'; if (!o.name.endsWith('angle')) el.min = '0'; }
     if (o.default === null) el.placeholder = 'default';
     el.value = o.default === null ? '' : o.default;
   }
@@ -193,6 +200,7 @@ function applyMode() {
   // charts: "Thread colours" stands for "Merge chart colours down to", which stays hidden
   if (chartColors && $('opt_chart_colors')) $('opt_chart_colors').closest('.field').style.display = 'none';
   if ($('opt_chart_erase')) $('opt_chart_erase').closest('.field').style.display = 'none';   // set by the chart editor
+  if ($('opt_cross_as')) $('opt_cross_as').closest('.field').style.display = 'none';         // set under the result
   chartStyleFields();
   styleNote();
 }
@@ -289,7 +297,7 @@ function applyStyle(id) {
 function styleChanges() {
   if (!styleOf(styleId)) return [];
   const v = styleValues(styleId), norm = x => (x === null || x === undefined ? '' : String(x));
-  return schema.filter(o => !styleKeep.has(o.name) && !o.primary && !COLOUR_FIELDS.has(o.name) && o.name !== 'chart_erase'
+  return schema.filter(o => !styleKeep.has(o.name) && !o.primary && !COLOUR_FIELDS.has(o.name) && o.name !== 'chart_erase' && o.name !== 'cross_as'
     && (() => { const el = o.name === 'bridge' ? document.querySelector('input[name=bridgeMode]') : $('opt_' + o.name);
                 const f = el && el.closest('.field'); return f && f.style.display !== 'none'; })()
     && norm(getValue(o)) !== norm(v[o.name]));
@@ -426,7 +434,7 @@ async function pick(f) {
     setMsgs([['err', `“${esc(f.name)}” is not an SVG drawing, an XSD cross-stitch chart or a PES embroidery file. Choose an .svg, .xsd or .pes file.`]]);
     return;
   }
-  file = f; result = null; showColours(); allButton();
+  file = f; result = null; crossAs = {}; crossPick = null; showColours(); allButton(); packButton();
   $('go').style.display = f._pes ? 'none' : '';
   editReset(f);
   $('fname').textContent = f.name;
@@ -533,7 +541,7 @@ async function inspect(fresh) {
 // and colour count are worked out again from what is left.
 let origFile = null, svgText = null, svgGone = null, svgStyle = null, chartData = null, chartState = null, chartErase = '';
 function editReset(f) {
-  origFile = f; colourSwaps = {}; svgText = null; svgGone = null; svgStyle = null; tapEnd(); if (tapShapes) tapShapes.host.remove(); tapShapes = null; tapText = null; tapImg = null; chartData = null; chartState = null; chartErase = '';
+  origFile = f; colourSwaps = {}; colourOrder = null; orderEdit = null; svgText = null; svgGone = null; svgStyle = null; tapEnd(); if (tapShapes) tapShapes.host.remove(); tapShapes = null; tapText = null; tapImg = null; chartData = null; chartState = null; chartErase = '';
   editShown(false);
 }
 function editShown(on) {
@@ -766,7 +774,8 @@ async function convertNow(what = 'Converting…') {
   if (chart) chartLayout();               // writes the chosen part into the options
   const opts = collect();
   opts.chart_erase = chart ? chartErase : '';
-  store('opts', Object.assign({}, opts, { chart_region: '', chart_erase: '', _style: styleId }, chart && svgColors !== null ? { colors: Number(svgColors) || null, chart_colors: 0 } : {}));
+  opts.cross_as = crossAsText();
+  store('opts', Object.assign({}, opts, { chart_region: '', chart_erase: '', cross_as: '', _style: styleId }, chart && svgColors !== null ? { colors: Number(svgColors) || null, chart_colors: 0 } : {}));
   if (chart && partMode()) opts.cross = partCross();   // the part fills the hoop with the frame's cross size
   $('busy').classList.add('on');
   const t0 = Date.now();
@@ -875,7 +884,7 @@ function showResult(j) {
   const n = j.path.x.length;
   $('prog').max = n; $('prog').value = n; $('prog').disabled = false; $('play').disabled = false;
   $('dlPes').disabled = false; $('dlPng').disabled = false;
-  dlLabel();
+  dlLabel(); packButton();
   maskImg = null;
   if (j.mask) { maskImg = new Image(); maskImg.onload = draw; maskImg.src = j.mask; }
   showStats(); resetView(); draw();
@@ -1036,7 +1045,7 @@ function showStats() {
     [`${fmt(bw)} × ${fmt(bh)}`, 'size, mm'],
     ...(s.crosses ? [[int(s.crosses), `crosses of ${fmt(s.cross_mm)} mm, grid ${s.grid[0]} × ${s.grid[1]}`]] : []),
     s.crosses ? [fmt(s.travel_mm / 10, 0), 'travel between pieces, cm, all of it hidden under crosses']
-      : [fmt(s.travel_mm / 10, 0), `travel, cm (${fmt((s.travel_hidden_mm || 0) / 10, 0)} of it under later colours)`],
+      : [fmt(s.travel_mm / 10, 0), (result.orderReport ? 'travel, cm (in the order of the conversion)' : `travel, cm (${fmt((s.travel_hidden_mm || 0) / 10, 0)} of it under later colours)`)],
     [`${fmt(s.min_len)} / ${fmt(s.median_len)} / ${fmt(s.max_len)}`, 'stitch min / median / max, mm'],
     [`≈ ${Math.max(1, Math.round(minutes))} min`, 'sewing time (600 st/min)'],
   ] : [
@@ -1060,6 +1069,12 @@ function showStats() {
   else if (s.jumps === 0) msgs.push(['ok', `Done in ${fmt(result.secs, 0)} s. No jumps: everything is sewn in one continuous thread.`]);
   else msgs.push(['warn', `Done in ${fmt(result.secs, 0)} s. Jumps with trims: ${s.jumps}. They are shown as red dashes on the route.`]);
   for (const n of s.layer_notes || []) msgs.push(['ok', 'Layers: ' + esc(n)]);
+  if (s.outline_threads) {
+    const reuse = s.outline_threads - s.outline_threads_new;
+    msgs.push(['ok', `Threads: ${s.cross_threads} for the crosses + ${s.outline_threads_new} darker one(s) only for the outline`
+      + ` = ${s.cross_threads + s.outline_threads_new} spools` + (reuse ? ` (${reuse} outline thread(s) are threads of the crosses)` : '')
+      + `. The outline threads come after all the crosses: stop the machine there to leave the outline out. A spool can come up in the list of thread changes more than once.`]);
+  }
   if (s.budget_note) msgs.push(['ok', 'Fewer trims: ' + esc(s.budget_note) + '.']);
   if (s.chart) {
     if (s.chart_style && s.chart_style !== 'cross') msgs.push(['ok', `Chart ${s.chart[0]} × ${s.chart[1]} sewn in ${s.chart_style === 'satin' ? 'satin and tatami' : 'stem stitch with a light fill'}: one chart cell is ${fmt(s.chart_cell_mm, 2)} mm. Touching cells of one colour are merged into smooth areas; single cells are round dots.`]);
@@ -1088,10 +1103,17 @@ function colourBrand() { return result.viewed ? 'design' : (result.options && re
 function colourStart() {
   if (!colourUsable()) { showColours(); return; }
   result.origHex = result.stats.threads.map(t => lc(t.hex));
+  result.origDesign = result.stats.threads.map(t => lc(t.design || t.hex));
+  result.base = result.origHex.map((h, i) => i);   // place of each thread in the order of the conversion
+  result.orderReport = null; orderEdit = null;
   const want = {};
   if (!result.viewed) result.origHex.forEach((h, i) => { if (colourSwaps[h] && colourSwaps[h] !== h) want[i] = colourSwaps[h]; });
   showColours();
   if (Object.keys(want).length) setColours(want, true);
+  if (!result.viewed && colourOrder) {               // the sewing order chosen for this drawing before
+    const order = orderAgain(colourOrder);
+    if (order.some((b, i) => b !== i)) setOrder(order, true);
+  }
 }
 function previewColours(idx, hex) {          // the preview only, while the picker is open
   const P = result.path;
@@ -1135,8 +1157,9 @@ function showColours() {
   const th = result.stats.threads, groups = new Map();
   th.forEach((t, i) => { const h = lc(t.hex); if (!groups.has(h)) groups.set(h, []); groups.get(h).push(i); });
   box.style.display = '';
-  box.innerHTML = `<div class="colhead"><b>Thread colours</b><span class="hint">Tap a colour to change it.</span></div><div class="colrow"></div>`
-    + `<div class="hint" id="colourNote"></div>`;
+  if (orderEdit) { orderUI(box, th); return; }
+  box.innerHTML = `<div class="colhead"><b>Thread colours</b><span class="hint">In sewing order. Tap a colour to change it.</span></div><div class="colrow"></div>`
+    + `<div class="hint" id="colourNote"></div>` + orderReportHtml();
   const row = box.querySelector('.colrow');
   for (const [h, idx] of groups) {
     const t = th[idx[0]];
@@ -1150,6 +1173,7 @@ function showColours() {
     lab.appendChild(inp);
     row.appendChild(lab);
   }
+  crossAsUI(box);
   const changed = (result.origHex || []).some((h, i) => lc(th[i].hex) !== h);
   if (changed) {
     const b = document.createElement('button');
@@ -1159,6 +1183,219 @@ function showColours() {
       const want = {};
       result.origHex.forEach((h, i) => { if (lc(th[i].hex) !== h) want[i] = h; colourSwaps[h] = h; });
       setColours(want);
+    };
+    row.appendChild(b);
+  }
+  if (groups.size > 1) {
+    const b = document.createElement('button');
+    b.className = 'small'; b.type = 'button'; b.id = 'orderBtn'; b.textContent = '⇄ Change sewing order…';
+    b.title = 'Choose which thread colour the machine sews first, second and so on';
+    b.onclick = () => { orderEdit = [...groups.keys()]; showColours(); };
+    row.appendChild(b);
+  }
+  if (result.base && result.base.some((v, i) => v !== i)) {
+    const b = document.createElement('button');
+    b.className = 'small'; b.type = 'button'; b.textContent = 'Original order';
+    b.title = 'Sew the threads in the order of the conversion again';
+    b.onclick = () => { const back = result.base.map((v, i) => i).sort((a, c) => result.base[a] - result.base[c]); setOrder(back); };
+    row.appendChild(b);
+  }
+}
+
+// ------------------------------------------------------------------ sewing order of the threads
+// "Change sewing order": move a colour earlier or later, then the PES is written again with the
+// colour blocks in that order (web/core.reorder -> sewingorder.py: the stitches of every colour
+// stay as they are, so trims do not change). The page warns when lines or travel stitches that a
+// later colour covered now show on top, or when lines now get sewn over by a fill.
+// colourOrder: the colours as converted (origHex), in the chosen order, kept for the file.
+let colourOrder = null, orderEdit = null;      // orderEdit: colour groups (hex) while arranging them
+function orderAgain(keys) {                    // block order for this result from a remembered colour order
+  const oh = result.origHex, groups = new Map();
+  oh.forEach((h, i) => { if (!groups.has(h)) groups.set(h, []); groups.get(h).push(i); });
+  const known = keys.filter(h => groups.has(h));
+  let k = 0;
+  const seq = [...groups.keys()].map(h => known.includes(h) ? known[k++] : h);   // unknown colours keep their place
+  return seq.flatMap(h => groups.get(h));
+}
+function orderUI(box, th) {
+  const groups = new Map();
+  th.forEach((t, i) => { const h = lc(t.hex); if (!groups.has(h)) groups.set(h, []); groups.get(h).push(i); });
+  orderEdit = orderEdit.filter(h => groups.has(h)).concat([...groups.keys()].filter(h => !orderEdit.includes(h)));
+  box.innerHTML = `<div class="colhead"><b>Sewing order</b><span class="hint">Move a colour with the arrows: number 1 is sewn first.</span></div>`
+    + `<ol class="orderList">${orderEdit.map((h, i) => {
+      const idx = groups.get(h), t = th[idx[0]];
+      const name = [t.number, t.name].filter(Boolean).join(' ') || h;
+      return `<li><span class="onum">${i + 1}</span><span class="colsw" style="background:${h}"></span>`
+        + `<span class="oname">${esc(name)}${idx.length > 1 ? ` <span class="hint">(${idx.length} parts)</span>` : ''}</span>`
+        + `<button type="button" class="small" data-up="${i}" ${i ? '' : 'disabled'} aria-label="Sew earlier" title="Sew earlier">↑</button>`
+        + `<button type="button" class="small" data-down="${i}" ${i < orderEdit.length - 1 ? '' : 'disabled'} aria-label="Sew later" title="Sew later">↓</button></li>`;
+    }).join('')}</ol>`
+    + `<div class="hint">Colours sewn later lie on top. Outlines usually go last; the converter hides some thread moves under colours sewn after them.</div>`
+    + `<div class="colrow"><button type="button" id="orderApply">Sew in this order</button><button type="button" class="small" id="orderCancel">Cancel</button></div>`;
+  const move = (i, d) => { const o = orderEdit; [o[i], o[i + d]] = [o[i + d], o[i]]; showColours(); };
+  box.querySelectorAll('[data-up]').forEach(b => b.onclick = () => move(+b.dataset.up, -1));
+  box.querySelectorAll('[data-down]').forEach(b => b.onclick = () => move(+b.dataset.down, 1));
+  $('orderCancel').onclick = () => { orderEdit = null; showColours(); };
+  $('orderApply').onclick = () => {
+    const order = orderEdit.flatMap(h => groups.get(h));
+    orderEdit = null;
+    if (order.every((b, i) => b === i)) { showColours(); return; }
+    setOrder(order);
+  };
+}
+function orderReportHtml() {
+  const rep = result.orderReport;
+  if (!rep) return '';
+  const th = result.stats.threads, who = m => Object.entries(m || {}).filter(([, v]) => v >= 2)
+    .map(([i, v]) => `<span class="sw" style="background:${th[i] ? th[i].hex : '#000'}"></span> ${(v / 10).toFixed(1)} cm`).join(', ');
+  const out = [`Sewing order changed. Trims stay the same (${rep.trims}): every colour keeps its own stitches.`];
+  if (rep.exposed_mm >= 10) out.push(`<b>Check:</b> about ${(rep.exposed_mm / 10).toFixed(1)} cm of lines and thread moves that a later colour covered now lie on top and may show (${who(rep.exposed)}). Look at it in the Route view, or sew that colour later again.`);
+  if (rep.buried_mm >= 10) out.push(`<b>Check:</b> about ${(rep.buried_mm / 10).toFixed(1)} cm of lines are now sewn first and covered by a fill or crosses sewn later (${who(rep.buried)}).`);
+  if (rep.exposed_mm < 10 && rep.buried_mm < 10) out.push('Nothing that was hidden comes to the top.');
+  return `<div class="orderRep ${rep.exposed_mm >= 10 || rep.buried_mm >= 10 ? 'warn' : ''}">${out.join('<br>')}</div>`;
+}
+function reorderPath(P, order, groupOf) {      // the preview path in the new sewing order
+  if (!P || !P.c) return;
+  const perBlock = P.palette && P.palette.length === order.length;
+  const runs = [];
+  for (let i = 0; i < P.x.length; i++) {
+    if (!runs.length || P.c[i] !== P.c[runs[runs.length - 1].s]) runs.push({ s: i, e: i + 1 });
+    else runs[runs.length - 1].e = i + 1;
+  }
+  const seq = [], used = new Set();
+  if (perBlock) {
+    for (const b of order) runs.forEach((r, ri) => { if (P.c[r.s] === b && !used.has(ri)) { used.add(ri); seq.push(ri); } });
+  } else {
+    const keys = []; for (const b of order) { const g = groupOf(b); if (!keys.includes(g)) keys.push(g); }
+    for (const g of keys) runs.forEach((r, ri) => { if (lc(P.palette[P.c[r.s]]) === g && !used.has(ri)) { used.add(ri); seq.push(ri); } });
+  }
+  runs.forEach((r, ri) => { if (!used.has(ri)) seq.push(ri); });
+  let KJ = P.kinds.indexOf('jump');
+  if (KJ < 0) { P.kinds.push('jump'); KJ = P.kinds.length - 1; }
+  const KS = P.kinds.indexOf('start');
+  const nx = [], ny = [], nk = [], nc = [];
+  for (const ri of seq) {
+    const r = runs[ri];
+    for (let i = r.s; i < r.e; i++) {
+      nx.push(P.x[i]); ny.push(P.y[i]); nc.push(perBlock ? order.indexOf(P.c[i]) : P.c[i]);
+      nk.push(i === r.s && nk.length && P.k[i] !== KS ? KJ : P.k[i]);
+    }
+  }
+  if (perBlock) P.palette = order.map(b => P.palette[b]);
+  P.x = nx; P.y = ny; P.k = nk; P.c = nc;
+}
+function setOrder(order, quiet) {             // order: thread indices of the current file, first sewn first
+  const r = result;
+  colourQueue = colourQueue.then(async () => {
+    if (result !== r) return;
+    $('colourNote') && ($('colourNote').textContent = 'Changing the sewing order in the file…');
+    try {
+      const out = await api.reorder({ pes: r.pes, order, base: r.base, threads: colourBrand() });
+      if (result !== r) return;
+      const old = r.stats.threads, hexOf = b => lc(old[b].hex);
+      r.pes = out.pes;
+      r.stats.threads = order.map((b, i) => Object.assign({}, old[b], r.viewed ? {} : out.threads[i], { n: i + 1 }));
+      r.origHex = order.map(b => r.origHex[b]);
+      r.origDesign = order.map(b => r.origDesign[b]);
+      r.base = out.report.base;
+      reorderPath(r.path, order, hexOf);
+      r.orderReport = r.base.some((v, i) => v !== i) ? out.report : null;
+      if (!r.viewed) colourOrder = r.base.some((v, i) => v !== i) ? [...new Set(r.origHex)] : null;
+      showStats(); showColours(); draw();
+      if (quiet) $('colourNote').textContent = 'Your sewing order for this drawing was applied again.';
+    } catch (e) {
+      if (result === r) { showColours(); setMsgs([['err', 'Could not change the sewing order: ' + esc(e.message)]]); }
+    }
+  });
+  return colourQueue;
+}
+
+// ------------------------------------------------------------------ a colour sewn with another thread
+// Machine cross-stitch, to save threads: a colour gives up its own thread and is sewn by another
+// thread of the design, as whole crosses, light crosses (each arm covered half as often: a lighter
+// tone) or half crosses "/" (lighter still). Its crosses join that thread's: no extra stop.
+// crossAs: {design hex of the colour: {to: design hex of the thread, style}}, kept for the file.
+let crossAs = {}, crossPick = null;        // crossPick: {from, to} while choosing
+const CROSS_STYLES = [
+  ['full', 'Whole cross', 'Whole crosses in the other thread: the colour becomes that thread.'],
+  ['light', 'Light cross', 'Whole crosses with each arm sewn half as often: a lighter, airier tone of the thread (crosses of 2 mm and more).'],
+  ['half', 'Half cross', 'Only one leg "/" of each cross: the fabric shows between the stitches, the lightest tone of the thread.'],
+];
+function crossAsText() {
+  if (!['cross', 'cross-outline'].includes(mode()) && !chart) return '';
+  return Object.entries(crossAs).map(([a, v]) => `${a}=${v.to}:${v.style}`).join(';');
+}
+function crossAsApply(next) {
+  crossAs = next; crossPick = null;
+  if (!file || $('go').disabled) { showColours(); return; }
+  $('go').click();
+}
+function crossAsUI(box) {
+  const s = result.stats;
+  if (result.viewed || !s.cross_mm || !result.origDesign) return;
+  const th = s.threads, pal = s.palette || [];
+  const aligned = pal.length === th.length;
+  // the crosses' threads (not outline or back-stitch threads), each design colour once
+  const sw = [];
+  th.forEach((t, i) => {
+    if (aligned && (pal[i].outline || pal[i].back_stitch)) return;
+    const d = result.origDesign[i];
+    if (!sw.some(x => x.d === d)) sw.push({ d, hex: lc(t.hex), i });
+  });
+  const wrap = document.createElement('div');
+  wrap.className = 'crossas';
+  const items = Object.entries(crossAs);
+  const name = h => { const x = sw.find(q => q.d === h); return x ? x.hex : h; };
+  const dot = h => `<i class="sw" style="background:${h}"></i>`;
+  let html = '';
+  if (items.length) {
+    html += '<div class="caList">' + items.map(([a, v]) =>
+      `<span class="caItem">${dot(a)} sewn with ${dot(name(v.to))} as ${esc(CROSS_STYLES.find(c => c[0] === v.style)[1].toLowerCase())}es `
+      + `<button class="small" type="button" data-undo="${a}" title="Give this colour its own thread again">✕</button></span>`).join('') + '</div>';
+  }
+  if (!crossPick) {
+    html += `<button class="small" type="button" data-start="1">Sew a colour with another thread…</button>`
+      + `<span class="hint"> Fewer threads: a colour is sewn by another thread as whole, light or half crosses.</span>`;
+  } else {
+    const step = !crossPick.from ? 1 : !crossPick.to ? 2 : 3;
+    html += `<div class="caStep"><b>${step === 1 ? '1. Tap the colour that gives up its thread' : step === 2
+      ? `2. ${dot(name(crossPick.from))} is sewn with which thread?` : `3. ${dot(name(crossPick.from))} with ${dot(name(crossPick.to))} as:`}</b> `
+      + `<button class="small" type="button" data-cancel="1">Cancel</button></div><div class="caRow"></div>`;
+  }
+  wrap.innerHTML = html;
+  box.appendChild(wrap);
+  wrap.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => {
+    const next = Object.assign({}, crossAs); delete next[b.dataset.undo]; crossAsApply(next);
+  });
+  const st = wrap.querySelector('[data-start]');
+  if (st) st.onclick = () => { crossPick = {}; showColours(); };
+  const cc = wrap.querySelector('[data-cancel]');
+  if (cc) cc.onclick = () => { crossPick = null; showColours(); };
+  const row = wrap.querySelector('.caRow');
+  if (!row) return;
+  if (!crossPick.from || !crossPick.to) {
+    // step 1: the colour (one of the threads); step 2: any other thread
+    for (const x of sw) {
+      if (crossPick.from && x.d === crossPick.from) continue;
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'colsw'; b.style.background = x.hex;
+      b.title = `Thread ${x.i + 1} (${x.hex})`;
+      b.onclick = () => { if (!crossPick.from) crossPick.from = x.d; else crossPick.to = x.d; showColours(); };
+      row.appendChild(b);
+    }
+    return;
+  }
+  const lightSame = Number(s.cross_passes) <= 2;
+  for (const [id, label, about] of CROSS_STYLES) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'small'; b.textContent = label;
+    b.title = id === 'light' && lightSame ? 'These crosses (under 2 mm) are light already: a light cross looks like a whole one. Try a half cross.' : about;
+    if (id === 'light' && lightSame) b.disabled = true;
+    b.onclick = () => {
+      const next = Object.assign({}, crossAs, { [crossPick.from]: { to: crossPick.to, style: id } });
+      // a colour that now sews others gives them to its own thread
+      for (const k in next) if (next[k].to === crossPick.from) next[k] = { to: crossPick.to, style: next[k].style };
+      crossAsApply(next);
     };
     row.appendChild(b);
   }
@@ -1228,6 +1465,59 @@ $('dlPes').onclick = () => {
   }
   exportAndDownload({ pes: result.pes }, baseName());
 };
+// ------------------------------------------------------------------ Creative Fabrica listing pack
+// The drawing is converted again for every ticked hoop with the options of the result shown,
+// then every file format, pictures, PDF and texts go into one ZIP (cfpack.py).
+function packUsable() { return !!(result && !result.viewed && !result.hoopings && file && !file._pes && !isChart(file)); }
+function packTicked(id) { return [...$(id).querySelectorAll('input:checked')].map(i => i.value); }
+function packButton() {
+  const ok = packUsable(), h = packTicked('packHoops').length, f = packTicked('packFormats').length;
+  $('packGo').disabled = !ok || !h || !f;
+  $('packGo').textContent = h && f ? `Make the pack: ${h} size${h > 1 ? 's' : ''} × ${f} format${f > 1 ? 's' : ''} (ZIP)` : 'Make the pack (ZIP)';
+  const why = !ok ? (file && isChart(file) ? 'The pack is made from SVG drawings, not from charts.'
+    : result && result.hoopings
+      ? 'The pack is made of designs that fit one hoop: switch off several hoopings / separate squares and convert again.'
+      : 'Convert a drawing first.')
+    : !h || !f ? 'Tick at least one size and one format.' : '';
+  if (why) { $('packState').textContent = why; packWhy = true; }
+  else if (packWhy && !packBusy) { $('packState').textContent = ''; packWhy = false; }
+}
+let packBusy = false, packWhy = false;
+(function packInit() {
+  const saved = load('cfpack') || { hoops: ['4x4', '5x7'], formats: ['pes', 'dst', 'jef', 'exp', 'vp3', 'xxx'] };
+  for (const [id, key] of [['packHoops', 'hoops'], ['packFormats', 'formats']])
+    $(id).querySelectorAll('input').forEach(i => {
+      i.checked = (saved[key] || []).includes(i.value);
+      i.onchange = () => { store('cfpack', { hoops: packTicked('packHoops'), formats: packTicked('packFormats') }); packButton(); };
+    });
+  packButton();
+})();
+$('packGo').onclick = async () => {
+  if (!packUsable() || packBusy) return;
+  const hoops = packTicked('packHoops'), formats = packTicked('packFormats');
+  const req = { options: Object.assign({}, result.options), hoops, formats, title: $('packTitle').value.trim(),
+                style: styleId, name: baseName() };
+  packBusy = true; $('packGo').disabled = true; $('packSummary').innerHTML = '';
+  const t0 = Date.now();
+  const tick = setInterval(() => {
+    $('packState').textContent = `Making ${hoops.length} size${hoops.length > 1 ? 's' : ''} and the pictures… `
+      + `${Math.round((Date.now() - t0) / 1000)} s (one conversion per size)`;
+  }, 500);
+  try {
+    const out = await api.cfpack(file, req);
+    download(new Blob([b64bytes(out.data)], { type: 'application/zip' }), out.name);
+    $('packState').textContent = `Done in ${Math.round((Date.now() - t0) / 1000)} s: ${out.name}`;
+    $('packSummary').innerHTML = '<table><tr><th>Hoop</th><th>Size</th><th>Stitches</th><th>Colours</th></tr>'
+      + out.sizes.map(s => `<tr><td>${esc(s.label)}</td><td>${s.w_in.toFixed(2)} × ${s.h_in.toFixed(2)} in `
+        + `(${Math.round(s.w_mm)} × ${Math.round(s.h_mm)} mm)</td><td>${s.stitches.toLocaleString('en')}</td><td>${s.colours}</td></tr>`).join('')
+      + '</table>';
+  } catch (e) {
+    $('packState').textContent = e.message;
+  } finally {
+    clearInterval(tick); packBusy = false; packButton();
+  }
+};
+
 $('dlPng').onclick = () => cv.toBlob(b => download(b, baseName() + (view === 'thread' ? '' : '_' + view) + '.png'));
 
 // ------------------------------------------------------------------ preview
@@ -1280,13 +1570,21 @@ function transform() {
   return { k, ox: cv.width / 2 + panX - b.cx * k, oy: cv.height / 2 + panY - b.cy * k };
 }
 
+// the preview background is the fabric (--fabric): light, dark (charcoal) or its own #rrggbb
+function fabricColour() {
+  const f = String((result && result.options && result.options.fabric) || 'light').trim().toLowerCase();
+  if (f === 'dark' || f === 'black') return '#2b2d33';
+  if (/^#[0-9a-f]{6}$/.test(f)) return f;
+  return '#fbfaf8';
+}
+
 function draw() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#fbfaf8'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = fabricColour(); ctx.fillRect(0, 0, cv.width, cv.height);
   if (!result) return;
   const { k, ox, oy } = transform();
   const real = view === 'real' && window.Realistic && !tapOn;
-  if (real) Realistic.drawFabric(ctx, fabricColour(), k, ox, oy, cv.width, cv.height);
+  if (real) Realistic.drawFabric(ctx, realFabric(), k, ox, oy, cv.width, cv.height);
   ctx.setTransform(k, 0, 0, k, ox, oy);
   const [cw, ch] = result.canvas_mm;
   const P = result.path, n = Number($('prog').value), kinds = P.kinds;
@@ -1326,7 +1624,7 @@ function draw() {
   if (tapOn && tapShapes) {
     drawThreads();
   } else if (real) {
-    Realistic.drawStitches(ctx, P, n, k, { fabric: fabricColour() });
+    Realistic.drawStitches(ctx, P, n, k, { fabric: realFabric() });
   } else if (view !== 'route' && P.c) {
     ctx.lineWidth = 0.35;
     let cur = -1;
@@ -1412,10 +1710,15 @@ function setView(v) {
 $('vThread').onclick = () => setView('thread');
 $('vRoute').onclick = () => setView('route');
 $('vReal').onclick = () => setView('real');
-// realistic view: the fabric under the stitches
-function fabricColour() {
+// realistic view: the fabric under the stitches; "as converted" follows the design's --fabric
+function realFabric() {
   const v = $('fabric').value;
-  return v === 'custom' ? $('fabricCol').value : (window.Realistic && Realistic.FABRICS[v] ? Realistic.FABRICS[v].col : '#f3f0ea');
+  if (v === 'custom') return $('fabricCol').value;
+  if (v === 'auto') {
+    const f = fabricColour();
+    return f === '#fbfaf8' ? '#f3f0ea' : f === '#2b2d33' ? '#232220' : f;
+  }
+  return window.Realistic && Realistic.FABRICS[v] ? Realistic.FABRICS[v].col : '#f3f0ea';
 }
 if (load('fabric')) $('fabric').value = load('fabric');
 if (load('fabricCol')) $('fabricCol').value = load('fabricCol');
@@ -1542,9 +1845,23 @@ function tapBar() {
   const styled = Object.values(count).reduce((a, b) => a + b, 0);
   const given = Object.entries(count).map(([k, c]) => `<b style="color:${Editor.STYLES[k][2]}">${Editor.STYLES[k][0]}</b> ${c}`).join(', ');
   B.innerHTML = `<span class="hint">${n ? `${n} block${n === 1 ? '' : 's'} selected (blue). Tap more, or add every block of the same thread, then choose the stitch.`
-    : 'The drawing in the thread colours, as the design sews it. Tap a block to select it (tap again to unselect). Drag to move, two fingers or the mouse wheel to zoom.'}`
+    : 'The drawing in the thread colours, as the design sews it. Tap a block to select it (tap again to unselect), or a colour below to take every block of that thread. Drag to move, two fingers or the mouse wheel to zoom.'}`
     + (given ? `<br>Styled (striped): ${given}.` : '') + '</span>';
   const mk = (label, title, fn, dis) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = label; b.title = title; b.disabled = !!dis; b.onclick = fn; B.appendChild(b); return b; };
+  // the whole colour at once: one swatch per thread, tap it to select (or unselect) all its blocks
+  const byThread = new Map();
+  for (const s of blocks) { const th = threadOfShape(s); if (!byThread.has(th)) byThread.set(th, []); byThread.get(th).push(s.id); }
+  const sw = document.createElement('span'); sw.className = 'swatches';
+  sw.appendChild(Object.assign(document.createElement('span'), { className: 'lab', textContent: 'Whole colour:' }));
+  for (const [th, ids] of byThread) {
+    const all = ids.every(i => tapSel.has(i));
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'swatch' + (all ? ' on' : '');
+    b.style.background = th; b.title = `${th}: ${ids.length} block${ids.length === 1 ? '' : 's'}. Tap to ${all ? 'unselect' : 'select'} all of them`;
+    b.setAttribute('aria-pressed', String(all)); b.setAttribute('aria-label', `Thread ${th}`);
+    b.onclick = () => { for (const i of ids) all ? tapSel.delete(i) : tapSel.add(i); tapBar(); draw(); };
+    sw.appendChild(b);
+  }
+  B.appendChild(sw);
   mk('Same thread', 'Add every block sewn with the thread of the selected blocks', () => {
     const th = new Set(blocks.filter(s => tapSel.has(s.id)).map(threadOfShape));
     for (const s of blocks) if (th.has(threadOfShape(s))) tapSel.add(s.id);

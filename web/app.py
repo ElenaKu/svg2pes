@@ -15,8 +15,11 @@ Endpoints
                          stitch path for the preview
   POST /api/export       JSON {format, pes} or {format, base, hoopings}: the result as
                          DST, JEF, EXP, VP3, XXX or PEC (base64)
+  POST /api/cfpack       multipart `file` + `req` (JSON): Creative Fabrica listing pack ZIP
   POST /api/recolour     JSON {pes, colours {index: '#rrggbb'}, threads}: the same PES with
                          other thread colours (base64) and its thread list
+  POST /api/reorder      JSON {pes, order, base, threads}: the same PES with its thread colours
+                         sewn in another order, its thread list and what the order changes
   GET  /healthz          liveness probe for hosting platforms
 
 Nothing is stored on the server: every upload lives in a temp file only for the
@@ -136,10 +139,33 @@ async def api_export(req: dict = Body(...)):
     return await _call(core.export, req)
 
 
+@app.post('/api/cfpack')
+async def api_cfpack(file: UploadFile = File(...), req: str = Form('{}')):
+    """Creative Fabrica listing pack: multipart `file` + `req` (JSON {options, hoops, formats,
+    title, style, name}); returns {name, data (base64 ZIP), sizes, listing}"""
+    try:
+        body = json.loads(req)
+        assert isinstance(body, dict)
+    except (ValueError, AssertionError):
+        raise HTTPException(400, 'req must be a JSON object')
+    path = await _save_upload(file)
+    try:
+        async with _jobs:
+            return JSONResponse(await _call(core.cf_pack, path, body))
+    finally:
+        os.unlink(path)
+
+
 @app.post('/api/recolour')
 async def api_recolour(req: dict = Body(...)):
     """the PES of a finished design with other thread colours: {pes, colours, threads}"""
     return await _call(core.recolour, req)
+
+
+@app.post('/api/reorder')
+async def api_reorder(req: dict = Body(...)):
+    """the PES of a finished design with its threads sewn in another order: {pes, order, base, threads}"""
+    return await _call(core.reorder, req)
 
 
 @app.get('/')

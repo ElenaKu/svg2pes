@@ -192,6 +192,19 @@ def smooth(p, sigma):
     return p * (1 - w) + s * w
 
 
+def chaikin(p, n):
+    """corner cutting (Chaikin) n times; the end points stay, a closed line (first == last) stays closed"""
+    p = np.asarray(p, float)
+    for _ in range(n):
+        if len(p) < 3:
+            return p
+        q = np.empty((2 * (len(p) - 1), 2))
+        q[0::2] = 0.75 * p[:-1] + 0.25 * p[1:]
+        q[1::2] = 0.25 * p[:-1] + 0.75 * p[1:]
+        p = np.vstack([p[:1], q, p[-1:]])
+    return p
+
+
 def rdp(p, eps):
     if len(p) < 3:
         return p
@@ -205,6 +218,36 @@ def rdp(p, eps):
     if d[i] > eps:
         return np.vstack([rdp(p[:i + 1], eps)[:-1], rdp(p[i:], eps)])
     return np.vstack([a, b])
+
+
+def catmull_rom(p, step=0.1):
+    """centripetal Catmull-Rom curve through the points p (mm), sampled about every step mm; the
+    curve passes through every point, so corners that the simplification kept stay corners"""
+    p = np.asarray(p, float)
+    if len(p) < 3:
+        return p
+    closed = np.allclose(p[0], p[-1])
+    if closed:
+        ext = np.vstack([p[-2], p, p[1]])
+    else:
+        ext = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
+    out = [p[0]]
+    for i in range(1, len(ext) - 2):
+        P0, P1, P2, P3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
+        t0 = 0.0
+        t1 = t0 + max(np.hypot(*(P1 - P0)), 1e-6) ** 0.5
+        t2 = t1 + max(np.hypot(*(P2 - P1)), 1e-6) ** 0.5
+        t3 = t2 + max(np.hypot(*(P3 - P2)), 1e-6) ** 0.5
+        n = max(2, int(math.ceil(np.hypot(*(P2 - P1)) / step)))
+        for t in np.linspace(t1, t2, n + 1)[1:]:
+            A1 = (t1 - t) / (t1 - t0) * P0 + (t - t0) / (t1 - t0) * P1
+            A2 = (t2 - t) / (t2 - t1) * P1 + (t - t1) / (t2 - t1) * P2
+            A3 = (t3 - t) / (t3 - t2) * P2 + (t - t2) / (t3 - t2) * P3
+            B1 = (t2 - t) / (t2 - t0) * A1 + (t - t0) / (t2 - t0) * A2
+            B2 = (t3 - t) / (t3 - t1) * A2 + (t - t1) / (t3 - t1) * A3
+            out.append((t2 - t) / (t2 - t1) * B1 + (t - t1) / (t2 - t1) * B2)
+    out[-1] = p[-1]
+    return np.array(out)
 
 
 def cumlen(p):
@@ -662,6 +705,9 @@ def merge_short(pts, kinds, min_len, max_len, tol):
     return np.array(pts), kinds
 
 
+LINE_CURVE_SMOOTH = 0.3     # mm: --line-curve smoothing (Gaussian) before the curve fit
+
+
 def build(args):
     """the outlines layer as one colour of running stitch (or --line style): pat, stitch_pts, stats, mask"""
     g = build_graph(args)
@@ -696,10 +742,26 @@ def build_graph(args):
         G2.add_edge(mapping[u], mapping[v], pts=p, blob=d.get('blob'))
     G = G2
     # smooth + simplify edges (in mm)
+    if getattr(args, 'line_curve', False):
+        # close to the drawing: only the pixel steps smoothed out (0.3 mm), simplified, then a smooth
+        # curve through the points that stays on them (tight bends and leaf tips kept)
+        tol = max(0.02, float(getattr(args, 'simplify', 0.04) or 0.0))
+        for u, v, k, d in G.edges(keys=True, data=True):
+            p = smooth(d['pts'], LINE_CURVE_SMOOTH * ppmm)
+            p[0] = d['pts'][0]; p[-1] = d['pts'][-1]
+            q = catmull_rom(rdp(p, tol))
+            q[0] = d['pts'][0]; q[-1] = d['pts'][-1]
+            d['pts'] = q
+        return dict(G=G, mask=mask, skel=skel, labels=labels, n_labels=n_labels, w_mm=w_mm, h_mm=h_mm, ppmm=ppmm)
     for u, v, k, d in G.edges(keys=True, data=True):
         p = smooth(d['pts'], args.smooth * ppmm / 10)
         p[0] = d['pts'][0]; p[-1] = d['pts'][-1]
-        d['pts'] = rdp(p, 0.04)
+        tol = max(0.0, float(getattr(args, 'simplify', 0.04) or 0.0))
+        d['pts'] = rdp(p, tol)
+        if tol > 0.1:
+            # a coarse Douglas-Peucker leaves long straight sides on big curves: round the corners off
+            # again (Chaikin), the line moves less than the tolerance and stays free of tiny wiggles
+            d['pts'] = chaikin(d['pts'], 2)
     return dict(G=G, mask=mask, skel=skel, labels=labels, n_labels=n_labels, w_mm=w_mm, h_mm=h_mm, ppmm=ppmm)
 
 

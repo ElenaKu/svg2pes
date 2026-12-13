@@ -33,6 +33,7 @@ import os
 
 import pyembroidery as pe
 
+import common
 import fills
 import layers
 import outlines
@@ -60,7 +61,7 @@ def build_parser():
                          '. Default: the extension of the output file, else pes')
     import presets
     ap.add_argument('--style', choices=presets.names(), default=None, help=presets.help_text())
-    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'cross-lines', 'crewel', 'jacobean', 'lace'], default='outlines',
+    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'cross-lines', 'crewel', 'jacobean', 'lace', 'botanical'], default='outlines',
                     help='outlines: running stitch along the outlines layer (default); '
                          'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py); '
                          'both: the colour areas first, then the outlines on top in --outline-color (or each in the colour of its area: --outline-match); '
@@ -89,6 +90,21 @@ def build_parser():
     ap.add_argument('--stitch', type=float, default=3.0, help='max running stitch length, mm (default 3.0)')
     ap.add_argument('--min-stitch', type=float, default=1.0, help='shortest stitch used on curves, mm (default 1.0)')
     ap.add_argument('--min-drop', type=float, default=1.0, help='stitches shorter than this are merged where the shape allows, mm')
+    ap.add_argument('--simplify', type=float, default=0.04,
+                    help='Douglas-Peucker tolerance for the lines before they become stitches, mm: corners and '
+                         'wiggles smaller than this are straightened, so there are no tiny stitches and jagged '
+                         'bits (default 0.04 = keep every detail; 0.5 = smooth lines for sale files)')
+    ap.add_argument('--tie-len', type=float, default=0.7,
+                    help='length of the small tie-in / tie-off stitches at the start and end of every thread run, mm '
+                         '(default 0.7; 0.8 or more = no stitch in the file shorter than 0.8 mm)')
+    ap.add_argument('--fabric', default='light',
+                    help='fabric the design is sewn on: light (default), dark, or its colour as #rrggbb. '
+                         'On light fabric white areas of the drawing are paper and are left bare; on dark '
+                         'fabric they are sewn in white thread, and a dark outline thread becomes cream')
+    ap.add_argument('--drop-short', type=float, default=0.0,
+                    help='at the end, leave out every needle point that would make a stitch '
+                         'shorter than this, mm (the first and last point of every run stay). 0.8 = no tiny '
+                         'stitches that make thread nests or fray the thread (default 0 = off)')
     ap.add_argument('--tol', type=float, default=0.15, help='max deviation of a stitch from the curve, mm')
     ap.add_argument('--bridge', type=float, default=1000.0, help='longest stitched connection between separate pieces, mm. Default: unlimited = no jumps at all. E.g. 1.0 = bridge only invisible gaps, longer gaps become jump+trim')
     ap.add_argument('--blob-width', type=float, default=0.9, help='ink areas wider than this get outlined instead of centre line, mm')
@@ -96,6 +112,9 @@ def build_parser():
     ap.add_argument('--spur', type=float, default=1.0, help='drop skeleton spurs shorter than this, mm')
     ap.add_argument('--min-piece', type=float, default=1.5, help='drop separate pieces shorter than this, mm')
     ap.add_argument('--smooth', type=float, default=3.0, help='line smoothing strength')
+    ap.add_argument('--line-curve', action=argparse.BooleanOptionalAction, default=False,
+                    help='lines follow the drawing closely: a light smoothing (0.3 mm), simplified by --simplify, '
+                         'then a smooth curve through the points (centripetal Catmull-Rom) instead of --smooth')
     ap.add_argument('--ppmm', type=float, default=20.0, help='raster resolution, px per mm')
     ap.add_argument('--pearl', type=float, default=3.5,
                     help='small round dots up to this diameter, mm, are sewn as a star-stitch pearl '
@@ -118,20 +137,25 @@ def build_parser():
     ap.add_argument('--no-underlay', action='store_true', help='no underlay under fills')
     ap.add_argument('--preview', help='preview PNG path (default: <output>_preview.png)')
     ap.add_argument('--no-preview', action='store_true')
-    ap.add_argument('--realistic', nargs='?', const='white', metavar='FABRIC',
+    ap.add_argument('--realistic', nargs='?', const='auto', metavar='FABRIC',
                     help='also save a photo-like picture of the sewn design (<output>_realistic.png) '
-                         'on this fabric: white (default), linen, black, denim, red, green or #rrggbb')
+                         'on this fabric: white, linen, black, denim, red, green or #rrggbb '
+                         '(default: as --fabric)')
     threads.add_arguments(ap)
     import handfill
     handfill.add_arguments(ap)
     import crossstitch
     crossstitch.add_arguments(ap)
+    import sketchprep
+    sketchprep.add_arguments(ap)
     import crewel
     crewel.add_arguments(ap)
     import jacobean
     jacobean.add_arguments(ap)
     import lace
     lace.add_arguments(ap)
+    import botanical
+    botanical.add_arguments(ap)
     import hooping
     hooping.add_arguments(ap)
     import chartstyles
@@ -142,6 +166,10 @@ def build_parser():
     randsatin.add_arguments(ap)
     import budget
     budget.add_arguments(ap)
+    import cfpack
+    cfpack.add_arguments(ap)
+    import sewingorder
+    sewingorder.add_arguments(ap)
     return ap
 
 
@@ -150,13 +178,14 @@ def default_options():
     ap = build_parser()
     return {a.dest: a.default for a in ap._actions
             if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'realistic', 'save_layers', 'format', 'style',
-                              'fit_hoop')}
+                              'fit_hoop', 'cf_pack', 'cf_formats', 'cf_title', 'thread_order')}
 
 
 # output file suffix of each --mode (command line, when no output name is given)
 MODE_SUFFIX = {'outlines': '.pes', 'handfill': '_hand.pes', 'both': '_both.pes', 'cross': '_cross.pes',
                'cross-outline': '_cross_outline.pes', 'cross-lines': '_cross_lines.pes',
-               'crewel': '_crewel.pes', 'jacobean': '_jacobean.pes', 'lace': '_lace.pes'}
+               'crewel': '_crewel.pes', 'jacobean': '_jacobean.pes', 'lace': '_lace.pes',
+               'botanical': '_botanical.pes'}
 
 
 def mode_module(mode):
@@ -170,6 +199,9 @@ def mode_module(mode):
     if mode == 'lace':
         import lace
         return lace
+    if mode == 'botanical':
+        import botanical
+        return botanical
     if mode in ('cross', 'cross-outline', 'cross-lines'):
         import crossstitch
         return crossstitch
@@ -218,6 +250,8 @@ def convert(svg_path, **options):
     opts.update(options)
     import randsatin
     randsatin.configure_from(opts)
+    pesio.TIE_MM = float(opts.get('tie_len') or 0.7)
+    pesio.DROP_SHORT = float(opts.get('drop_short') or 0.0)
     import crossstitch
     import chart
     if chart.is_chart(svg_path):
@@ -239,6 +273,15 @@ def convert(svg_path, **options):
                                                                     opts['fills_layer']),
                                      opts['outline_source'])
     try:
+        import sketchprep
+        opts['outline_color'] = common.outline_for_fabric(opts.get('outline_color'), opts.get('fabric'))
+        clean, rep = sketchprep.clean_for(opts, src)
+        if clean:
+            if tmp:
+                os.remove(tmp)
+            tmp = src = clean
+            if rep.get('white_sewn_mm2'):       # dark fabric: white is a thread of its own
+                opts['colors'] = int(opts.get('colors') or 5) + 1
         mod = mode_module(opts['mode'])
         if mod is not None:
             res = mod.convert(src, **opts)
@@ -292,6 +335,12 @@ def main():
         args.mode = 'lace'
         if not args.output:
             args.output = os.path.basename(shape_tmp).split('_')[0] + '_lace.pes'
+    if args.cf_pack:
+        # a Creative Fabrica listing pack: every hoop size x format, pictures, PDF, texts (cfpack.py)
+        import cfpack
+        opts = {k: getattr(args, k) for k in default_options()}
+        cfpack.run_cli(args, opts)
+        return
     # every mode writes a PES; another --format is made from it at the end
     args.format = output_format(args)
     want = args.output
@@ -302,10 +351,19 @@ def main():
     finally:
         if shape_tmp:
             os.remove(shape_tmp)
+    if args.thread_order:
+        if args.hoopings or args.tiles:
+            raise SystemExit('--thread-order works on a design in one hooping: leave out --hoopings / --tiles')
+        import sewingorder
+        sewingorder.run_cli(args.output, args.thread_order, args.threads)
     if args.realistic and not args.hoopings and not args.tiles and args.output and os.path.exists(args.output):
         import realistic
         pic = os.path.splitext(args.output)[0] + '_realistic.png'
-        realistic.render(args.output, fabric=args.realistic).save(pic, optimize=True)
+        fab = args.realistic
+        if fab == 'auto':
+            f = str(getattr(args, 'fabric', 'light') or 'light').lower()
+            fab = 'black' if f in ('dark', 'black') else f if f.startswith('#') else 'white'
+        realistic.render(args.output, fabric=fab).save(pic, optimize=True)
         print(f'realistic preview: {pic}')
     if args.format != 'pes' and not args.hoopings and not args.tiles:
         out = want if want and os.path.splitext(want)[1].lower() == '.' + args.format else None
@@ -315,8 +373,12 @@ def main():
 def _main(args):
     import randsatin
     randsatin.configure_from(args)
+    pesio.TIE_MM = float(getattr(args, 'tie_len', 0.7) or 0.7)
+    pesio.DROP_SHORT = float(getattr(args, 'drop_short', 0) or 0.0)
     if (args.hoopings or args.tiles) and args.mode == 'jacobean':
         raise SystemExit('a la Jacobean is sewn in one hooping: leave out --hoopings / --tiles')
+    if (args.hoopings or args.tiles) and args.mode == 'botanical':
+        raise SystemExit('botanical sketch is sewn in one hooping: leave out --hoopings / --tiles')
     if args.hoopings and args.mode == 'lace':
         raise SystemExit('lace mode is sewn in one hooping: leave out --hoopings')
     if args.tiles and args.mode == 'lace':
@@ -358,6 +420,17 @@ def _main(args):
             import hooping
             args.size = hooping.fit_size(args, args.input, args.fit_hoop)
             print(f'--fit-hoop {args.fit_hoop}: size {args.size:.1f} mm on the long side')
+        import sketchprep
+        args.outline_color = common.outline_for_fabric(getattr(args, 'outline_color', None),
+                                                       getattr(args, 'fabric', 'light'))
+        clean, rep = sketchprep.clean_for(args, args.input)
+        if clean:
+            print(f'--clean-svg: {rep}')
+            if tmp:
+                os.remove(tmp)
+            tmp = args.input = clean
+            if rep.get('white_sewn_mm2'):       # dark fabric: white is a thread of its own
+                args.colors = int(args.colors or 5) + 1
         mod = mode_module(args.mode)
         if mod is not None:
             return mod.run_cli(args)
@@ -384,7 +457,7 @@ def run_areas(args):
     if args.preview:
         shape = (res['rgb'] if 'rgb' in res else res['mask']).shape[:2]
         handfill.preview(res['stitch_pts'], res['thread_idx'], res['palette'], shape,
-                         res.get('ppmm') or args.ppmm, args.preview,
+                         res.get('ppmm') or args.ppmm, args.preview, fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
                          title=f"{os.path.basename(args.output)}: {st['stitches']} st, {st['colors']} colours, "
                                f"{st['trims']} trims")
         print(f'preview: {args.preview}')
