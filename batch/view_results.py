@@ -15,19 +15,24 @@ import argparse
 import json
 import os
 import re
+import secrets
 import shutil
+import socket
 import sys
 import threading
+import time
 import urllib.parse
 import webbrowser
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DELETED = '_deleted'
 QC_PLACES = ('ready', 'review')
 STYLE_NAMES = {'cross': 'Cross-stitch', 'cross-big': 'Big crosses', 'cross-small': 'Small crosses',
                'cross-outline': 'With outline', 'cross-lines': 'Lines of crosses',
-               'cross-sale': 'For sale', 'cross-sale-outline': 'For sale, outline', 'cross-sale-half': 'For sale, half crosses', 'sketch': 'Sketch', 'sketch-tatami': 'Sketch, soft tatami', 'sketch-crosshatch': 'Sketch, cross-hatching'}
-TAG_RE = re.compile(r'^(?P<name>.+)_(?P<style>cross(?:-[a-z]+)*|sketch(?:-[a-z]+)*)(?:_(?P<colors>\d+)col)?(?:_(?P<shades>blend|nearest))?_(?P<hoop>\d+x\d+)$')
+               'cross-sale': 'For sale', 'cross-sale-outline': 'For sale, outline', 'cross-sale-half': 'For sale, half crosses', 'sketch': 'Sketch', 'sketch-tatami': 'Sketch, soft tatami', 'sketch-crosshatch': 'Sketch, cross-hatching',
+               'botanical-sketch': 'Botanical sketch'}
+TAG_RE = re.compile(r'^(?P<name>.+)_(?P<style>cross(?:-[a-z]+)*|sketch(?:-[a-z]+)*|botanical-sketch)(?:_(?P<colors>\d+)col)?(?:_(?P<shades>blend|nearest))?_(?P<hoop>\d+x\d+)$')
 
 
 class Store:
@@ -35,6 +40,7 @@ class Store:
         self.root = os.path.abspath(root)
         self.undo = []          # [(design, [(from, to), ...])]
         self.lock = threading.Lock()
+        self.id = secrets.token_hex(8)   # tells this server from an older one left on the same port
 
     def design_dir(self, design):
         if not design or design in ('.', '..') or '/' in design or '\\' in design or design.startswith(DELETED):
@@ -72,7 +78,7 @@ class Store:
             designs.append(dict(name=entry, variants=variants,
                                 svg=svg if os.path.exists(os.path.join(self.root, svg)) else None,
                                 deleted=len(os.listdir(deleted)) if os.path.isdir(deleted) else 0))
-        return dict(root=self.root, designs=designs, styles=STYLE_NAMES, can_undo=bool(self.undo))
+        return dict(root=self.root, designs=designs, styles=STYLE_NAMES, can_undo=bool(self.undo), id=self.id)
 
     def files_of(self, d, tag):
         """every file of the variant: <format folder>/<tag>.<ext>, also in ready/<format folder>
@@ -200,7 +206,7 @@ function chips(key, values, label) {
 function show() {
   const d = design();
   if (!d) { $('bar').innerHTML = '<h2>No results here</h2>'; $('grid').innerHTML =
-    '<div class="empty">Run view_results.bat in the folder where you ran cross_folder.bat.</div>'; return; }
+    '<div class="empty">Run view_results.bat in the folder where you ran cross_folder.bat or sketch_folder.bat.</div>'; return; }
   const uniq = k => [...new Set(d.variants.map(v => v[k]).filter(v => v !== null && v !== ''))].sort((a, b) => a > b ? 1 : -1);
   shown = d.variants.filter(v => (!F.style.size || F.style.has(v.style)) &&
     (!F.colors.size || F.colors.has(String(v.colors)) || v.colors === null) &&
@@ -280,6 +286,8 @@ def make_handler(store):
             try:
                 if path == '/':
                     return self.send(200, PAGE.encode('utf-8'), 'text/html; charset=utf-8')
+                if path == '/api/id':
+                    return self.json({'id': store.id, 'root': store.root})
                 if path == '/api/list':
                     return self.json(store.listing())
                 if path.startswith('/img/'):
@@ -318,6 +326,27 @@ def make_handler(store):
     return H
 
 
+class Server(ThreadingHTTPServer):
+    # http.server turns SO_REUSEADDR on. On Windows that lets a second server bind a port an
+    # older one still listens on, and the browser keeps talking to the old one (showing the
+    # old folder). Ask for the port exclusively instead, so a busy port is skipped.
+    allow_reuse_address = os.name != 'nt'
+
+    def server_bind(self):
+        if os.name == 'nt' and hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def answers_as(url, store):
+    """True when the server at url is this one (not an older one sharing the port)"""
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url + 'api/id', timeout=3) as r:
+            return json.loads(r.read()).get('id') == store.id
+    except Exception:
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('folder', nargs='?', default='.', help='folder with the SVG files and their result folders')
@@ -327,24 +356,33 @@ def main():
     store = Store(a.folder)
     if not os.path.isdir(store.root):
         raise SystemExit(f'folder not found: {store.root}')
+    srv = url = None
     for port in range(a.port, a.port + 20):
         try:
-            srv = ThreadingHTTPServer(('127.0.0.1', port), make_handler(store))
-            break
+            s = Server(('127.0.0.1', port), make_handler(store))
         except OSError:
             continue
-    else:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        if answers_as(f'http://127.0.0.1:{port}/', store):
+            srv, url = s, f'http://127.0.0.1:{port}/'
+            break
+        s.shutdown()
+        s.server_close()
+    if srv is None:
         raise SystemExit('no free port')
-    url = f'http://127.0.0.1:{port}/'
+    if port != a.port:
+        print(f'Port {a.port} is taken (an older view_results window may still be open), using {port}')
     n = len(store.listing()['designs'])
     print(f'{n} drawing(s) with results in {store.root}')
     print(f'Open {url}  (close this window to stop)')
     if not a.no_browser:
         webbrowser.open(url)
     try:
-        srv.serve_forever()
+        while True:
+            time.sleep(1)
     except KeyboardInterrupt:
         pass
+    srv.shutdown()
 
 
 if __name__ == '__main__':
