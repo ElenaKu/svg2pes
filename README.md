@@ -701,6 +701,14 @@ button or the Del key deletes a variant: its files of every format and its previ
 `drawing\_deleted\`, and "Undo delete" puts the last one back. The page only runs on this
 computer (127.0.0.1); close the window to stop it.
 
+The **CF** button on a preview (or "Creative Fabrica pack" in the big view) exports that variant
+for Creative Fabrica: tick the hoop sizes and formats, check the thread brand (read from the
+variant's file) and fabric, optionally type the product title and file name, and press "Make pack".
+The drawing is converted again in the same style and number of colours to fill each hoop, as
+`--cf-pack` does (embroidery files, preview picture, sewing PDF, listing text). The files are saved
+in `drawing\creative_fabrica\<variant>\`; the page shows that path and "Open folder" opens it.
+A variant with a pack shows "CF ✓". Deleting a variant leaves its pack where it is.
+
 ## Developer tools (not part of the site)
 
 - `python devtools/variants_ui.py` opens a local page: pick drawings (files or a folder), tick the variants,

@@ -9,6 +9,11 @@ filters by style, number of colours and hoop. Deleting a variant moves its files
 every format folder (PES, DST, JEF, ... and preview) into drawing/_deleted/, so nothing is
 lost: "Undo" puts the last deleted variant back, and you can empty _deleted by hand.
 
+"CF" on a variant makes its Creative Fabrica listing pack (cfpack.py, as --cf-pack): the
+drawing is converted again in the same style and colours for every chosen hoop and format,
+with the preview picture, sewing PDF and listing text. The pack is saved in
+drawing/creative_fabrica/<variant>/ and the page shows where (with a button to open the folder).
+
 Only this computer can open the page (it listens on 127.0.0.1). Close the window to stop.
 """
 import argparse
@@ -17,6 +22,7 @@ import os
 import re
 import secrets
 import shutil
+import subprocess
 import socket
 import sys
 import threading
@@ -26,7 +32,13 @@ import webbrowser
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 DELETED = '_deleted'
+CF_DIR = 'creative_fabrica'      # <drawing>/creative_fabrica/<variant>/: Creative Fabrica packs
+CF_HOOPS = ['4x4', '5x7', '6x10', '8x8']
+CF_DEFAULT_HOOPS = ['4x4', '5x7']
+FABRICS = ['light', 'dark']
 QC_PLACES = ('ready', 'review')
 STYLE_NAMES = {'cross': 'Cross-stitch', 'cross-big': 'Big crosses', 'cross-small': 'Small crosses',
                'cross-outline': 'With outline', 'cross-lines': 'Lines of crosses',
@@ -72,13 +84,15 @@ class Store:
                                      style=m.group('style') if m else '',
                                      colors=int(m.group('colors')) if m and m.group('colors') else None,
                                      shades=(m.group('shades') or '') if m else '',
-                                     hoop=m.group('hoop') if m else ''))
+                                     hoop=m.group('hoop') if m else '',
+                                     cf=os.path.isdir(os.path.join(self.root, entry, CF_DIR, stem))))
             svg = entry + '.svg'
             deleted = os.path.join(self.root, entry, DELETED, 'preview')
             designs.append(dict(name=entry, variants=variants,
                                 svg=svg if os.path.exists(os.path.join(self.root, svg)) else None,
                                 deleted=len(os.listdir(deleted)) if os.path.isdir(deleted) else 0))
-        return dict(root=self.root, designs=designs, styles=STYLE_NAMES, can_undo=bool(self.undo), id=self.id)
+        return dict(root=self.root, designs=designs, styles=STYLE_NAMES, can_undo=bool(self.undo), id=self.id,
+                    cf=cf_choices())
 
     def files_of(self, d, tag):
         """every file of the variant: <format folder>/<tag>.<ext>, also in ready/<format folder>
@@ -86,7 +100,7 @@ class Store:
         out = []
         for sub in os.listdir(d):
             p = os.path.join(d, sub)
-            if sub == DELETED or not os.path.isdir(p):
+            if sub in (DELETED, CF_DIR) or not os.path.isdir(p):
                 continue
             if sub in QC_PLACES:
                 for fmt in os.listdir(p):
@@ -127,6 +141,157 @@ class Store:
                     shutil.move(dst, src)
             return design, os.path.splitext(os.path.basename(moves[0][0]))[0]
 
+    # ------------------------------------------------------------------ Creative Fabrica
+    def variant_info(self, design, tag):
+        """what the batch made the variant from: svg, style, colours, shades, threads"""
+        d = self.design_dir(design)
+        tag = self.check_tag(tag)
+        m = TAG_RE.match(tag)
+        if not m or m.group('name') != design:
+            raise ValueError('this variant was not made by a batch file: its style is not in its name')
+        svg = os.path.join(self.root, design + '.svg')
+        if not os.path.exists(svg):
+            raise ValueError(f'{design}.svg is not in {self.root}: it is needed to convert the drawing again')
+        pes = next((os.path.join(d, sub, f) for sub, f in self.files_of(d, tag) if f.lower().endswith('.pes')), None)
+        return dict(svg=svg, style=m.group('style'), colors=int(m.group('colors')) if m.group('colors') else None,
+                    shades={'blend': 'blend', 'nearest': 'merge'}.get(m.group('shades') or '', None),
+                    hoop=m.group('hoop'), threads=thread_brand(pes), out=os.path.join(d, CF_DIR, tag))
+
+    def cf_defaults(self, design, tag):
+        v = self.variant_info(design, tag)
+        old = None
+        if os.path.isdir(v['out']):
+            old = sorted(os.listdir(v['out']))
+        return dict(threads=v['threads'], out=v['out'], existing=old)
+
+    def open_folder(self, path):
+        """show a folder of this root in Explorer / Finder"""
+        path = os.path.abspath(path)
+        if os.path.commonpath([path, self.root]) != self.root or not os.path.isdir(path):
+            raise ValueError('not a folder of the results')
+        if os.name == 'nt':
+            os.startfile(path)
+        else:
+            subprocess.Popen(['open' if sys.platform == 'darwin' else 'xdg-open', path])
+
+
+def thread_brand(pes):
+    """the --threads brand the batch wrote into a PES (its thread list), 'design' when none"""
+    if not pes:
+        return 'madeira-polyneon'
+    try:
+        import pyembroidery as pe
+        sys.path.insert(0, ROOT)
+        import threads
+        for th in pe.read(pes).threadlist:
+            for key, (_, brand, chart) in threads.BRANDS.items():
+                if th.brand == brand and th.chart == chart:
+                    return key
+        return 'design'
+    except Exception:
+        return 'madeira-polyneon'
+
+
+def cf_choices():
+    """hoops, formats and thread brands the page offers for a Creative Fabrica pack"""
+    try:
+        sys.path.insert(0, ROOT)
+        import cfpack
+        import pesio
+        import threads
+        return dict(hoops=CF_HOOPS, default_hoops=CF_DEFAULT_HOOPS, formats=list(pesio.FORMATS),
+                    default_formats=list(cfpack.DEFAULT_FORMATS), threads=list(threads.CHOICES), fabrics=FABRICS)
+    except Exception as e:          # an svg2pes too old for packs
+        return dict(error=f'Creative Fabrica packs need cfpack.py ({e})')
+
+
+class CFJobs:
+    """Creative Fabrica packs being made, each in its own python process (make_cf_pack below)"""
+    def __init__(self, store):
+        self.store = store
+        self.jobs = {}
+        self.lock = threading.Lock()
+
+    def start(self, body):
+        design, tag = body.get('design', ''), body.get('tag', '')
+        v = self.store.variant_info(design, tag)
+        hoops = [h for h in body.get('hoops') or [] if re.fullmatch(r'\d+(?:\.\d+)?x\d+(?:\.\d+)?', str(h))]
+        formats = [f for f in body.get('formats') or [] if re.fullmatch(r'[a-z0-9]+', str(f))]
+        if not hoops or not formats:
+            raise ValueError('Choose at least one hoop size and one file format')
+        threads_ = body.get('threads') or v['threads']
+        fabric = body.get('fabric') or 'light'
+        if fabric not in FABRICS:
+            raise ValueError('bad fabric')
+        spec = dict(svg=v['svg'], style=v['style'], colors=v['colors'], shades=v['shades'], threads=threads_,
+                    fabric=fabric, hoops=hoops, formats=formats, out=v['out'],
+                    name=str(body.get('name') or '').strip() or None,
+                    title=str(body.get('title') or '').strip() or None)
+        with self.lock:
+            for j in self.jobs.values():
+                if j['out'] == v['out'] and j['state'] == 'working':
+                    raise ValueError('this pack is being made already')
+            jid = secrets.token_hex(6)
+            job = dict(id=jid, design=design, tag=tag, out=v['out'], state='working', line='starting', files=[], error='')
+            self.jobs[jid] = job
+        threading.Thread(target=self._run, args=(job, spec), daemon=True).start()
+        return jid
+
+    def _run(self, job, spec):
+        try:
+            p = subprocess.Popen([sys.executable, os.path.abspath(__file__), '--make-cf-pack', json.dumps(spec)],
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8',
+                                 errors='replace', cwd=ROOT)
+            last = ''
+            for line in p.stdout:
+                line = line.strip()
+                if line.startswith('CF-DONE '):
+                    job['files'] = json.loads(line[8:])
+                elif line:
+                    last = line
+                    if line.startswith('Creative Fabrica pack:'):
+                        job['line'] = line.split(':', 1)[1].strip()
+            p.wait()
+            if p.returncode == 0 and job['files']:
+                job['state'] = 'done'
+            else:
+                job['state'], job['error'] = 'failed', last or 'failed'
+        except Exception as e:
+            job['state'], job['error'] = 'failed', str(e)
+
+    def status(self, jid):
+        job = self.jobs.get(jid)
+        if not job:
+            raise ValueError('no such job')
+        return job
+
+
+def make_cf_pack(spec):
+    """(child process) build one Creative Fabrica pack with cfpack.build and write its files into spec['out']"""
+    sys.path.insert(0, ROOT)
+    import cfpack
+    import presets
+    import svg2pes
+    argv = [spec['svg'], '--style', spec['style'], '--fabric', spec['fabric'], '--threads', spec['threads']]
+    if spec.get('colors'):
+        argv += ['--colors', str(spec['colors'])]
+        if spec.get('shades') and spec['style'] not in ('sketch', 'sketch-tatami', 'sketch-crosshatch', 'cross-sale',
+                                                        'cross-sale-outline', 'cross-sale-half'):
+            argv += ['--shades', spec['shades']]
+    args = svg2pes.parse_args(argv)
+    options = {k: getattr(args, k) for k in svg2pes.default_options()}
+    style_name = next((s['name'] for s in presets.STYLES if s['id'] == spec['style']), None)
+    res = cfpack.build(spec['svg'], options, hoops=spec['hoops'], formats=spec['formats'], name=spec.get('name'),
+                       title=spec.get('title'), style_name=style_name, convert=svg2pes.convert,
+                       progress=lambda what, i, n: print(f'Creative Fabrica pack: {what} ({i + 1}/{n + 1})', flush=True))
+    # cfpack.build gives the separate upload files (files) or, in older versions, one ZIP (zip)
+    files = res.get('files') or {res['name'] + '.zip': res['zip']}
+    os.makedirs(spec['out'], exist_ok=True)         # a pack made again overwrites its files
+    for fname, data in files.items():
+        with open(os.path.join(spec['out'], fname), 'wb') as f:
+            f.write(data)
+    print('CF-DONE ' + json.dumps(list(files)), flush=True)
+
 
 PAGE = r'''<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -163,7 +328,26 @@ button:disabled { opacity:.45; cursor:default; }
 .card .lab span { color:var(--mute); }
 .card .del { position:absolute; top:6px; right:6px; background:rgba(255,255,255,.92); color:var(--acc); border-color:#e6c9c8; font-weight:700; padding:2px 9px; }
 .card .del:hover { background:var(--acc); color:#fff; }
+.card .cf { position:absolute; top:6px; left:6px; background:rgba(255,255,255,.92); color:#3d6b4f; border-color:#cfe0d4; font-weight:700; font-size:12px; padding:2px 7px; }
+.card .cf:hover { background:#3d6b4f; color:#fff; }
+.card .cf.made { background:#3d6b4f; color:#fff; }
 .empty { color:var(--mute); padding:40px 0; }
+#cfd { position:fixed; inset:0; background:rgba(20,18,16,.55); display:none; align-items:center; justify-content:center; z-index:11; }
+#cfd.on { display:flex; }
+#cfd .box { background:#fff; border-radius:10px; padding:18px 20px; width:min(560px, 94vw); max-height:92vh; overflow:auto; box-shadow:0 10px 40px rgba(0,0,0,.25); }
+#cfd h3 { margin:0 0 4px; font-size:16px; }
+#cfd .sub { color:var(--mute); font-size:12.5px; margin-bottom:12px; word-break:break-all; }
+#cfd .f { margin:10px 0; }
+#cfd .f b { display:block; font-size:12px; color:var(--mute); margin-bottom:4px; font-weight:600; }
+#cfd label { margin-right:12px; white-space:nowrap; }
+#cfd input[type=text], #cfd select { width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+#cfd .two { display:flex; gap:12px; } #cfd .two > div { flex:1; }
+#cfd .acts { display:flex; gap:8px; justify-content:flex-end; margin-top:14px; }
+#cfd .go { background:#3d6b4f; color:#fff; border-color:#3d6b4f; }
+#cfmsg { margin-top:12px; font-size:13px; }
+#cfmsg .path { font-family:ui-monospace, Consolas, monospace; background:#f3f1ee; padding:6px 8px; border-radius:6px; word-break:break-all; margin:6px 0; }
+#cfmsg ul { margin:4px 0 0 18px; padding:0; }
+#cfmsg .err { color:var(--acc); }
 #lb { position:fixed; inset:0; background:rgba(20,18,16,.88); display:none; align-items:center; justify-content:center; z-index:9; flex-direction:column; gap:10px; }
 #lb.on { display:flex; }
 #lb img { max-width:92vw; max-height:82vh; background:#fff; border-radius:6px; }
@@ -177,7 +361,18 @@ button:disabled { opacity:.45; cursor:default; }
 <div id="main"><div id="bar"></div><div id="grid"></div></div>
 <div id="lb"><img id="lbimg" alt=""><div class="cap" id="lbcap"></div>
 <div class="btns"><button id="lbprev">&larr; Previous</button><button class="d2" id="lbdel">Delete (Del)</button>
-<button id="lbnext">Next &rarr;</button><button id="lbclose">Close (Esc)</button></div></div>
+<button id="lbnext">Next &rarr;</button><button id="lbcf">Creative Fabrica pack</button><button id="lbclose">Close (Esc)</button></div></div>
+<div id="cfd"><div class="box">
+<h3>Export for Creative Fabrica</h3><div class="sub" id="cfsub"></div>
+<div class="f"><b>Hoop sizes (the design is made again to fill each hoop)</b><div id="cfhoops"></div></div>
+<div class="f"><b>File formats</b><div id="cfformats"></div></div>
+<div class="f two"><div><b>Thread brand</b><select id="cfthreads"></select></div>
+<div><b>Fabric</b><select id="cffabric"><option value="light">Light (white areas left bare)</option><option value="dark">Dark (white areas sewn)</option></select></div></div>
+<div class="f"><b>Product title (empty: made from the file name)</b><input type="text" id="cftitle"></div>
+<div class="f"><b>File name (empty: made from the drawing's file name)</b><input type="text" id="cfname"></div>
+<div id="cfmsg"></div>
+<div class="acts"><button id="cfopen" style="display:none">Open folder</button><button id="cfclose">Close</button><button class="go" id="cfgo">Make pack</button></div>
+</div></div>
 <div id="toast"></div>
 <script>
 let data = null, cur = null, shown = [], lbi = -1;
@@ -218,6 +413,7 @@ function show() {
     <button id="undo"${data.can_undo ? '' : ' disabled'}>Undo delete</button></div>`;
   $('grid').innerHTML = shown.map((v, i) => `<div class="card"><img loading="lazy" src="${img(d.name, v.tag)}" data-i="${i}" alt="">
     <button class="del" data-t="${esc(v.tag)}" title="Delete this variant in every format">&times;</button>
+    <button class="cf${v.cf ? ' made' : ''}" data-t="${esc(v.tag)}" title="${v.cf ? 'Creative Fabrica pack made: open it or make it again' : 'Export for Creative Fabrica'}">CF${v.cf ? ' &check;' : ''}</button>
     <div class="lab">${esc(data.styles[v.style] || v.style || v.tag)}<span>${v.colors ? v.colors + ' col · ' : ''}${v.shades ? esc(v.shades) + ' · ' : ''}${esc(v.hoop)}</span></div></div>`).join('')
     || '<div class="empty">No variants match the filters.</div>';
 }
@@ -248,12 +444,63 @@ $('bar').onclick = async e => {
 $('bar').oninput = e => { if (e.target.id === 'sz') $('grid').style.setProperty('--w', e.target.value + 'px'); };
 $('grid').onclick = e => {
   const b = e.target.closest('.del'); if (b) return del(b.dataset.t);
+  const c = e.target.closest('.cf'); if (c) return cfOpen(c.dataset.t);
   const i = e.target.closest('img'); if (i) lbShow(+i.dataset.i);
 };
 $('lbprev').onclick = () => lbShow(lbi - 1); $('lbnext').onclick = () => lbShow(lbi + 1); $('lbclose').onclick = lbClose;
 $('lbdel').onclick = async () => { const i = lbi; await del(shown[i].tag); lbShow(i); };
 $('lb').onclick = e => { if (e.target.id === 'lb') lbClose(); };
+$('lbcf').onclick = () => cfOpen(shown[lbi].tag);
+
+let cfTag = null, cfOut = null, cfTimer = null;
+const boxes = (id, all, on) => $(id).innerHTML = all.map(v =>
+  `<label><input type="checkbox" value="${esc(v)}"${on.includes(v) ? ' checked' : ''}> ${esc(id === 'cfformats' ? v.toUpperCase() : v)}</label>`).join('');
+const checked = id => [...$(id).querySelectorAll('input:checked')].map(i => i.value);
+function cfFiles(out, files) {
+  return `Saved in:<div class="path">${esc(out)}</div><ul>${files.map(f => `<li>${esc(f)}</li>`).join('')}</ul>`;
+}
+async function cfOpen(tag) {
+  const c = data.cf || {};
+  if (c.error) return toast(c.error);
+  cfTag = tag; clearInterval(cfTimer);
+  $('cfsub').textContent = tag; $('cfmsg').innerHTML = ''; $('cfopen').style.display = 'none'; $('cfgo').disabled = false;
+  boxes('cfhoops', c.hoops, c.default_hoops); boxes('cfformats', c.formats, c.default_formats);
+  $('cfthreads').innerHTML = c.threads.map(t => `<option>${esc(t)}</option>`).join('');
+  $('cfd').classList.add('on');
+  try {
+    const j = await (await fetch('/api/cfinfo?design=' + encodeURIComponent(cur) + '&tag=' + encodeURIComponent(tag))).json();
+    if (j.error) { $('cfmsg').innerHTML = `<span class="err">${esc(j.error)}</span>`; $('cfgo').disabled = true; return; }
+    $('cfthreads').value = j.threads; cfOut = j.out;
+    if (j.existing && j.existing.length) { $('cfmsg').innerHTML = 'A pack was made before. ' + cfFiles(j.out, j.existing) + 'Make pack again to replace it.'; $('cfopen').style.display = ''; }
+  } catch (e) { $('cfmsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+function cfClose() { $('cfd').classList.remove('on'); clearInterval(cfTimer); }
+$('cfclose').onclick = cfClose;
+$('cfd').onclick = e => { if (e.target.id === 'cfd') cfClose(); };
+$('cfopen').onclick = () => post('/api/open', { path: cfOut }).catch(e => toast('Error: ' + e.message));
+$('cfgo').onclick = async () => {
+  const body = { design: cur, tag: cfTag, hoops: checked('cfhoops'), formats: checked('cfformats'),
+    threads: $('cfthreads').value, fabric: $('cffabric').value, title: $('cftitle').value, name: $('cfname').value };
+  let id;
+  try { id = (await post('/api/cfpack', body)).id; } catch (e) { $('cfmsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  $('cfgo').disabled = true; $('cfopen').style.display = 'none';
+  const t0 = Date.now();
+  $('cfmsg').textContent = 'Making the pack…';
+  clearInterval(cfTimer);
+  cfTimer = setInterval(async () => {
+    let j; try { j = await (await fetch('/api/cfstatus?id=' + id)).json(); } catch (e) { return; }
+    const sec = Math.round((Date.now() - t0) / 1000);
+    if (j.state === 'working') $('cfmsg').textContent = `Making the pack: ${j.line} (${sec} s)`;
+    else {
+      clearInterval(cfTimer); $('cfgo').disabled = false; cfOut = j.out;
+      if (j.state === 'done') { $('cfmsg').innerHTML = cfFiles(j.out, j.files); $('cfopen').style.display = ''; toast('Creative Fabrica pack ready'); load(true); }
+      else $('cfmsg').innerHTML = `<span class="err">Failed: ${esc(j.error)}</span>`;
+    }
+  }, 1000);
+};
+
 document.onkeydown = async e => {
+  if ($('cfd').classList.contains('on')) { if (e.key === 'Escape') cfClose(); return; }
   if (lbi < 0) return;
   if (e.key === 'Escape') lbClose();
   else if (e.key === 'ArrowRight') lbShow(lbi + 1);
@@ -265,7 +512,9 @@ load();
 '''
 
 
-def make_handler(store):
+def make_handler(store, cfjobs=None):
+    cfjobs = cfjobs or CFJobs(store)
+
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -290,6 +539,14 @@ def make_handler(store):
                     return self.json({'id': store.id, 'root': store.root})
                 if path == '/api/list':
                     return self.json(store.listing())
+                q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query))
+                if path == '/api/cfinfo':
+                    try:
+                        return self.json(store.cf_defaults(q.get('design', ''), q.get('tag', '')))
+                    except ValueError as e:
+                        return self.json({'error': str(e)})
+                if path == '/api/cfstatus':
+                    return self.json(cfjobs.status(q.get('id', '')))
                 if path.startswith('/img/'):
                     design, _, tag = path[5:].partition('/')
                     f = os.path.join(store.design_dir(design), 'preview', store.check_tag(tag))
@@ -320,6 +577,11 @@ def make_handler(store):
                 if self.path == '/api/undo':
                     design, tag = store.undo_last()
                     return self.json({'design': design, 'tag': tag})
+                if self.path == '/api/cfpack':
+                    return self.json({'id': cfjobs.start(body)})
+                if self.path == '/api/open':
+                    store.open_folder(str(body.get('path', '')))
+                    return self.json({'ok': True})
                 self.json({'error': 'not found'}, 404)
             except (ValueError, OSError) as e:
                 self.json({'error': str(e)}, 400)
@@ -352,7 +614,10 @@ def main():
     ap.add_argument('folder', nargs='?', default='.', help='folder with the SVG files and their result folders')
     ap.add_argument('--port', type=int, default=8765)
     ap.add_argument('--no-browser', action='store_true', help='do not open the browser')
+    ap.add_argument('--make-cf-pack', metavar='JSON', help=argparse.SUPPRESS)   # the child process of "CF"
     a = ap.parse_args()
+    if a.make_cf_pack:
+        return make_cf_pack(json.loads(a.make_cf_pack))
     store = Store(a.folder)
     if not os.path.isdir(store.root):
         raise SystemExit(f'folder not found: {store.root}')
