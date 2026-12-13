@@ -180,6 +180,7 @@ LABELS = {
     'spur': ('Drop spurs shorter than, mm', ''),
     'min_piece': ('Drop pieces shorter than, mm', ''),
     'smooth': ('Line smoothing', ''),
+    'line_curve': ('Lines close to the drawing', 'Light smoothing and a smooth curve through the line instead of strong smoothing'),
     'ppmm': ('Raster resolution, px/mm', 'Higher is more accurate but slower'),
     # fill mode
     'fill': ('Fill for black blobs', 'Auto: satin for narrow areas, tatami for wide ones; appliqué with machine stops'),

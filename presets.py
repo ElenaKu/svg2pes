@@ -26,7 +26,10 @@ SALE_OUTLINE = dict(SALE, mode='cross-outline', outline_match='off', outline_col
 SKETCH = dict(mode='both', clean_svg=True, colors=5, hand_style='hatch', spacing=0.75, hand_stitch=2.5,
               travel_under='short', white_inside='empty', outline_match='off', outline_color='#3b3230', line='run',
               stitch=2.2, min_stitch=1.0, min_drop=1.0, simplify=0.06, smooth=14.0, tol=0.07, pearl=0,
-              tie_len=1.0, drop_short=0.9, max_trims=20)
+              tie_len=1.0, drop_short=0.9, max_trims=20,
+              # the lines as drawn in the SVG (no merged blobs, dark shades not turned into lines),
+              # smooth curves through them; tiny ink bits under 0.6 mm2 / 1.5 mm still go
+              clean_ink='keep', clean_dark='drop', clean_ink_area=0.6, clean_ink_size=1.5, line_curve=True)
 
 # botanical sketch (botanical.py): her six rose threads, lines 0.6-2.5 mm by the curve, simplified 0.1 mm
 BOTANICAL = dict(mode='botanical', colors=6, stitch=2.5, min_stitch=0.6, min_drop=0.6, simplify=0.1, tol=0.05,
