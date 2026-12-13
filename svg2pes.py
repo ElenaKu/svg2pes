@@ -61,7 +61,7 @@ def build_parser():
                          '. Default: the extension of the output file, else pes')
     import presets
     ap.add_argument('--style', choices=presets.names(), default=None, help=presets.help_text())
-    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'cross-lines', 'crewel', 'jacobean', 'lace'], default='outlines',
+    ap.add_argument('--mode', choices=['outlines', 'handfill', 'both', 'cross', 'cross-outline', 'cross-lines', 'crewel', 'jacobean', 'lace', 'botanical'], default='outlines',
                     help='outlines: running stitch along the outlines layer (default); '
                          'handfill: colour areas of the fills layer as soft hand-like stitches (see handfill.py); '
                          'both: the colour areas first, then the outlines on top in --outline-color (or each in the colour of its area: --outline-match); '
@@ -147,6 +147,8 @@ def build_parser():
     jacobean.add_arguments(ap)
     import lace
     lace.add_arguments(ap)
+    import botanical
+    botanical.add_arguments(ap)
     import hooping
     hooping.add_arguments(ap)
     import chartstyles
@@ -175,7 +177,8 @@ def default_options():
 # output file suffix of each --mode (command line, when no output name is given)
 MODE_SUFFIX = {'outlines': '.pes', 'handfill': '_hand.pes', 'both': '_both.pes', 'cross': '_cross.pes',
                'cross-outline': '_cross_outline.pes', 'cross-lines': '_cross_lines.pes',
-               'crewel': '_crewel.pes', 'jacobean': '_jacobean.pes', 'lace': '_lace.pes'}
+               'crewel': '_crewel.pes', 'jacobean': '_jacobean.pes', 'lace': '_lace.pes',
+               'botanical': '_botanical.pes'}
 
 
 def mode_module(mode):
@@ -189,6 +192,9 @@ def mode_module(mode):
     if mode == 'lace':
         import lace
         return lace
+    if mode == 'botanical':
+        import botanical
+        return botanical
     if mode in ('cross', 'cross-outline', 'cross-lines'):
         import crossstitch
         return crossstitch
@@ -355,6 +361,8 @@ def _main(args):
     pesio.DROP_SHORT = float(getattr(args, 'drop_short', 0) or 0.0)
     if (args.hoopings or args.tiles) and args.mode == 'jacobean':
         raise SystemExit('a la Jacobean is sewn in one hooping: leave out --hoopings / --tiles')
+    if (args.hoopings or args.tiles) and args.mode == 'botanical':
+        raise SystemExit('botanical sketch is sewn in one hooping: leave out --hoopings / --tiles')
     if args.hoopings and args.mode == 'lace':
         raise SystemExit('lace mode is sewn in one hooping: leave out --hoopings')
     if args.tiles and args.mode == 'lace':

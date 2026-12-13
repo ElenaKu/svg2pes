@@ -24,6 +24,7 @@ import jacobean  # noqa: E402
 import crossstitch  # noqa: E402
 import handfill  # noqa: E402
 import lace  # noqa: E402
+import botanical  # noqa: E402
 import pesio  # noqa: E402
 import raster  # noqa: E402
 import svg2pes  # noqa: E402
@@ -49,6 +50,7 @@ HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview'
           'hoop', 'fit_hoop',   # the hoop comes from the page's hoop picker; fit_hoop is CLI only
           'cf_pack', 'cf_formats', 'cf_title',   # the page has its own Creative Fabrica pack panel
           'thread_order',   # the page changes the sewing order of the result (reorder)
+          'bs_tone',   # a picture on the computer: command line only
           'style'}  # the page sets a style's options itself (style cards, presets.py)
 # shown at the top of the form under the style cards, in this order: what every style needs
 # (the size, the hoop, how many threads). Everything else, the mode included, is fine-tuning
@@ -76,7 +78,10 @@ CHOICE_LABELS = {
              'cross-lines': 'outlines only, as lines of crosses',
              'crewel': 'crewel: long-and-short along the form, knots, stem-stitch outlines',
              'jacobean': 'à la Jacobean: every colour in its own stitch (trellis, seeding, brick, fishbone, knots...)',
-             'lace': 'lace: tied diamond net, cord border, big and small pearls along the edge'},
+             'lace': 'lace: tied diamond net, cord border, big and small pearls along the edge',
+             'botanical': 'botanical sketch: light hatching along each form, smooth lines in a darker shade of each colour'},
+    'bs_outline': {'local': 'each line in the next darker thread of the colour it lies on',
+                   'one': 'all lines in the outline colour'},
     'lace_border': {'auto': 'auto: triple-stitch cord for a simple frame, running stitch for detailed drawings',
                     'triple': 'triple-stitch cord', 'satin': 'narrow satin cord', 'run': 'running stitch',
                     'none': 'none'},
@@ -297,6 +302,20 @@ LABELS = {
                           '"all": every one. Each colour (or part) gets one of them, touching ones always '
                           'different. Change "Random pattern variant" for another choice'),
     'jacobean_outline': ('Outlines on top', 'How the outlines layer is sewn over the fillings'),
+    # botanical sketch mode (botanical.py)
+    'bs_threads': ('Threads', 'Comma separated #rrggbb. The drawing\'s colours are matched to these by colour family; '
+                   'the light and dark of the drawing is made by the density of the rows. "auto": picked from '
+                   'the drawing (Thread colours)'),
+    'bs_tone': ('Tone picture', 'The original PNG the SVG was traced from: light and shadow from it'),
+    'bs_light': ('Rows in light parts, mm', ''),
+    'bs_mid': ('Rows in half-tones, mm', ''),
+    'bs_dark': ('Rows in shadows, mm', 'Light and half-tone rows are every n-th of these, so rows run on through a '
+                'change of tone'),
+    'bs_cross_angle': ('Cross-hatching angle, \u00b0', 'Deep shadows of wide parts get a second layer of rows at this '
+                       'angle to the first'),
+    'bs_thin': ('Thin parts, mm', 'Parts narrower than this are one running stitch along their middle'),
+    'bs_open': ('Open fabric', 'Share of every form (its lightest side) left as bare fabric; shadows are never opened'),
+    'bs_outline': ('Line colour', ''),
     # lace mode (lace.py)
     'lace_spacing': ('Net spacing, mm', 'Distance between the lines of the diamond net'),
     'lace_angle': ('Net angle, °', 'The net lines run at plus and minus this angle from horizontal. '
@@ -340,13 +359,20 @@ def _jsonable(v):
 def _modes(dest):
     """modes in which the form shows an option (None = all)"""
     if dest in ('hoopings', 'hoop_margin', 'tiles', 'tile_seam'):
-        return [m for m in svg2pes.build_parser()._option_string_actions['--mode'].choices if m not in ('lace', 'jacobean')]
+        return [m for m in svg2pes.build_parser()._option_string_actions['--mode'].choices
+                if m not in ('lace', 'jacobean', 'botanical')]
+    if dest in botanical.OPTION_DESTS:
+        return ['botanical']
+    if dest in ('colors', 'seed', 'fills_layer'):
+        extra_b = ['botanical']
+    else:
+        extra_b = []
     if dest in SHARED:
         return None
     if dest == 'white_inside':
         return ['handfill', 'both', 'cross', 'cross-outline', 'lace']
     if dest == 'max_trims':
-        return ['handfill', 'both', 'crewel', 'lace', 'cross-outline']
+        return ['handfill', 'both', 'crewel', 'lace', 'cross-outline', 'botanical']
     if dest == 'hoop_overlap':
         return ['outlines', 'handfill', 'both', 'crewel', 'cross-outline']
     if dest in crewel.OPTION_DESTS:
@@ -358,7 +384,7 @@ def _modes(dest):
     extra = ((['crewel'] if dest in crewel.SHARED_DESTS else []) + (['jacobean'] if dest in jacobean.SHARED_DESTS else [])
              + (['lace'] if dest in lace.SHARED_DESTS else []))
     if dest == 'outline_color':
-        return ['both', 'cross-outline', 'cross-lines'] + extra
+        return ['both', 'cross-outline', 'cross-lines', 'botanical'] + extra
     if dest == 'outline_match':
         return ['both', 'cross-outline']
     if dest == 'under_lines':
@@ -372,9 +398,12 @@ def _modes(dest):
             return ['cross', 'cross-outline']           # colour areas only
         return ['cross', 'cross-outline', 'cross-lines']
     if dest in handfill.OPTION_DESTS:
-        return ['handfill', 'both'] + (['cross', 'cross-outline'] if dest in crossstitch.SHARED_DESTS else []) + extra
+        return ['handfill', 'both'] + (['cross', 'cross-outline'] if dest in crossstitch.SHARED_DESTS else []) + extra \
+            + extra_b
     if dest in ('layer', 'outline_source', 'blob_width', 'speck'):
         extra = extra + ['cross-lines']
+    if dest in ('layer', 'stitch', 'min_stitch', 'min_drop', 'simplify', 'tol', 'bridge', 'min_piece'):
+        extra = extra + ['botanical']
     return ['outlines', 'both', 'cross-outline'] + extra
 
 

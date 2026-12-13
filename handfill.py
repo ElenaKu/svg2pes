@@ -411,7 +411,8 @@ def _drop_close(run):
     return clean
 
 
-def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluffy=False, reach=None):
+def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluffy=False, reach=None, density=None,
+                cost_in=None):
     """route one colour. mask: bool image (y,x). Returns list of runs; each run is a
     list of (x_mm, y_mm, kind) with kind in run/conn/travel; runs are separated by
     jump+trim.
@@ -423,7 +424,12 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluf
     are ragged and interlock with the neighbour colour like fur or feathers; the route
     is still planned on the even row ends inside the area. reach: bool image (y,x) the
     row ends may reach into (the whole design, a little grown), so the design keeps its
-    size and the fur stays on the inner borders between colours."""
+    size and the fur stays on the inner borders between colours.
+    density: optional int image (y,x): a row is sewn over a pixel only when its row number is
+    a multiple of the value there (1 = every row, 2 = every other row, ...; 0 = no row), so one
+    area can have dense rows in its shadows and sparse ones in its light parts (botanical.py).
+    cost_in: optional travel cost image (y,x) inside the mask too (sparse rows do not hide a
+    travel stitch); default: cheap inside, cheapest along the edge"""
     from skimage.graph import MCP_Geometric
     import randsatin
     rs = randsatin.params() if fluffy else None
@@ -439,11 +445,13 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluf
     off = rng.uniform(0, step)
     vshift = randsatin.spacing_shift(spacing, nrows) / h if rs else np.zeros(nrows)
     segs = []               # (row, j, ua, ub)
+    D = fr.rotate(density.astype(np.int16), cval=0) if density is not None else None
     for r in range(nrows):
         j = int(round(off + r * step + vshift[r]))
         if j >= fr.nv:
             break
-        for i0, i1 in _runs(R[j]):
+        row = R[j] if D is None else R[j] & (D[j] > 0) & (r % np.maximum(D[j], 1) == 0)
+        for i0, i1 in _runs(row):
             ua = fr.u0 + i0 * h + inset; ub = fr.u0 + (i1 - 1) * h - inset
             if ub - ua > 2.5:            # hand-made look: slightly ragged row ends
                 ua += rng.uniform(0, ragged); ub -= rng.uniform(0, ragged)
@@ -478,12 +486,17 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluf
 
     # travel cost: inside only, cheaper close to the edge (travel hides along the border)
     dt = ndi.distance_transform_edt(R) * h
-    if tcost is None:
+    if cost_in is not None:
+        cost = np.where(R, fr.rotate(cost_in, cval=np.inf),
+                        np.inf if tcost is None else fr.rotate(tcost, cval=np.inf))
+    elif tcost is None:
         cost = np.where(R, 1.0 + 3.0 * np.minimum(dt, 2.0), np.inf)
     else:
         cost = np.where(R, 1.0 + 3.0 * np.minimum(dt, 2.0), fr.rotate(tcost, cval=np.inf))
     lbl, _ = ndi.label(np.isfinite(cost))
     visible = ~R & (cost >= 5.0) & np.isfinite(cost)    # over sewn colours or bare fabric
+    if cost_in is not None:
+        visible = (cost >= 5.0) & np.isfinite(cost)      # sparse rows: travel inside shows too
     short_under = ~R & (cost == SHORT_UNDER_COST)        # --travel-under short: under a line, briefly
     boxes = ndi.find_objects(lbl)
 
