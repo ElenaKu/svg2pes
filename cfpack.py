@@ -226,6 +226,11 @@ def _font(size, bold=False):
         return ImageFont.load_default()
 
 
+# product pictures, realistic look (Elena 2026-12: the woven "net" fabric and dark muddy colours
+# looked bad): a calmer, lighter weave than the site's Realistic view and cleaner thread colours
+PICTURE_THICK = 1.0
+PICTURE_WEAVE = 0.35
+PICTURE_FALLOFF = 0.03          # almost no darkening towards the corners
 LOOKS = ('realistic', 'preview')   # realistic: thread on woven fabric; preview: like the --preview pictures
 _look = threading.local()           # the look of the pack being built (build(look=...)), per thread
 
@@ -253,7 +258,7 @@ def _fabric(w, h, colour=FABRIC, seed=3, ppmm=8.0):
     rl = _realistic()
     if rl is not None and hasattr(rl, '_fabric'):
         try:
-            return rl._fabric(w, h, colour, ppmm)
+            return rl._fabric(w, h, colour, ppmm, PICTURE_WEAVE, PICTURE_FALLOFF)
         except Exception:  # noqa: BLE001 - then the plain texture below
             pass
     rng = np.random.default_rng(seed)
@@ -276,12 +281,14 @@ def draw_design(info, px_per_mm, pes=None, fabric=FABRIC):
     if rl is not None and pes is not None:                 # the embroidered look on fabric
         m = 6.0 / px_per_mm                                # 6 px of fabric around it
         side = int(round((max(info['w'], info['h']) + 2 * m) * px_per_mm))
-        img = rl.render(pes, size_px=max(8, side), fabric='#%02x%02x%02x' % fabric, margin_mm=m).convert('RGB')
+        img = rl.render(pes, size_px=max(8, side), fabric='#%02x%02x%02x' % fabric, margin_mm=m,
+                        thick=PICTURE_THICK, weave=PICTURE_WEAVE, vivid=True,
+                        falloff=PICTURE_FALLOFF).convert('RGB')
         # cut the stitches (and their shadows) out of the picture's own fabric, so they sit on the
         # page's fabric without a visible patch: alpha from the difference to bare fabric
         try:
             ppmm = side / (max(info['w'], info['h']) + 2 * m)
-            bare = np.asarray(rl._fabric(img.width, img.height, fabric, ppmm), np.float32)
+            bare = np.asarray(rl._fabric(img.width, img.height, fabric, ppmm, PICTURE_WEAVE, PICTURE_FALLOFF), np.float32)
             diff = np.abs(np.asarray(img, np.float32) - bare).max(-1)
             alpha = Image.fromarray(np.clip((diff - 5) * 255 / 24, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.7))
             img = img.convert('RGBA')
