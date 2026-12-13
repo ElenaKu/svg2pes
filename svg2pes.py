@@ -140,6 +140,10 @@ def build_parser():
     ap.add_argument('--no-underlay', action='store_true', help='no underlay under fills')
     ap.add_argument('--preview', help='preview PNG path (default: <output>_preview.png)')
     ap.add_argument('--no-preview', action='store_true')
+    ap.add_argument('--realistic', nargs='?', const='auto', metavar='FABRIC',
+                    help='also save a photo-like picture of the sewn design (<output>_realistic.png) '
+                         'on this fabric: white, linen, black, denim, red, green or #rrggbb '
+                         '(default: as --fabric)')
     threads.add_arguments(ap)
     import handfill
     handfill.add_arguments(ap)
@@ -176,7 +180,7 @@ def default_options():
     """{dest: default} for every converter option (no input/output)"""
     ap = build_parser()
     return {a.dest: a.default for a in ap._actions
-            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format', 'style',
+            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'realistic', 'save_layers', 'format', 'style',
                               'fit_hoop', 'cf_pack', 'cf_formats', 'cf_title', 'thread_order')}
 
 
@@ -355,6 +359,15 @@ def main():
             raise SystemExit('--thread-order works on a design in one hooping: leave out --hoopings / --tiles')
         import sewingorder
         sewingorder.run_cli(args.output, args.thread_order, args.threads)
+    if args.realistic and not args.hoopings and not args.tiles and args.output and os.path.exists(args.output):
+        import realistic
+        pic = os.path.splitext(args.output)[0] + '_realistic.png'
+        fab = args.realistic
+        if fab == 'auto':
+            f = str(getattr(args, 'fabric', 'light') or 'light').lower()
+            fab = 'black' if f in ('dark', 'black') else f if f.startswith('#') else 'white'
+        realistic.render(args.output, fabric=fab).save(pic, optimize=True)
+        print(f'realistic preview: {pic}')
     if args.format != 'pes' and not args.hoopings and not args.tiles:
         out = want if want and os.path.splitext(want)[1].lower() == '.' + args.format else None
         print(f'{args.format.upper()}: {pesio.export_file(args.output, args.format, out)}')
