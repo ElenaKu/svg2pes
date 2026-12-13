@@ -37,6 +37,7 @@ import qc         # noqa: E402
 
 SVG2PES = os.path.join(ROOT, 'svg2pes.py')
 ONE_COLOUR = ('cross-lines',)
+FIXED_THREADS = ('botanical-sketch',)    # its own six rose threads: no --colors
 
 
 SALE_STYLES = ('sketch', 'sketch-tatami', 'sketch-crosshatch', 'cross-sale', 'cross-sale-outline', 'cross-sale-half')
@@ -59,7 +60,7 @@ def jobs(svg, colours, hoops, shades='merge', sale=False, styles=None):
     name = os.path.splitext(os.path.basename(svg))[0]
     out = os.path.join(os.path.dirname(svg), name)
     for style in (styles or cross_styles(sale)):
-        for k in ([None] if style in ONE_COLOUR else colours):
+        for k in ([None] if style in ONE_COLOUR + FIXED_THREADS else colours):
             for sh in (['blend'] if not k else ['blend', 'merge'] if shades == 'both' else [shades]):
                 for hoop in hoops:
                     tag = (f'{name}_{style}' + (f'_{k}col' if k else '')

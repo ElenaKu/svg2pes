@@ -15,7 +15,8 @@ set "SVG2PES_DIR=%~dp0.."
 set "HOOPS=4x4"
 rem fabric: light = white areas left bare, dark = white areas sewn in white thread
 set "FABRIC=light"
-rem styles made (any of: sketch sketch-tatami sketch-crosshatch)
+rem styles made (any of: sketch sketch-tatami sketch-crosshatch botanical-sketch;
+rem botanical-sketch always uses its own 6 rose threads and is slower)
 set "STYLES=sketch-tatami sketch-crosshatch"
 rem conversions at the same time: 0 = one per processor core
 set "JOBS=0"
