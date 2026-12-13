@@ -808,16 +808,22 @@ def build(args):
             h_, w_ = cost.shape
             if not (0 <= pa[0] < h_ and 0 <= pa[1] < w_ and 0 <= pb[0] < h_ and 0 <= pb[1] < w_):
                 return None
+            # a path dearer than this is refused; every pixel costs at least 1 a step, so such a
+            # path stays within that many pixels of its ends: search only that window
+            lim = 2.5 * math.hypot(pa[0] - pb[0], pa[1] - pb[1]) + 30
+            r = int(math.ceil(lim)) + 2
+            y0 = max(0, min(pa[0], pb[0]) - r); x0 = max(0, min(pa[1], pb[1]) - r)
+            c2 = cost[y0:max(pa[0], pb[0]) + r + 1, x0:max(pa[1], pb[1]) + r + 1].copy()
+            qa = (pa[0] - y0, pa[1] - x0); qb = (pb[0] - y0, pb[1] - x0)
             # the ends may be up to 0.6 mm off a later line
-            c2 = cost.copy()
-            for p in (pa, pb):
+            for p in (qa, qb):
                 c2[max(0, p[0] - 6):p[0] + 7, max(0, p[1] - 6):p[1] + 7] = np.minimum(
                     c2[max(0, p[0] - 6):p[0] + 7, max(0, p[1] - 6):p[1] + 7], 3.0)
             mcp = MCP_Geometric(c2)
-            costs, _ = mcp.find_costs([pa], [pb], find_all_ends=False)
-            if not np.isfinite(costs[pb]) or costs[pb] > 2.5 * math.hypot(pa[0] - pb[0], pa[1] - pb[1]) + 30:
+            costs, _ = mcp.find_costs([qa], [qb], find_all_ends=False)
+            if not np.isfinite(costs[qb]) or costs[qb] > lim:
                 return None
-            path = np.array(mcp.traceback(pb), float)
+            path = np.array(mcp.traceback(qb), float) + (y0, x0)
             pi = path.astype(int)
             if (cost[pi[:, 0], pi[:, 1]] >= 5.0).sum() / ppmm > LINE_GAP:
                 return None           # it would cross more than a small gap of the drawing
@@ -851,12 +857,12 @@ def build(args):
                 if not gm.any():
                     continue
                 dg = np.where(gm, dens, 0)
-                runs += handfill.hatch_color(gm, handfill.Frame(a, seg.shape, ppmm), dark_sp, hatch_L, 0.12,
-                                             1.0, rng, tc_out, density=dg, cost_in=tc_in)
+                runs += _hatch(args, rng, gm, handfill.Frame(a, seg.shape, ppmm), dark_sp, hatch_L, 0.12,
+                               1.0, tc_out, density=dg, cost_in=tc_in)
                 dm = gm & deep
                 if dm.sum() / ppmm ** 2 >= 4.0:
-                    runs += handfill.hatch_color(dm, handfill.Frame(a + cross, seg.shape, ppmm),
-                                                 dark_sp * cross_n, hatch_L, 0.12, 1.0, rng, tc_out, cost_in=tc_in)
+                    runs += _hatch(args, rng, dm, handfill.Frame(a + cross, seg.shape, ppmm),
+                                   dark_sp * cross_n, hatch_L, 0.12, 1.0, tc_out, cost_in=tc_in)
         runs = _chain(runs, later_lines, tc_out, ppmm, state['pos'], FILL_ALONE * min(getattr(args, '_alone', 1.0), FILL_ALONE_MAX))
         stats['fill_runs'] = stats.get('fill_runs', 0) + len(runs)
         lr = []
@@ -899,22 +905,55 @@ def _viewbox(svg):
 
 def _fit(args):
     """build, then fewer trims while over --max-trims: shorter lines and crumbs dropped, longer bridges"""
-    res = build(args)
+    import budget
     lim = int(getattr(args, 'max_trims', 0) or 0)
-    if not lim:
-        return res
+    # the hatching of a form that a retry does not change is not routed again (_hatch)
+    memo = {}
+    first = argparse.Namespace(**vars(args)); first._hatch_memo = memo
+    arg_list = [first]
     # (bridge mm, shortest line piece mm, how much bigger a lone patch / stroke must be to be sewn)
-    tries = [(2.0, 2.5, 1.5), (2.5, 4.0, 2.0), (3.0, 6.0, 3.0)]
+    tries = [(2.0, 2.5, 1.5), (2.5, 4.0, 2.0), (3.0, 6.0, 3.0)] if lim else []
     for br, mp, alone in tries:
-        if res[3]['trims'] <= lim:
-            break
-        a = argparse.Namespace(**vars(args))
+        a = argparse.Namespace(**vars(first))
         a.bridge = max(float(args.bridge), br); a.min_piece = max(float(args.min_piece), mp); a._alone = alone
-        r2 = build(a)
-        if r2[3]['trims'] < res[3]['trims']:
-            res = r2
-            res[3]['fit'] = dict(bridge=a.bridge, min_piece=a.min_piece, alone=alone)
+        arg_list.append(a)
+    with budget.Tries(build, arg_list, getattr(args, 'fit_jobs', None) or 1) as built:
+        res = built[0]
+        for i in range(1, len(built)):
+            if res[3]['trims'] <= lim:
+                break
+            r2 = built[i]
+            if r2[3]['trims'] < res[3]['trims']:
+                a = arg_list[i]
+                res = r2
+                res[3]['fit'] = dict(bridge=a.bridge, min_piece=a.min_piece, alone=a._alone)
     return res
+
+
+def _hatch(args, rng, mask, fr, *rest, **kw):
+    """handfill.hatch_color, remembered between the tries of _fit: a retry changes the lines and
+    the small pieces, and most forms are hatched exactly as before. Remembered by everything the
+    rows depend on, the state of the random numbers included, so the result is the same."""
+    import hashlib
+    import randsatin
+    memo = getattr(args, '_hatch_memo', None)
+    if memo is None or randsatin.active():
+        return handfill.hatch_color(mask, fr, *rest[:4], rng, *rest[4:], **kw)
+    h = hashlib.sha1(repr((fr.key, [v for v in rest if not isinstance(v, np.ndarray)],
+                           sorted((k, v) for k, v in kw.items() if not isinstance(v, np.ndarray)),
+                           rng.bit_generator.state)).encode())
+    for arr in [mask] + [v for v in rest if isinstance(v, np.ndarray)] + \
+               [kw[k] for k in sorted(kw) if isinstance(kw[k], np.ndarray)]:
+        h.update(str((arr.shape, arr.dtype.str)).encode())
+        h.update(np.ascontiguousarray(arr).data)
+    key = h.hexdigest()
+    hit = memo.get(key)
+    if hit is None:
+        runs = handfill.hatch_color(mask, fr, *rest[:4], rng, *rest[4:], **kw)
+        hit = memo[key] = (runs, rng.bit_generator.state)
+    else:
+        rng.bit_generator.state = hit[1]
+    return [list(r) for r in hit[0]]
 
 
 def convert(svg_path, **options):

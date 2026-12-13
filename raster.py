@@ -2,6 +2,8 @@
 raster.py - read the shapes of one SVG layer and rasterise them (pure Python, no cairo):
 the first step of every stitch mode, which also fixes the frame (scale and centre) of the design.
 """
+import collections
+import hashlib
 import threading
 
 import numpy as np
@@ -25,9 +27,48 @@ def remove_small_holes(m, max_size):
 # ----------------------------------------------------------------------------
 # 1. read the outlines layer and rasterise it (pure Python, no cairo needed)
 # ----------------------------------------------------------------------------
+# Reading and flattening the paths of a big SVG takes seconds, and one conversion reads the
+# same layer many times (every build that the trim budget repeats, the frame, the clean-up),
+# so the result is kept per file content: a changed file (same path, new text) is read again.
+_READ_CACHE = collections.OrderedDict()
+_READ_CACHE_SIZE = 16
+_READ_LOCK = threading.Lock()
+
+
+def cached_read(kind, svg_path, args, read):
+    """read(svg_path, *args), remembered by (kind, file content, args); the caller gets
+    copies of the arrays, so changing them does not change what is remembered"""
+    with open(svg_path, 'rb') as f:
+        digest = hashlib.sha1(f.read()).hexdigest()
+    key = (kind, digest) + tuple(args)
+    with _READ_LOCK:
+        hit = _READ_CACHE.get(key)
+        if hit is not None:
+            _READ_CACHE.move_to_end(key)
+    if hit is None:
+        hit = read(svg_path, *args)
+        with _READ_LOCK:
+            _READ_CACHE[key] = hit
+            while len(_READ_CACHE) > _READ_CACHE_SIZE:
+                _READ_CACHE.popitem(last=False)
+    return _copy(hit)
+
+
+def _copy(x):
+    if isinstance(x, np.ndarray):
+        return x.copy()
+    if isinstance(x, (list, tuple)):
+        return type(x)(_copy(v) for v in x)
+    return x
+
+
 def outline_polygons(svg_path, layer, tol=0.5):
     """all sub-paths of the filled paths inside layer <g id=layer>, flattened to
     polygons in SVG user units (transforms applied). Returns list of (N,2) arrays."""
+    return cached_read('outline_polygons', svg_path, (layer, tol), _outline_polygons)
+
+
+def _outline_polygons(svg_path, layer, tol):
     import xml.etree.ElementTree as ET
     from svgelements import Path, Matrix
     root = ET.parse(svg_path).getroot()

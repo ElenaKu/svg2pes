@@ -51,6 +51,7 @@ HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview'
           'cf_pack', 'cf_formats', 'cf_title',   # the page has its own Creative Fabrica pack panel
           'thread_order',   # the page changes the sewing order of the result (reorder)
           'bs_tone',   # a picture on the computer: command line only
+          'fit_jobs',   # processes: command line only (the page runs one Python)
           'style'}  # the page sets a style's options itself (style cards, presets.py)
 # shown at the top of the form under the style cards, in this order: what every style needs
 # (the size, the hoop, how many threads). Everything else, the mode included, is fine-tuning

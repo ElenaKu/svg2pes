@@ -36,6 +36,7 @@ import presets    # noqa: E402
 import qc         # noqa: E402
 
 SVG2PES = os.path.join(ROOT, 'svg2pes.py')
+FIT_JOBS = 1     # tries of the trim budget at the same time per design: 1 while designs share the cores
 ONE_COLOUR = ('cross-lines',)
 FIXED_THREADS = ('botanical-sketch',)    # its own six rose threads: no --colors
 
@@ -81,7 +82,7 @@ def run(job, formats, check=False, limits=None, fabric='light'):
     os.makedirs(prev_dir, exist_ok=True)
     pes = os.path.join(pes_dir, tag + '.pes')
     cmd = [sys.executable, SVG2PES, svg, pes, '--style', style, '--fit-hoop', hoop,
-           '--preview', os.path.join(prev_dir, tag + '.png'), '--fabric', fabric]
+           '--preview', os.path.join(prev_dir, tag + '.png'), '--fabric', fabric, '--fit-jobs', str(FIT_JOBS)]
     if k:
         cmd += ['--colors', str(k)]
         if style not in SALE_STYLES:        # the sale styles always take the nearest thread

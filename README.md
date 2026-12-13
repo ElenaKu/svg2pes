@@ -86,6 +86,7 @@ py handfill.py flower.svg                                # the same, directly
 | `--angle` | 60 | Stitch angle from horizontal. Plus: right to left, the top end of the stitch on the left (like `\`). Minus: the other way (`/`) |
 | `--spacing`, `--hand-stitch`, `--jitter` | by style | Row spacing, stitch length, random length irregularity (0–0.6) |
 | `--min-area` | 3 mm² | Colour specks smaller than this merge into the neighbouring colour; holes that small inside a colour are closed |
+| `--fit-jobs` | cores − 1, up to 4 | When a design is over `--max-trims`, it is built again with small pieces merged. The command line starts those tries at the same time on other processor cores and keeps the same one as before, so the result does not change, only the wait. `1` = one try after another (the folder batch uses 1) |
 | `--grow` | 0.3 mm | Narrow gaps between colours (where the outlines were) are closed |
 | `--max-connect` | 2 mm | Separate pieces closer than this are joined by a stitch; further apart: a jump with a trim |
 | `--seed` | 1 | A different number gives a different pattern of irregularities |

@@ -344,6 +344,8 @@ def main():
         opts = {k: getattr(args, k) for k in default_options()}
         cfpack.run_cli(args, opts)
         return
+    import budget
+    budget.cli_jobs(args)     # the trim budget may build tries at the same time (--fit-jobs)
     # every mode writes a PES; another --format is made from it at the end
     args.format = output_format(args)
     want = args.output

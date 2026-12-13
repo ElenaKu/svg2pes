@@ -29,6 +29,7 @@ import argparse
 import math
 import os
 import re
+import threading
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -153,6 +154,10 @@ def _color(el):
 def fill_groups(svg_path, layer='fills', tol=0.5):
     """[(rgb, [polygon (N,2) array, ...]), ...] in painting order, one entry per
     path inside <g id=layer>, coloured by the nearest fill attribute/style."""
+    return raster.cached_read('fill_groups', svg_path, (layer, tol), _fill_groups)
+
+
+def _fill_groups(svg_path, layer, tol):
     from svgelements import Path, Matrix
     root = ET.parse(svg_path).getroot()
     out = []
@@ -344,6 +349,7 @@ class Frame:
     """rotated frame: u along the stitch direction, v across the rows (both mm)"""
 
     def __init__(self, angle_deg, shape, ppmm):
+        self.key = (float(angle_deg), tuple(shape), float(ppmm))
         a = math.radians(angle_deg)
         # image coordinates have y down; a positive angle leans "\" (upper end left)
         self.d = np.array([math.cos(a), math.sin(a)])
@@ -361,12 +367,51 @@ class Frame:
         return np.outer(u, self.d) + np.outer(v, self.n) if np.ndim(u) else u * self.d + v * self.n
 
     def rotate(self, img, cval=-1):
-        """sample img (y,x pixels) on the (v,u) grid, nearest neighbour"""
-        jj, ii = np.mgrid[0:self.nv, 0:self.nu]
-        u = self.u0 + ii * self.h; v = self.v0 + jj * self.h
-        x = (u * self.d[0] + v * self.n[0]) * self.ppmm
-        y = (u * self.d[1] + v * self.n[1]) * self.ppmm
-        return ndi.map_coordinates(img, [y - 0.5, x - 0.5], order=0, mode='constant', cval=cval)
+        """sample img (y,x pixels) on the (v,u) grid, nearest neighbour (the same values as
+        scipy.ndimage.map_coordinates order 0, cval outside img). An integer image is sampled
+        only over the window of the grid that covers its non-zero pixels: elsewhere it is 0."""
+        yi, xi, ok = self._index(img.shape)
+        if img.dtype.kind in 'biu':
+            rows = np.flatnonzero(img.any(1))
+            out = np.where(ok, 0, cval).astype(img.dtype)
+            if not len(rows):
+                return out
+            cols = np.flatnonzero(img.any(0))
+            y0, y1, x0, x1 = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
+            cx = np.array([x0, x1, x0, x1]) / self.ppmm; cy = np.array([y0, y0, y1, y1]) / self.ppmm
+            u = cx * self.d[0] + cy * self.d[1]; v = cx * self.n[0] + cy * self.n[1]
+            i0 = max(0, int((u.min() - self.u0) / self.h) - 3); i1 = min(self.nu, int((u.max() - self.u0) / self.h) + 4)
+            j0 = max(0, int((v.min() - self.v0) / self.h) - 3); j1 = min(self.nv, int((v.max() - self.v0) / self.h) + 4)
+            if i1 > i0 and j1 > j0:
+                w = (slice(j0, j1), slice(i0, i1))
+                out[w] = np.where(ok[w], img[yi[w], xi[w]], out[w])
+            return out
+        return np.where(ok, img[yi, xi], np.asarray(cval, img.dtype))
+
+    def _index(self, shape):
+        """the image pixel under every grid point, kept for the frames used last: one build
+        rotates many images on the same few frames"""
+        key = self.key if self.key[1] == tuple(shape) else self.key[:1] + (tuple(shape),) + self.key[2:]
+        hit = _FRAME_INDEX.get(key)
+        if hit is None:
+            jj, ii = np.mgrid[0:self.nv, 0:self.nu]
+            u = self.u0 + ii * self.h; v = self.v0 + jj * self.h
+            x = (u * self.d[0] + v * self.n[0]) * self.ppmm - 0.5
+            y = (u * self.d[1] + v * self.n[1]) * self.ppmm - 0.5
+            H, W = shape
+            ok = (y >= 0) & (x >= 0) & (y <= H - 1) & (x <= W - 1)
+            yi = np.clip(np.floor(y + 0.5), 0, H - 1).astype(np.intp)
+            xi = np.clip(np.floor(x + 0.5), 0, W - 1).astype(np.intp)
+            hit = (yi, xi, ok)
+            with _FRAME_LOCK:
+                _FRAME_INDEX[key] = hit
+                while len(_FRAME_INDEX) > 6:
+                    _FRAME_INDEX.pop(next(iter(_FRAME_INDEX)))
+        return hit
+
+
+_FRAME_INDEX = {}     # Frame.key -> (yi, xi, ok); a few, oldest dropped first
+_FRAME_LOCK = threading.Lock()
 
 
 def _runs(row):
@@ -1095,7 +1140,16 @@ def build_both(args):
             lines, st_o = outlinecolour.append(a2, pat, sp, ti, stats, rgb, mask_f, getattr(a2, 'bridge_cuts', 0))
         _outline_stats(stats, st_o)
         return pat, sp, ti, stats, mask_f | lines, rgb
-    pat_o, sp_o, st_o, mask_o = outlines.build(a2)
+    memo = getattr(args, '_fit_memo', None)
+    if memo is not None:
+        # the trim budget builds again with only the small colour pieces merged: the outline graph
+        # is the same every time (its bridges are added when it is sewn, on a copy)
+        import copy
+        if 'outline_graph' not in memo:
+            memo['outline_graph'] = outlines.build_graph(a2)
+        pat_o, sp_o, st_o, mask_o = outlines.build(a2, copy.deepcopy(memo['outline_graph']))
+    else:
+        pat_o, sp_o, st_o, mask_o = outlines.build(a2)
     col = common.parse_hex(args.outline_color)
     ival = (col[0] << 16) | (col[1] << 8) | col[2]
     # append the outline pattern as the last colour block (same centre: same bbox)

@@ -709,9 +709,11 @@ def merge_short(pts, kinds, min_len, max_len, tol):
 LINE_CURVE_SMOOTH = 0.3     # mm: --line-curve smoothing (Gaussian) before the curve fit
 
 
-def build(args):
-    """the outlines layer as one colour of running stitch (or --line style): pat, stitch_pts, stats, mask"""
-    g = build_graph(args)
+def build(args, g=None):
+    """the outlines layer as one colour of running stitch (or --line style): pat, stitch_pts, stats, mask.
+    g: build_graph(args) when already made (sewing changes it: give a copy)"""
+    if g is None:
+        g = build_graph(args)
     if getattr(args, 'line', 'run') == 'taper' and not hasattr(args, 'bridge_cuts'):
         # a straight running-stitch bridge shows beside fine satin: the trim budget
         # goes to the longest ones instead
