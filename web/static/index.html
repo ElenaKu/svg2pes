@@ -290,6 +290,9 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
       </div>
       <button class="primary" id="go" disabled>Convert</button>
       <div class="hint" id="loadState" style="display:none" role="status"></div>
+      <div class="hint" id="keepNote" hidden><span id="keepText"></span>
+        <button class="small" type="button" id="keepRestore" hidden>Bring it back</button>
+        <button class="small" type="button" id="keepForget" title="Remove the kept file, edits and results from this browser and start again">Forget my work</button></div>
     </div>
     <div class="panel">
       <h2>2. Style</h2>
@@ -391,6 +394,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         </label>
         <button class="go" id="dlPes" disabled>Download PES</button>
         <button id="dlPng" disabled>Download preview PNG</button>
+        <button id="clearResult" disabled title="Remove the result (and the “every style” pictures) from the page and from this browser; the file and settings stay">Clear results</button>
         <div class="hint" id="fmtHint"></div>
       </div>
       <details id="packBox">
