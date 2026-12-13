@@ -299,7 +299,7 @@ def run_cli(args):
         print(f"    {p['hex']}  {p.get('name', '')}")
     pesio.print_threads(stats)
     if args.preview:
-        handfill.preview(sp, ti, [p['hex'] for p in stats['palette']], mask.shape, ppmm, args.preview,
+        handfill.preview(sp, ti, [p['hex'] for p in stats['palette']], mask.shape, ppmm, args.preview, fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
                          title=f"{os.path.basename(args.output)}: {stats['stitches']} st, "
                                f"{stats['colors']} colours, {stats['jumps']} trims")
         print(f"preview {args.preview}")

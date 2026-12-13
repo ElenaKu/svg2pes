@@ -84,6 +84,21 @@ def fabric_dark(fabric):
 
 
 CREAM = '#efe6d2'     # outline thread on dark fabric
+LIGHT_FABRIC = (246, 243, 236)    # preview background, light fabric
+DARK_FABRIC = (43, 45, 51)        # preview background for --fabric dark (charcoal)
+
+
+def fabric_rgb(fabric):
+    """--fabric as the (r, g, b) of the preview background: light, dark (charcoal) or its own colour"""
+    f = str(fabric or 'light').strip().lower()
+    if f in ('light', 'white', ''):
+        return LIGHT_FABRIC
+    if f in ('dark', 'black'):
+        return DARK_FABRIC
+    try:
+        return tuple(int(v) for v in parse_hex(f))
+    except (ValueError, TypeError):
+        return LIGHT_FABRIC
 
 
 def outline_for_fabric(colour, fabric):

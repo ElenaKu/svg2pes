@@ -444,7 +444,7 @@ def run_areas(args):
     if args.preview:
         shape = (res['rgb'] if 'rgb' in res else res['mask']).shape[:2]
         handfill.preview(res['stitch_pts'], res['thread_idx'], res['palette'], shape,
-                         res.get('ppmm') or args.ppmm, args.preview,
+                         res.get('ppmm') or args.ppmm, args.preview, fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
                          title=f"{os.path.basename(args.output)}: {st['stitches']} st, {st['colors']} colours, "
                                f"{st['trims']} trims")
         print(f'preview: {args.preview}')

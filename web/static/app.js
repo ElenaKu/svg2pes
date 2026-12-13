@@ -1569,9 +1569,17 @@ function transform() {
   return { k, ox: cv.width / 2 + panX - b.cx * k, oy: cv.height / 2 + panY - b.cy * k };
 }
 
+// the preview background is the fabric (--fabric): light, dark (charcoal) or its own #rrggbb
+function fabricColour() {
+  const f = String((result && result.options && result.options.fabric) || 'light').trim().toLowerCase();
+  if (f === 'dark' || f === 'black') return '#2b2d33';
+  if (/^#[0-9a-f]{6}$/.test(f)) return f;
+  return '#fbfaf8';
+}
+
 function draw() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#fbfaf8'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = fabricColour(); ctx.fillRect(0, 0, cv.width, cv.height);
   if (!result) return;
   const { k, ox, oy } = transform();
   ctx.setTransform(k, 0, 0, k, ox, oy);

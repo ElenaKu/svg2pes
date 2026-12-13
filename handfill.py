@@ -1031,13 +1031,14 @@ def build(args):
 # 6. preview
 # ----------------------------------------------------------------------------
 def preview(stitch_pts, thread_idx, palette_hex, shape, ppmm, path, scale=14, title=None,
-            fabric=(246, 243, 236)):
+            fabric=None):
     """thread-like preview: every stitch drawn as an antialiased 0.35 mm line"""
     import cv2
     from PIL import Image, ImageDraw
     h, w = shape
     s = scale
     img = np.zeros((int(h / ppmm * s), int(w / ppmm * s), 3), np.uint8)
+    fabric = tuple(fabric or common.LIGHT_FABRIC)
     img[:] = fabric[::-1]
     cols = [tuple(int(hx[i:i + 2], 16) for i in (5, 3, 1)) for hx in palette_hex]   # BGR
     thick = max(1, int(round(0.3 * s)))
@@ -1057,7 +1058,8 @@ def preview(stitch_pts, thread_idx, palette_hex, shape, ppmm, path, scale=14, ti
         out = Image.new('RGB', (im.width, im.height + pad), fabric)
         out.paste(im, (0, pad))
         d = ImageDraw.Draw(out)
-        d.text((10, 8), title, fill=(60, 60, 60))
+        dark_bg = sum(fabric) < 3 * 110
+        d.text((10, 8), title, fill=(225, 225, 225) if dark_bg else (60, 60, 60))
         x = out.width - 10
         for hx in reversed(palette_hex):
             x -= 26
@@ -1171,7 +1173,7 @@ def run_cli(args):
     pesio.print_threads(stats)
     if args.preview:
         ppmm = min(float(args.ppmm), 12.0)
-        preview(sp, ti, pal, mask.shape, ppmm, args.preview,
+        preview(sp, ti, pal, mask.shape, ppmm, args.preview, fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
                 title=f"{os.path.basename(args.output)}: {stats['stitches']} st, "
                       f"{stats['colors']} colours, {stats['jumps']} trims")
         print(f"preview {args.preview}")
