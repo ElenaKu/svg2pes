@@ -669,6 +669,11 @@ with the SVGs (it asks for the numbers of colours), drag a folder onto it, or gi
 colours as arguments: `cross_folder.bat "D:\my svgs" 3 4 6`. The bat calls `batch/cross_batch.py`,
 which runs several conversions at once.
 
+Every batch (`cross_folder.bat`, `sale_folder.bat`, `sketch_folder.bat`) writes real thread
+numbers and names into the files: each colour becomes the nearest Madeira Polyneon 40 thread
+(`--threads madeira-polyneon`). Change the `THREADS` line at the top of the bat to
+`madeira-rayon`, `floriani`, or `design` (exact design colours, no thread numbers).
+
 Each design is fitted to its hoop with `--fit-hoop` (4x4, 5x7, 6x10, 8x8, 8x12 or a field in
 mm): the size is set so the drawing fills the field, its long side along the long side of the
 hoop, 2.5 mm free on every side.
