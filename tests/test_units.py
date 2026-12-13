@@ -648,3 +648,47 @@ def test_dark_fabric_makes_dark_outline_cream():
     assert common.outline_for_fabric('#3b3230', 'dark') == common.CREAM
     assert common.outline_for_fabric('#3b3230', 'light') == '#3b3230'
     assert common.outline_for_fabric('#c03040', 'dark') == '#c03040'     # a colour that shows stays
+
+
+def test_botanical_threads_families_and_darker_lines():
+    """her six rose threads: reds, greens and the neutral taupe are three families; every line takes
+    the next darker thread of its family"""
+    import numpy as np
+    import botanical
+    import common
+    thr = botanical.parse_threads(botanical.ROSE_THREADS)
+    lab = common.rgb_to_lab(np.array(thr, float))
+    fam = botanical.families(lab)
+    burg, anti, powd, olive, sage, taupe = range(6)
+    assert fam[burg] == fam[anti] == fam[powd] and fam[olive] == fam[sage] and len(set(fam)) == 3
+    dk = botanical.darker_map(lab)
+    assert dk[powd] == anti and dk[anti] == burg and dk[burg] == burg and dk[sage] == olive and dk[taupe] == taupe
+    src = common.rgb_to_lab(np.array([(140, 20, 30), (240, 200, 195), (128, 136, 120), (215, 211, 206)], float))
+    assert list(botanical.match_threads(src, lab)) == [burg, powd, sage, taupe]
+
+
+def test_botanical_shape_map_keeps_every_shape_and_the_painting_order():
+    """two touching petals of one colour stay two shapes; a later shape covers an earlier one"""
+    import numpy as np
+    import botanical
+    sq = lambda x0, y0, x1, y1: [np.array([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)], float)]  # noqa: E731
+    groups = [('#ff0000', sq(0, 0, 10, 10)), ('#ff0000', sq(10, 0, 20, 10)), ('#00ff00', sq(5, 2, 15, 8))]
+    obj = botanical.shape_map(groups, 0, 0, 1.0, 20, 10)
+    assert obj[1, 2] == 0 and obj[1, 17] == 1 and obj[5, 10] == 2
+
+
+def test_catmull_rom_passes_through_the_points():
+    import numpy as np
+    import botanical
+    p = np.array([(0, 0), (2, 1), (4, 0), (5, 3)], float)
+    q = botanical.catmull_rom(p, 0.05)
+    for pt in p:
+        assert np.min(np.hypot(*(q - pt).T)) < 1e-6
+
+
+def test_botanical_style_converts():
+    import svg2pes
+    res = svg2pes.convert(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), style='botanical-sketch',
+                          size=40.0)
+    st = res['stats']
+    assert res['pes'][:4] == b'#PES' and st['stitches'] > 100 and st['colors'] <= 6

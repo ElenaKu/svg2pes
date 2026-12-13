@@ -28,6 +28,10 @@ SKETCH = dict(mode='both', clean_svg=True, colors=5, hand_style='hatch', spacing
               stitch=2.2, min_stitch=1.0, min_drop=1.0, simplify=0.06, smooth=14.0, tol=0.07, pearl=0,
               tie_len=1.0, drop_short=0.9, max_trims=20)
 
+# botanical sketch (botanical.py): her six rose threads, lines 0.6-2.5 mm by the curve, simplified 0.1 mm
+BOTANICAL = dict(mode='botanical', colors=6, stitch=2.5, min_stitch=0.6, min_drop=0.6, simplify=0.1, tol=0.05,
+                 bridge=1.5, min_piece=1.5, max_trims=20, tie_len=1.0, drop_short=0.6)
+
 STYLES = [
     dict(id='lines', kind='svg', name='Line drawing',
          about='Running stitch along the black lines, no jumps. Light and quick, like a pen drawing.',
@@ -102,6 +106,13 @@ STYLES = [
          about='As "Sketch", with the colours hatched twice, at +45 and -45 degrees, rows 1.1 mm apart: '
                'looks like light cross-stitch, with smooth edges.',
          options=dict(SKETCH, angle=45.0, spacing=1.1, base='light', base_angle=-45.0, base_spacing=1.1)),
+    dict(id='botanical-sketch', kind='svg', name='Botanical sketch',
+         about='An airy botanical drawing in thread: every shape of the drawing kept, the colours as light hatching '
+               'along the form of each part (leaves at an angle to their vein, petals fanned out from the flower '
+               'centre), dense only in the shadows, cross-hatched in the deepest ones, a third of the fabric left open; '
+               'the lines one fine smooth running stitch in a darker shade of the colour they lie on. Six threads: '
+               'Burgundy, Antique Rose, Powder Pink, Dark Olive, Pale Sage, Warm Taupe.',
+         options=BOTANICAL),
     dict(id='cross-lines', kind='svg', name='Lines of crosses',
          about='Only the lines of the drawing, one cross wide.',
          options=dict(mode='cross-lines')),

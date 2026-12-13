@@ -291,6 +291,21 @@ py svg2pes.py flower.svg --mode cross-lines --cross 1.5     # smaller crosses: m
 - with one colour there is nothing to hide travel under, so every separate piece needs a trim. While there are more than `--cross-max-trims` (10), the closest pieces are joined with a short staircase of extra crosses across the gap (up to `--cross-travel` mm, 10);
 - works with `--hoopings` too. A fine, detailed drawing looks coarse in 2 mm crosses: try `--cross 1.5` or a bigger `--size`.
 
+### Botanical sketch (`--style botanical-sketch`, `--mode botanical`, botanical.py)
+
+An airy botanical drawing in thread, without the Sketch clean-up: every shape of the SVG keeps its
+own geometry and the painting order, holes and inner lines stay. The colours become light hatching
+along the form of each part (leaves at 45 degrees to their vein, petals fanned out from the flower
+centre, other parts along their own axis), with the density of the drawing's tone: rows 1.8 mm in
+light parts, 1.2 mm in half-tones, 0.6 mm in shadows, a second layer at 75 degrees in the deepest
+shadows, the lit side of every form left open. The lines are one running stitch, 0.6 to 2.5 mm by the
+curve, simplified to 0.1 mm and smoothed with a centripetal Catmull-Rom curve (sharp leaf tips stay),
+each in the next darker thread of the colour it lies on (local outline colour). Threads: her six rose
+threads by default (Burgundy #873D46, Antique Rose #C87679, Powder Pink #DDA6A0, Dark Olive #62694D,
+Pale Sage #A5A88A, Warm Taupe #948271; `--bs-threads auto` picks them from the drawing).
+`--bs-tone picture.png`: the original picture the SVG was traced from as the tone map.
+Options `--bs-light --bs-mid --bs-dark --bs-cross-angle --bs-thin --bs-open --bs-outline`.
+
 ### Sketch style for engraving-and-watercolour drawings (`--style sketch`, `--clean-svg`)
 
 Drawings made for print (fine hatching, hair-thin shadow dashes, white highlights, watercolour
