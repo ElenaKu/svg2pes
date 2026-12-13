@@ -59,7 +59,9 @@ BASE_TONES = {'same': 0.0, 'lighter': 12.0, 'darker': -12.0}   # CIELAB L shift 
 
 MAX_VISIBLE_TRAVEL = 3.0   # mm of travel on top of sewn colours / bare fabric before a trim is better
 SHORT_UNDER_COST = 1.51    # --travel-under short: travel cost under the outlines, marks those pixels
-MAX_UNDER_TRAVEL = 8.0     # --travel-under short: mm of travel under one outline before a trim is better
+LIGHT_FILL_BRIDGE = 1.5   # mm: with light fills, longer outline bridges become trims while the budget lasts
+PALE_CONTRAST = 20.0       # CIELAB L: an earlier colour this much lighter shows any travel over it (light fills)
+MAX_UNDER_TRAVEL = 8.0    # --travel-under short: mm of travel under one outline before a trim is better
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('fills_layer', 'colors', 'hand_style', 'angle', 'spacing', 'hand_stitch',
@@ -1040,6 +1042,13 @@ def build(args):
                 tcost[later] = 1.5        # under colours sewn later: hidden, cheap
             else:                         # light fills (sketch) do not hide a thread: visible
                 tcost[later] = 6.0
+                # and a darker thread over a clearly lighter colour already sewn (brown over cream
+                # icing) shows as a stray line even for a few mm: never there, a trim instead
+                lc = common.rgb_to_lab(np.array([palette[c]], float))[0][0]
+                pale = [e for e in order[:ti]
+                        if common.rgb_to_lab(np.array([palette[e]], float))[0][0] - lc >= PALE_CONTRAST]
+                if pale:
+                    tcost[np.isin(cl, pale)] = np.inf
             tu = getattr(args, 'travel_under', 'all')
             if under is not None and tu == 'short':
                 # a short hop (a few mm) under one line of the outline sewn on top
@@ -1154,6 +1163,9 @@ def build_both(args):
     # the longest become jumps with trims, as many as the trim budget leaves
     if getattr(args, 'max_trims', 0):
         a2.bridge_cuts = max(0, args.max_trims - stats['jumps'])
+    if getattr(args, 'travel_under', 'all') != 'all':
+        # light fills (sketch): a dark bridge shows over the pale hatching from 1.5 mm on
+        a2.bridge_cut_min = LIGHT_FILL_BRIDGE
     if getattr(args, 'outline_match', 'off') != 'off':
         import outlinecolour
         if args.outline_match == 'same':

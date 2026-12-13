@@ -795,7 +795,8 @@ def sew_graph(args, g, G, thread=(0, 0, 0), name='Black', hide=None, start_xy=No
     ppmm, mask, skel, labels, n_labels = g['ppmm'], g['mask'], g['skel'], g['labels'], g['n_labels']
     w_mm, h_mm = g['w_mm'], g['h_mm']
     n_pieces0 = nx.number_connected_components(G)
-    nbr, comps = add_bridges(G, args.bridge, 1.0, getattr(args, 'bridge_cuts', 0), hide=hide)
+    nbr, comps = add_bridges(G, args.bridge, 1.0, getattr(args, 'bridge_cuts', 0),
+                             cut_min=getattr(args, 'bridge_cut_min', VISIBLE_BRIDGE), hide=hide)
     # running-stitch points per edge (shared by every pass -> same holes)
     for u, v, k, d in G.edges(keys=True, data=True):
         d['spts'] = stitches_for(d['pts'], args.stitch, args.min_stitch, args.tol, 40)

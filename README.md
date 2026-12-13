@@ -330,7 +330,7 @@ Catmull-Rom curve through the points, instead of the strong `--smooth`.
 
 The `sketch` style: cleaned drawing, 5 colours as light hatching (0.75 mm rows, 2.5 mm stitches,
 no underlay; colour thread never travels over other colours, only short hops of up to 8 mm under
-one line of the outline, `--travel-under short`, else a trim), then all lines in one dark graphite
+one line of the outline, `--travel-under short`, else a trim; a darker thread never crosses a clearly lighter colour sewn before it, such as brown over cream icing, not even for a few mm; the outline's own bridges over 1.5 mm become trims while the trim budget lasts), then all lines in one dark graphite
 running stitch (2.2 mm, shorter on bends so the thread stays within 0.07 mm of the curve; the lines
 are the drawing's own: `--clean-ink keep --clean-dark drop --line-curve`, ink bits under 0.6 mm2 /
 1.5 mm dropped; thin strokes along their middle, ink wider than 0.9 mm along its edge; no pearls), with extra lines along the shade borders inside the
