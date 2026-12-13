@@ -750,3 +750,41 @@ def test_batch_files_carry_thread_numbers(tmp_path):
     for b in ('cross_folder', 'sale_folder', 'sketch_folder'):
         with open(os.path.join(ROOT, 'batch', b + '.bat')) as f:
             assert '--threads %THREADS%' in f.read()
+
+
+def test_results_viewer_makes_a_creative_fabrica_pack(tmp_path):
+    """view_results.py "CF": the variant is converted again in its style, colours and thread brand,
+    and the pack's files land in <drawing>/creative_fabrica/<variant>/"""
+    import json
+    import shutil
+    import time
+    sys.path.insert(0, os.path.join(ROOT, 'batch'))
+    import cross_batch
+    import view_results
+    svg = str(tmp_path / 'flower.svg')
+    shutil.copy(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), svg)
+    job = next(cross_batch.jobs(svg, [4], ['4x4'], styles=['cross-sale']))
+    tag, err, _ = cross_batch.run(job, ['pes'])
+    assert err is None
+    store = view_results.Store(str(tmp_path))
+    v = store.variant_info('flower', tag)
+    assert (v['style'], v['colors'], v['threads']) == ('cross-sale', 4, 'madeira-polyneon')
+    jobs = view_results.CFJobs(store)
+    jid = jobs.start(dict(design='flower', tag=tag, hoops=['4x4'], formats=['pes', 'dst']))
+    for _ in range(600):
+        if jobs.status(jid)['state'] != 'working':
+            break
+        time.sleep(0.5)
+    st = jobs.status(jid)
+    assert st['state'] == 'done', st
+    out = os.path.join(str(tmp_path), 'flower', 'creative_fabrica', tag)
+    assert sorted(os.listdir(out)) == sorted(st['files']) and any(f.endswith('.zip') for f in st['files'])
+    listed = store.listing()['designs'][0]['variants'][0]
+    assert listed['cf'] is True
+    # deleting the variant leaves its pack alone
+    store.delete('flower', tag)
+    assert os.path.isdir(out)
+    json.dumps(st)
+    import pytest
+    with pytest.raises(ValueError):
+        jobs.start(dict(design='flower', tag=tag, hoops=[], formats=['pes']))
