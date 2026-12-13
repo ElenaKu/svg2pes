@@ -33,7 +33,7 @@ import handfill
 import raster
 
 PPMM = 10.0                      # raster resolution, px per mm
-WHITE_L, WHITE_C = 88.0, 12.0    # white / cream: L* above, chroma below (leaves of L* 85 stay)
+WHITE_L, WHITE_C = 88.0, 8.0     # white / cream: L* above, chroma below (leaves of L* 85 stay; pale pink #f4d8cd, C 12, stays)
 DARK_L, DARK_C = 45.0, 15.0      # ink-like dark grey: L* below, chroma below
 ROSE_A, ROSE_C = 8.0, 12.0       # a flower colour: a* (red) above and chroma above, warm hue (pale pink, peach too)
 ROSE_HUE = (-30.0, 75.0)         # hue angle of a flower colour, degrees (red ... peach / orange)
