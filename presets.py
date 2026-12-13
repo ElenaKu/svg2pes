@@ -16,6 +16,25 @@ Each style says what input it is for: 'svg' (a drawing) or 'chart' (a .xsd cross
 """
 
 # id, name, what it looks like, input kind, options (by dest name)
+# options shared by the styles for sale files (see the cross-sale styles below)
+SALE = dict(mode='cross', cross=2.2, cross_passes='2', cross_overlap=0.0, cross_cover=0.6, shades='merge',
+            cross_merge_de=12.0, cross_drop_white=True, cross_min_island=4, cross_max_trims=12, tie_len=1.0, drop_short=0.9)
+SALE_OUTLINE = dict(SALE, mode='cross-outline', outline_match='off', outline_color='#3b3230', line='run',
+                    stitch=2.5, min_stitch=1.0, min_drop=1.0, simplify=0.5, max_trims=18)
+
+
+SKETCH = dict(mode='both', clean_svg=True, colors=5, hand_style='hatch', spacing=0.75, hand_stitch=2.5,
+              travel_under='short', white_inside='empty', outline_match='off', outline_color='#3b3230', line='run',
+              stitch=2.2, min_stitch=1.0, min_drop=1.0, simplify=0.06, smooth=14.0, tol=0.07, pearl=0,
+              tie_len=1.0, drop_short=0.9, max_trims=20,
+              # the lines as drawn in the SVG (no merged blobs, dark shades not turned into lines),
+              # smooth curves through them; tiny ink bits under 0.6 mm2 / 1.5 mm still go
+              clean_ink='keep', clean_dark='drop', clean_ink_area=0.6, clean_ink_size=1.5, line_curve=True)
+
+# botanical sketch (botanical.py): her six rose threads, lines 0.6-2.5 mm by the curve, simplified 0.1 mm
+BOTANICAL = dict(mode='botanical', colors=6, stitch=2.5, min_stitch=0.6, min_drop=0.6, simplify=0.1, tol=0.05,
+                 bridge=1.5, min_piece=1.5, max_trims=20, tie_len=1.0, drop_short=0.6)
+
 STYLES = [
     dict(id='lines', kind='svg', name='Line drawing',
          about='Running stitch along the black lines, no jumps. Light and quick, like a pen drawing.',
@@ -60,8 +79,43 @@ STYLES = [
          options=dict(mode='cross', white_inside='sew', cross=1.5)),
     dict(id='cross-outline', kind='svg', name='Cross-stitch with outline',
          about='The lines of the drawing in triple running stitch (fine stem stitch on crosses under 2 mm), each in '
-               'a darker shade of the colour it lies on (dark green on green, dark pink on pink), sewn right after that colour.',
+               'a darker shade of the colour it lies on (dark green on green, dark pink on pink), sewn after all the '
+               'crosses: stop the machine there to leave the outline out.',
          options=dict(mode='cross-outline', white_inside='sew', outline_match='darker', line='triple')),
+    # for selling files to people with a home single-needle machine (4x4" hoop): few threads, a
+    # light double cross, no specks, one outline thread (cross_batch.py --sale checks every file)
+    dict(id='cross-sale', kind='svg', name='Cross-stitch for sale',
+         about='Light double crosses of 2.2 mm, threads closer than a buyer can tell merged, no crosses in white '
+               '(the fabric shows), no single-cross specks: few stitches, thread changes and trims.',
+         options=SALE),
+    dict(id='cross-sale-outline', kind='svg', name='Cross-stitch for sale, with outline',
+         about='As "Cross-stitch for sale", then all the lines in one dark graphite running stitch, smoothed, '
+               'sewn last.',
+         options=SALE_OUTLINE),
+    dict(id='cross-sale-half', kind='svg', name='Half and full crosses, with outline',
+         about='As "Cross-stitch for sale, with outline", but the light, pastel and grey colours (leaves, shadows, '
+               'haze) are half crosses and only the strong colours full crosses: depth, about half the stitches.',
+         options=dict(SALE_OUTLINE, cross_half='auto')),
+    dict(id='sketch', kind='svg', name='Sketch (engraving and watercolour)',
+         about='For engraving-like drawings with watercolour: the drawing is cleaned for a small hoop (no white, '
+               'no tiny hatching or specks, a line round rose buds), the colours as light airy hatching, then all '
+               'the lines in one dark graphite running stitch. Few stitches, 5 threads plus the line.',
+         options=SKETCH),
+    dict(id='sketch-tatami', kind='svg', name='Sketch, soft tatami',
+         about='As "Sketch", with a soft tatami (rows 0.55 mm) under the hatching: the colours are solid and '
+               'velvety, no stripes in the roses. About 1.5 times the stitches of "Sketch".',
+         options=dict(SKETCH, base='light', base_spacing=0.55, base_inset=0.2)),
+    dict(id='sketch-crosshatch', kind='svg', name='Sketch, cross-hatching',
+         about='As "Sketch", with the colours hatched twice, at +45 and -45 degrees, rows 1.1 mm apart: '
+               'looks like light cross-stitch, with smooth edges.',
+         options=dict(SKETCH, angle=45.0, spacing=1.1, base='light', base_angle=-45.0, base_spacing=1.1)),
+    dict(id='botanical-sketch', kind='svg', name='Botanical sketch',
+         about='An airy botanical drawing in thread: every shape of the drawing kept, the colours as light hatching '
+               'along the form of each part (leaves at an angle to their vein, petals fanned out from the flower '
+               'centre), dense only in the shadows, cross-hatched in the deepest ones, a third of the fabric left open; '
+               'the lines one fine smooth running stitch in a darker shade of the colour they lie on. Six threads: '
+               'Burgundy, Antique Rose, Powder Pink, Dark Olive, Pale Sage, Warm Taupe.',
+         options=BOTANICAL),
     dict(id='cross-lines', kind='svg', name='Lines of crosses',
          about='Only the lines of the drawing, one cross wide.',
          options=dict(mode='cross-lines')),

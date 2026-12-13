@@ -361,7 +361,7 @@ def preview_image(sizes, title):
     y += 22
     # every size: the more sizes, the smaller the rows
     n = len(sizes)
-    room = IMG_H - 90 - y
+    room = IMG_H - 130 - y                       # the palette goes below the sizes
     row = min(150, room / max(n, 1))
     f1s = int(max(18, min(32, row * 0.30)))
     f2s = int(max(14, min(24, row * 0.22)))
@@ -375,8 +375,21 @@ def preview_image(sizes, title):
                font=f2, fill=INK)
         d.text((x0, y1 + f2s + 4), f'{inf["stitches"]:,} stitches', font=_font(f2s), fill=MUTED)
         y += row
-    colours = big['info']['colours']
-    d.text((x0, IMG_H - 70), f'{colours} thread colour{"s" if colours != 1 else ""}', font=_font(22), fill=MUTED)
+    # the thread palette: one swatch per colour, in sewing order (a colour sewn again counts once)
+    pal, seen = [], set()
+    for t in big['info']['threads']:
+        if t['stitches'] and t['hex'] not in seen:
+            seen.add(t['hex']); pal.append(t['rgb'])
+    gap = 8
+    per_row = max(1, min(len(pal), 10))
+    sw = int(min(52, (avail - gap * (per_row - 1)) / per_row))
+    nrows = -(-len(pal) // per_row)
+    y0 = IMG_H - 40 - nrows * sw - (nrows - 1) * gap
+    for i, rgb in enumerate(pal):
+        x = x0 + (i % per_row) * (sw + gap)
+        yy = y0 + (i // per_row) * (sw + gap)
+        d.rounded_rectangle((x + 2, yy + 3, x + sw + 2, yy + sw + 3), radius=max(3, sw // 6), fill=(0, 0, 0, 40))
+        d.rounded_rectangle((x, yy, x + sw, yy + sw), radius=max(3, sw // 6), fill=rgb, outline=_shade(rgb, 0.7), width=2)
     return img.convert('RGB')
 
 

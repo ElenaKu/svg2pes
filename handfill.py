@@ -57,11 +57,13 @@ BASES = {
 BASE_TONES = {'same': 0.0, 'lighter': 12.0, 'darker': -12.0}   # CIELAB L shift of the base thread
 
 MAX_VISIBLE_TRAVEL = 3.0   # mm of travel on top of sewn colours / bare fabric before a trim is better
+SHORT_UNDER_COST = 1.51    # --travel-under short: travel cost under the outlines, marks those pixels
+MAX_UNDER_TRAVEL = 8.0     # --travel-under short: mm of travel under one outline before a trim is better
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('fills_layer', 'colors', 'hand_style', 'angle', 'spacing', 'hand_stitch',
                 'jitter', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed', 'outline_color', 'outline_match',
-                'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset', 'under_lines')
+                'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset', 'under_lines', 'travel_under')
 
 
 def add_arguments(ap):
@@ -87,6 +89,12 @@ def add_arguments(ap):
                    help='pieces closer than this, mm, are joined by a stitch instead of a jump+trim (default 2)')
     g.add_argument('--no-hidden-travel', dest='hidden_travel', action='store_false',
                    help='do not run travel stitches under colours sewn later (more trims)')
+    g.add_argument('--travel-under', choices=['all', 'lines', 'short', 'none'], default='all',
+                   help='where travel between pieces of a colour may hide: all = under colours sewn later and '
+                        'under the outlines (default); lines = only under the outlines sewn on top (light, open '
+                        'fills such as hatch do not cover a thread); short = only short hops of up to 4 mm under '
+                        'one outline; none = nowhere: pieces more than a few mm '
+                        'apart get a trim, no thread runs beside a line or over another colour')
     g.add_argument('--outline-color', default='#000000',
                    help='thread colour of the outlines in --mode both (default #000000)')
     import outlinecolour
@@ -403,7 +411,8 @@ def _drop_close(run):
     return clean
 
 
-def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluffy=False, reach=None):
+def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluffy=False, reach=None, density=None,
+                cost_in=None):
     """route one colour. mask: bool image (y,x). Returns list of runs; each run is a
     list of (x_mm, y_mm, kind) with kind in run/conn/travel; runs are separated by
     jump+trim.
@@ -415,7 +424,12 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluf
     are ragged and interlock with the neighbour colour like fur or feathers; the route
     is still planned on the even row ends inside the area. reach: bool image (y,x) the
     row ends may reach into (the whole design, a little grown), so the design keeps its
-    size and the fur stays on the inner borders between colours."""
+    size and the fur stays on the inner borders between colours.
+    density: optional int image (y,x): a row is sewn over a pixel only when its row number is
+    a multiple of the value there (1 = every row, 2 = every other row, ...; 0 = no row), so one
+    area can have dense rows in its shadows and sparse ones in its light parts (botanical.py).
+    cost_in: optional travel cost image (y,x) inside the mask too (sparse rows do not hide a
+    travel stitch); default: cheap inside, cheapest along the edge"""
     from skimage.graph import MCP_Geometric
     import randsatin
     rs = randsatin.params() if fluffy else None
@@ -431,11 +445,13 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluf
     off = rng.uniform(0, step)
     vshift = randsatin.spacing_shift(spacing, nrows) / h if rs else np.zeros(nrows)
     segs = []               # (row, j, ua, ub)
+    D = fr.rotate(density.astype(np.int16), cval=0) if density is not None else None
     for r in range(nrows):
         j = int(round(off + r * step + vshift[r]))
         if j >= fr.nv:
             break
-        for i0, i1 in _runs(R[j]):
+        row = R[j] if D is None else R[j] & (D[j] > 0) & (r % np.maximum(D[j], 1) == 0)
+        for i0, i1 in _runs(row):
             ua = fr.u0 + i0 * h + inset; ub = fr.u0 + (i1 - 1) * h - inset
             if ub - ua > 2.5:            # hand-made look: slightly ragged row ends
                 ua += rng.uniform(0, ragged); ub -= rng.uniform(0, ragged)
@@ -470,12 +486,18 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluf
 
     # travel cost: inside only, cheaper close to the edge (travel hides along the border)
     dt = ndi.distance_transform_edt(R) * h
-    if tcost is None:
+    if cost_in is not None:
+        cost = np.where(R, fr.rotate(cost_in, cval=np.inf),
+                        np.inf if tcost is None else fr.rotate(tcost, cval=np.inf))
+    elif tcost is None:
         cost = np.where(R, 1.0 + 3.0 * np.minimum(dt, 2.0), np.inf)
     else:
         cost = np.where(R, 1.0 + 3.0 * np.minimum(dt, 2.0), fr.rotate(tcost, cval=np.inf))
     lbl, _ = ndi.label(np.isfinite(cost))
     visible = ~R & (cost >= 5.0) & np.isfinite(cost)    # over sewn colours or bare fabric
+    if cost_in is not None:
+        visible = (cost >= 5.0) & np.isfinite(cost)      # sparse rows: travel inside shows too
+    short_under = ~R & (cost == SHORT_UNDER_COST)        # --travel-under short: under a line, briefly
     boxes = ndi.find_objects(lbl)
 
     def vpos(j):
@@ -564,6 +586,8 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluf
         pi = path.astype(int)
         if visible[pi[:, 0], pi[:, 1]].sum() * h > MAX_VISIBLE_TRAVEL:
             return None, None             # would show as a long stray line: jump instead
+        if short_under[pi[:, 0], pi[:, 1]].sum() * h > MAX_UNDER_TRAVEL:
+            return None, None
         uv = np.c_[fr.u0 + path[:, 1] * h, fr.v0 + path[:, 0] * h]
         uv = outlines.rdp(outlines.smooth(uv, 1.0) if len(uv) > 3 else uv, 0.12)
         return tgt[best], uv
@@ -691,6 +715,46 @@ def order_runs(runs, start):
 # ----------------------------------------------------------------------------
 # 5. build
 # ----------------------------------------------------------------------------
+def interleave_base(base_runs, runs, m, tcost, ppmm, pos):
+    """base and hand stitches of one colour, piece by piece: the base of a piece, then its hand
+    stitches, then the next piece. Runs are joined by travel inside the colour (the hand stitches
+    cover it) or where tcost allows; only the rest are trims. All bases first and then all hand
+    stitches would cross every piece twice and double the trims."""
+    lab, _ = ndi.label(m, structure=np.ones((3, 3)))
+    h, w = m.shape
+
+    def pid(r):
+        x, y = r[0][0], r[0][1]
+        return int(lab[min(h - 1, max(0, int(y * ppmm))), min(w - 1, max(0, int(x * ppmm)))])
+
+    groups = {}
+    for i, rs in enumerate((base_runs, runs)):
+        for r in rs:
+            groups.setdefault(pid(r), ([], []))[i].append(r)
+    out, p, left = [], tuple(pos), set(groups)
+
+    def dist(g):
+        return min(math.hypot(r[e][0] - p[0], r[e][1] - p[1]) for r in groups[g][0] + groups[g][1] for e in (0, -1))
+    while left:
+        g = min(left, key=dist)
+        left.discard(g)
+        seq = []
+        for part in groups[g]:
+            if part:
+                part = order_runs(part, p)
+                seq += part
+                p = tuple(part[-1][-1][:2])
+        for r in seq:
+            if out:
+                link = _link(out[-1][-1][:2], r[0][:2], m, tcost, ppmm)
+                if link is not None:
+                    out[-1] = out[-1] + [(x, y, 'travel') for x, y in link[1:-1]] + \
+                        [(r[0][0], r[0][1], 'travel')] + list(r[1:])
+                    continue
+            out.append(list(r))
+    return out
+
+
 def _link(a, b, mask, tcost, ppmm):
     """travel path (x, y mm points) from a to b inside mask (cheap: hidden under the hand
     stitches of the same colour) or where tcost allows; None when it would show"""
@@ -708,6 +772,8 @@ def _link(a, b, mask, tcost, ppmm):
     path = np.array(mcp.traceback(pb), float)
     pi = path.astype(int)
     if (cost[pi[:, 0], pi[:, 1]] >= 5.0).sum() / ppmm > MAX_VISIBLE_TRAVEL:
+        return None
+    if (cost[pi[:, 0], pi[:, 1]] == SHORT_UNDER_COST).sum() / ppmm > MAX_UNDER_TRAVEL:
         return None
     xy = np.c_[(path[:, 1] + 0.5) / ppmm, (path[:, 0] + 0.5) / ppmm]
     xy = outlines.rdp(outlines.smooth(xy, 1.0) if len(xy) > 3 else xy, 0.12)
@@ -903,9 +969,16 @@ def build(args):
             tcost = np.full(cl.shape, np.inf)
             tcost[gap] = 40.0             # bare fabric: only narrow gaps, very expensive
             tcost[earlier] = 6.0          # on top of colours already sewn: visible, avoid
-            tcost[later] = 1.5            # under colours sewn later: hidden, cheap
-            if under is not None:         # under the outlines sewn last: hidden too
-                tcost[under] = np.minimum(tcost[under], 1.5)
+            if getattr(args, 'travel_under', 'all') == 'all':
+                tcost[later] = 1.5        # under colours sewn later: hidden, cheap
+            else:                         # light fills (sketch) do not hide a thread: visible
+                tcost[later] = 6.0
+            tu = getattr(args, 'travel_under', 'all')
+            if under is not None and tu == 'short':
+                # a short hop (a few mm) under one line of the outline sewn on top
+                tcost[under] = np.minimum(tcost[under], SHORT_UNDER_COST)
+            elif under is not None and tu != 'none':
+                tcost[under] = np.minimum(tcost[under], 1.5)   # under the outlines sewn last: hidden too
         later_set = set(order[ti + 1:])
         col = tuple(int(v) for v in palette[c])
         area = float(m.sum()) / ppmm ** 2
@@ -939,20 +1012,7 @@ def build(args):
             emit_block(base_runs, bcol, f'Thread {ti + 1} base', area, later_set | {c}, 'base')
             base_runs = []
         if base_runs:
-            base_runs = order_runs(base_runs, state['pos'])
-            runs = order_runs(runs, base_runs[-1][-1][:2]) if runs else []
-            if runs:
-                # join the base to the hand stitches in the same thread: travel inside this colour
-                # (the hand stitches cover it) or under later colours, else a trim
-                link = _link(base_runs[-1][-1][:2], runs[0][0][:2], m, tcost, ppmm)
-                if link is not None:
-                    joined = base_runs[-1] + [(x, y, 'travel') for x, y in link[1:-1]] + \
-                        [(runs[0][0][0], runs[0][0][1], 'travel')] + runs[0][1:]
-                    runs = base_runs[:-1] + [joined] + runs[1:]
-                else:
-                    runs = base_runs + runs
-            else:
-                runs = base_runs
+            runs = interleave_base(base_runs, runs, m, tcost, ppmm, state['pos'])
         else:
             runs = order_runs(runs, state['pos'])
         emit_block(runs, col, f'Thread {ti + 1}', area, later_set)
@@ -971,13 +1031,14 @@ def build(args):
 # 6. preview
 # ----------------------------------------------------------------------------
 def preview(stitch_pts, thread_idx, palette_hex, shape, ppmm, path, scale=14, title=None,
-            fabric=(246, 243, 236)):
+            fabric=None):
     """thread-like preview: every stitch drawn as an antialiased 0.35 mm line"""
     import cv2
     from PIL import Image, ImageDraw
     h, w = shape
     s = scale
     img = np.zeros((int(h / ppmm * s), int(w / ppmm * s), 3), np.uint8)
+    fabric = tuple(fabric or common.LIGHT_FABRIC)
     img[:] = fabric[::-1]
     cols = [tuple(int(hx[i:i + 2], 16) for i in (5, 3, 1)) for hx in palette_hex]   # BGR
     thick = max(1, int(round(0.3 * s)))
@@ -997,7 +1058,8 @@ def preview(stitch_pts, thread_idx, palette_hex, shape, ppmm, path, scale=14, ti
         out = Image.new('RGB', (im.width, im.height + pad), fabric)
         out.paste(im, (0, pad))
         d = ImageDraw.Draw(out)
-        d.text((10, 8), title, fill=(60, 60, 60))
+        dark_bg = sum(fabric) < 3 * 110
+        d.text((10, 8), title, fill=(225, 225, 225) if dark_bg else (60, 60, 60))
         x = out.width - 10
         for hx in reversed(palette_hex):
             x -= 26
@@ -1111,7 +1173,7 @@ def run_cli(args):
     pesio.print_threads(stats)
     if args.preview:
         ppmm = min(float(args.ppmm), 12.0)
-        preview(sp, ti, pal, mask.shape, ppmm, args.preview,
+        preview(sp, ti, pal, mask.shape, ppmm, args.preview, fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
                 title=f"{os.path.basename(args.output)}: {stats['stitches']} st, "
                       f"{stats['colors']} colours, {stats['jumps']} trims")
         print(f"preview {args.preview}")

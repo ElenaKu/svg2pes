@@ -126,6 +126,32 @@ def test_each_thread_is_sewn_once_with_blends():
     assert sorted(p['crosses'] for p in st['palette']) == [12, 12]
 
 
+def test_cross_as_sews_a_colour_with_another_thread():
+    """--cross-as: a colour given up is sewn by another thread (light or half crosses), no own stop"""
+    import argparse
+    import numpy as np
+    import crossstitch
+    assert crossstitch.parse_cross_as('#EE8FAB=#d51542:half; a0a0a0=#b0b0b0') == {
+        '#ee8fab': ('#d51542', 'half'), '#a0a0a0': ('#b0b0b0', 'full')}
+    cells = np.array([[0, 0, 0, 1, 1, 1]] * 3)
+    pal = [(238, 143, 171), (213, 21, 66)]
+
+    def sew(cross_as):
+        a = argparse.Namespace(cross_max_trims=10, cross_min_piece=1, cross_travel=10.0, cross_as=cross_as)
+        pat, _, _, st, _, _ = crossstitch.sew_cells(a, cells, pal, 2.0, 4, 6.0, 1.0, 1.0, 12.0, 6.0, (50, 86),
+                                                    keep_crosses=True)
+        return sum(1 for s_ in pat.stitches if s_[2] == 0), st
+    n_full, st0 = sew('')
+    assert st0['colors'] == 2
+    for style in ('full', 'light', 'half'):
+        n, st = sew(f'#ee8fab=#d51542:{style}')
+        assert st['colors'] == 1 and st['cross_as'] == 1
+        assert st['palette'][0]['crosses'] == 18
+        assert st['palette'][0]['sews_also'][0]['style'] == style
+        if style != 'full':
+            assert n < n_full          # fewer stitches: a lighter look
+
+
 def test_random_satin():
     import numpy as np
     import randsatin
@@ -285,6 +311,17 @@ def test_styles_name_real_options():
     import presets
     presets.check()
     assert presets.DEFAULT['svg'] in presets.names() and presets.DEFAULT['chart'] in presets.names()
+
+
+def test_site_accepts_every_style():
+    """the site sends a style's options through its form check: every value of every style must pass
+    (sketch-crosshatch has --base-angle -45)"""
+    import core
+    import presets
+    for sid in presets.names():
+        opts = {k: v for k, v in presets.options(sid).items() if k in {o['name'] for o in core.option_schema()}}
+        core.clean_options(opts)
+    assert core.clean_options({'base_angle': -45})['base_angle'] == -45.0
 
 
 def test_style_on_the_command_line_and_options_by_hand_win():
@@ -473,3 +510,184 @@ def test_creative_fabrica_pack():
     assert res['sizes'][0]['stitches'] < res['sizes'][1]['stitches']
     assert cfpack.default_name('popval_016_peonies_ranunculus_v01_seed_20430217.svg') == '016_v01'
     assert cfpack.default_name('rose.svg') == 'rose'
+
+
+def test_sewing_order_keeps_every_colour_block(tmp_path):
+    """sewingorder.reorder: the blocks move with their threads, unchanged; back again gives the same file"""
+    import io
+    import pyembroidery as pe
+    import svg2pes
+    import sewingorder
+    opts = svg2pes.default_options(); opts['mode'] = 'both'
+    data = svg2pes.convert(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), **opts)['pes']
+    pat = pe.read_pes(io.BytesIO(data)); bl = sewingorder.blocks(pat)
+    n = len(pat.threadlist)
+    order = [n - 1] + list(range(n - 1))           # the outline first
+    new, th, rep = sewingorder.reorder(data, order)
+    back = pe.read_pes(io.BytesIO(new))
+    assert [b for b in sewingorder.blocks(back)] == [bl[b] for b in order]
+    assert th[0]['hex'] == pat.threadlist[n - 1].hex_color()
+    assert rep['trims'] == rep['trims_before'] and rep['buried_mm'] > 100   # the outline now lies under the fill
+    again, _, rep2 = sewingorder.reorder(new, [order.index(i) for i in range(n)], base=rep['base'])
+    assert again == data and rep2['exposed_mm'] == rep2['buried_mm'] == 0
+    assert sewingorder.parse_order('#000000', [{'hex': t.hex_color()} for t in pat.threadlist])[0] == n - 1
+
+
+def test_sale_grid_cleanup():
+    """--cross-merge-de, --cross-drop-white, --cross-min-island and --cross-half auto on a small grid"""
+    import argparse
+    import numpy as np
+    import crossstitch
+    pal = [(250, 250, 248), (150, 30, 40), (155, 33, 42), (180, 175, 170)]   # white, red, almost red, grey
+    g = np.full((8, 8), -1)
+    g[1:7, 1:7] = 1
+    g[2:4, 2:4] = 2          # almost the same red: merged
+    g[5, 5] = 0              # white inside the red: dropped, then the 1-cell hole is filled again
+    g[0, 7] = 3              # a single grey cross on the edge: left out
+    g[3, 5] = 3              # a single grey cross inside the red: takes the red
+    a = argparse.Namespace(cross_drop_white=True, cross_merge_de=12, cross_min_island=4, cross_half='auto')
+    out, _ = crossstitch.clean_grid(g, pal, a)
+    assert set(np.unique(out).tolist()) == {-1, 1}
+    assert (out[1:7, 1:7] == 1).all() and out[0, 7] == -1
+    g2 = np.full((4, 4), 1); g2[:2] = 3
+    assert crossstitch.half_colours(g2, pal, a) == {3}            # grey: half crosses, red stays full
+
+
+def test_drop_short_and_qc():
+    """pesio.drop_short leaves no stitch shorter than the limit and keeps the ends of a run; qc.measure counts"""
+    import pyembroidery as pe
+    import pesio
+    import qc
+    pat = pe.EmbPattern()
+    for x in (0, 30, 33, 36, 70, 72):          # 0.1 mm units: 3 mm, 0.3, 0.3, 3.4, 0.2
+        pat.add_stitch_absolute(pe.STITCH, x, 0)
+    pat.add_command(pe.TRIM)
+    pat.add_stitch_absolute(pe.JUMP, 200, 0)
+    pat.add_stitch_absolute(pe.STITCH, 200, 0)
+    pat.add_stitch_absolute(pe.STITCH, 230, 0)
+    pat.add_command(pe.END)
+    m = qc.measure(pat)
+    assert m['trims'] == 1 and m['colors'] == 1 and m['short'] == 3 and qc.check(m)
+    pesio.drop_short(pat, 0.8)
+    xs = [s[0] for s in pat.stitches if s[2] == pe.STITCH]
+    assert xs[0] == 0 and xs[-3] == 72 and xs[-2:] == [200, 230]
+    m = qc.measure(pat)
+    assert m['short'] == 0 and m['min_stitch'] >= 0.8 and not qc.check(m)
+
+
+def test_clean_svg_sketch(tmp_path):
+    """sketchprep.clean writes fills / outlines layers in mm; the sketch style converts it within the QC limits"""
+    import io
+    import pyembroidery as pe
+    import handfill
+    import qc
+    import sketchprep
+    import svg2pes
+    src = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
+    out, rep = sketchprep.clean(src, 95.0, 4, out_path=str(tmp_path / 'clean.svg'))
+    groups = handfill.fill_groups(out)
+    assert 1 <= len(groups) <= 4 and rep['colours'] <= 4
+    res = svg2pes.convert(src, style='sketch')
+    m = qc.measure(pe.read_pes(io.BytesIO(res['pes'])))
+    assert m['min_stitch'] >= 0.8 and m['stitches'] > 100
+
+
+def test_cross_runs_have_no_short_stitches_and_one_colour_per_cell():
+    """machine cross-stitch for sale: no stitch under 0.5 mm except the jump landing, one thread per
+    cross (--shades merge), white crosses that touch bare fabric left out (--cross-background auto)"""
+    import io
+    import numpy as np
+    import pyembroidery as pe
+    import svg2pes
+    for style_opts in (dict(cross=1.5), dict(cross=2.0)):
+        opts = svg2pes.default_options()
+        opts.update(mode='cross', shades='merge', colors=4, **style_opts)
+        data = svg2pes.convert(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), **opts)['pes']
+        st = pe.read_pes(io.BytesIO(data)).stitches
+        for a, b in zip(st, st[1:]):
+            if (b[2] & pe.COMMAND_MASK) == pe.STITCH and (a[2] & pe.COMMAND_MASK) == pe.STITCH:
+                assert np.hypot(b[0] - a[0], b[1] - a[1]) >= 4.99, (a, b)
+
+
+def test_cross_background_kept_only_when_enclosed():
+    import numpy as np
+    import crossstitch
+    W, R = 0, 1                     # palette: white, red
+    cells = np.array([[-1, 0, 0, -1, -1],
+                      [-1, 1, 1, 1, -1],
+                      [-1, 1, 0, 1, -1],
+                      [-1, 1, 1, 1, -1]])
+    out = crossstitch.drop_background(cells, [(255, 255, 255), (200, 30, 40)], bg=(254, 253, 251))
+    assert out[2, 2] == W           # a white eye inside red stays
+    assert (out[0] == -1).all()     # white along the edge of the design is fabric
+    assert (out[1:] == cells[1:]).all()
+
+
+def test_no_short_stitches_and_cross_ties():
+    import numpy as np
+    import crossstitch
+    pts = np.array([(0, 0), (2, 0), (2.3, 0), (2.3, 2), (2.3, 2.2), (0, 2.2)], float)
+    keep = crossstitch.no_short_stitches(pts, 0.5)
+    q = pts[keep]
+    assert keep[0] == 0 and keep[-1] == len(pts) - 1
+    assert (np.hypot(*np.diff(q, axis=0).T) >= 0.5).all()
+    ties = crossstitch.cross_ties(np.array([(0, 0), (1.06, 1.06)]), True)
+    seq = np.array([(0, 0)] + ties + [(1.06, 1.06)])
+    assert (np.hypot(*np.diff(seq, axis=0).T) >= 0.5).all()
+
+
+def test_fabric_dark():
+    import common
+    assert not common.fabric_dark('light') and common.fabric_dark('dark')
+    assert common.fabric_dark('#1e2634') and not common.fabric_dark('#f4efe6')
+
+
+def test_dark_fabric_makes_dark_outline_cream():
+    import common
+    assert common.outline_for_fabric('#3b3230', 'dark') == common.CREAM
+    assert common.outline_for_fabric('#3b3230', 'light') == '#3b3230'
+    assert common.outline_for_fabric('#c03040', 'dark') == '#c03040'     # a colour that shows stays
+
+
+def test_botanical_threads_families_and_darker_lines():
+    """her six rose threads: reds, greens and the neutral taupe are three families; every line takes
+    the next darker thread of its family"""
+    import numpy as np
+    import botanical
+    import common
+    thr = botanical.parse_threads(botanical.ROSE_THREADS)
+    lab = common.rgb_to_lab(np.array(thr, float))
+    fam = botanical.families(lab)
+    burg, anti, powd, olive, sage, taupe = range(6)
+    assert fam[burg] == fam[anti] == fam[powd] and fam[olive] == fam[sage] and len(set(fam)) == 3
+    dk = botanical.darker_map(lab)
+    assert dk[powd] == anti and dk[anti] == burg and dk[burg] == burg and dk[sage] == olive and dk[taupe] == taupe
+    src = common.rgb_to_lab(np.array([(140, 20, 30), (240, 200, 195), (128, 136, 120), (215, 211, 206)], float))
+    assert list(botanical.match_threads(src, lab)) == [burg, powd, sage, taupe]
+
+
+def test_botanical_shape_map_keeps_every_shape_and_the_painting_order():
+    """two touching petals of one colour stay two shapes; a later shape covers an earlier one"""
+    import numpy as np
+    import botanical
+    sq = lambda x0, y0, x1, y1: [np.array([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)], float)]  # noqa: E731
+    groups = [('#ff0000', sq(0, 0, 10, 10)), ('#ff0000', sq(10, 0, 20, 10)), ('#00ff00', sq(5, 2, 15, 8))]
+    obj = botanical.shape_map(groups, 0, 0, 1.0, 20, 10)
+    assert obj[1, 2] == 0 and obj[1, 17] == 1 and obj[5, 10] == 2
+
+
+def test_catmull_rom_passes_through_the_points():
+    import numpy as np
+    import botanical
+    p = np.array([(0, 0), (2, 1), (4, 0), (5, 3)], float)
+    q = botanical.catmull_rom(p, 0.05)
+    for pt in p:
+        assert np.min(np.hypot(*(q - pt).T)) < 1e-6
+
+
+def test_botanical_style_converts():
+    import svg2pes
+    res = svg2pes.convert(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), style='botanical-sketch',
+                          size=40.0)
+    st = res['stats']
+    assert res['pes'][:4] == b'#PES' and st['stitches'] > 100 and st['colors'] <= 6

@@ -18,6 +18,8 @@ Endpoints
   POST /api/cfpack       multipart `file` + `req` (JSON): Creative Fabrica listing pack ZIP
   POST /api/recolour     JSON {pes, colours {index: '#rrggbb'}, threads}: the same PES with
                          other thread colours (base64) and its thread list
+  POST /api/reorder      JSON {pes, order, base, threads}: the same PES with its thread colours
+                         sewn in another order, its thread list and what the order changes
   GET  /healthz          liveness probe for hosting platforms
 
 Nothing is stored on the server: every upload lives in a temp file only for the
@@ -158,6 +160,12 @@ async def api_cfpack(file: UploadFile = File(...), req: str = Form('{}')):
 async def api_recolour(req: dict = Body(...)):
     """the PES of a finished design with other thread colours: {pes, colours, threads}"""
     return await _call(core.recolour, req)
+
+
+@app.post('/api/reorder')
+async def api_reorder(req: dict = Body(...)):
+    """the PES of a finished design with its threads sewn in another order: {pes, order, base, threads}"""
+    return await _call(core.reorder, req)
 
 
 @app.get('/')

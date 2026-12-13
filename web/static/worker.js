@@ -7,6 +7,7 @@
 //   {id, cmd: 'inspect', svg, layer, fills_layer, mode}   (same as POST /api/inspect)
 //   {id, cmd: 'convert', svg, options}   (same as POST /api/convert)
 //   {id, cmd: 'recolour', req}           (same as POST /api/recolour)
+//   {id, cmd: 'reorder', req}            (same as POST /api/reorder)
 //   {id, cmd: 'view', pes}               PES bytes for the viewer (same as POST /api/view)
 //   {id, cmd: 'cfpack', svg, req}        Creative Fabrica listing pack (same as POST /api/cfpack)
 // svg is the SVG text, or a Uint8Array with a Pattern Maker .xsd chart.
@@ -68,6 +69,9 @@ def _export(raw):
 
 def _recolour(raw):
     return core.recolour(json.loads(raw))
+
+def _reorder(raw):
+    return core.reorder(json.loads(raw))
 
 def _cf_pack(path, raw):
     return core.cf_pack(path, json.loads(raw))
@@ -140,6 +144,8 @@ onmessage = async ({ data: m }) => {
         result = call('_clean_and_convert', writeSvg(m.svg), JSON.stringify(m.options || {}));
       } else if (m.cmd === 'recolour') {
         result = call('_recolour', JSON.stringify(m.req || {}));
+      } else if (m.cmd === 'reorder') {
+        result = call('_reorder', JSON.stringify(m.req || {}));
       } else if (m.cmd === 'cfpack') {
         result = call('_cf_pack', writeSvg(m.svg), JSON.stringify(m.req || {}));
       } else if (m.cmd === 'export') {
