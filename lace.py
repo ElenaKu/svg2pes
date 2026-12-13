@@ -13,8 +13,11 @@ the design gets rows of little star-stitch "pearls":
             short travel stitches along the edge of the area (covered later by
             the border). Pieces of one colour close together are joined by a
             stitch; farther apart: trim.
-  border    the outlines layer as narrow satin (--lace-border satin, default),
-            running stitch (run) or not at all (none), in --outline-color.
+  border    the outlines layer in --outline-color: filigree satin that swells in
+            the middle of every line and ends in sharp points (--lace-border
+            filigree, default for drawings), a triple-stitch cord (triple,
+            default for simple frames), narrow satin (satin), running stitch
+            (run) or not at all (none).
   pearls    rows of star-stitch pearls (--pearl-size mm) along the outer edge
             of the whole design: one row just inside the border (in
             --outline-color) and one just outside it (in --pearl-color).
@@ -82,7 +85,10 @@ def shape_file(path):
     return path, None
 
 
-BORDERS = ('auto', 'triple', 'satin', 'run', 'none')
+BORDERS = ('auto', 'filigree', 'beads', 'triple', 'satin', 'run', 'none')
+BEAD_GAP = 0.12         # beads border: gap between neighbouring beads, mm
+BEAD_SIZE = 1.5         # beads border: (big) bead diameter, mm (--lace-border-width changes it)
+FILIGREE_WIDTH = 0.9     # filigree border: widest satin, mm (--lace-border-width changes it)
 PEARL_ROWS = ('auto', 'both', 'inner', 'outer', 'none')
 PEARL_PATTERNS = ('alternate', 'even')
 SMALL_PEARL = 0.6    # alternate pattern: every other pearl is this fraction of --pearl-size
@@ -99,12 +105,14 @@ def add_arguments(ap):
     g.add_argument('--no-lace-ties', dest='lace_ties', action='store_false',
                    help='lace mode: do not tie every other crossing of the net with a small bar')
     g.add_argument('--lace-border', choices=BORDERS, default='auto',
-                   help='how the outlines layer is sewn in lace mode: triple = bold triple-stitch cord, '
+                   help='how the outlines layer is sewn in lace mode: beads = every line as a string of star-stitch beads, filigree = dense satin that swells '
+                        'in the middle of every line and narrows to sharp points at its ends (like '
+                        'hand-digitised filigree scrolls), triple = bold triple-stitch cord, '
                         'satin = narrow satin cord, run = running stitch, none = not at all, auto = triple '
-                        'for a simple frame (outlines little longer than the outer edge), running stitch for '
-                        'detailed line art (default)')
-    g.add_argument('--lace-border-width', type=float, default=1.2,
-                   help='width of the satin border, mm (default 1.2)')
+                        'for a simple frame (outlines little longer than the outer edge), beads for '
+                        'drawings (default)')
+    g.add_argument('--lace-border-width', type=float, default=None,
+                   help='width of the satin border, mm (default 1.2; filigree: widest part, default 0.9)')
     g.add_argument('--pearl-rows', choices=PEARL_ROWS, default='auto',
                    help='rows of star-stitch pearls along the outer edge of the design: both = one inside '
                         'and one outside the border, inner, outer, none; auto = outer (default)')
@@ -382,6 +390,63 @@ def pearl_row(ring, d, gap, ok=None, alternate=False):
     return out, count
 
 
+def bead_chain(pts, d, gap, alternate, seen):
+    """needle points of a running-stitch route (x, y, kind) turned into a string of
+    star-stitch beads: a bead every d+gap mm along the route, none where an earlier
+    bead (also of other routes: `seen`, a grid dict) already lies (lines sewn twice,
+    crossings). Returns (points, number of beads)."""
+    from shapely.geometry import Point
+    P = np.array([(q[0], q[1]) for q in pts], float)
+    if len(P) < 2:
+        return pts, 0
+    seg = np.hypot(*np.diff(P, axis=0).T)
+    cum = np.concatenate([[0.0], np.cumsum(seg)])
+    L = cum[-1]
+    sizes = [d, d * SMALL_PEARL] if alternate else [d]
+    cell = d + gap
+
+    def near(c, r):
+        gx, gy = int(c[0] // cell), int(c[1] // cell)
+        for i in (gx - 1, gx, gx + 1):
+            for j in (gy - 1, gy, gy + 1):
+                for q, qd in seen.get((i, j), ()):
+                    if math.hypot(q[0] - c[0], q[1] - c[1]) < 0.75 * (qd + r) / 2:
+                        return True
+        return False
+
+    def at(s):
+        i = min(max(int(np.searchsorted(cum, s) - 1), 0), len(P) - 2)
+        t = (s - cum[i]) / (seg[i] or 1.0)
+        return P[i] + (P[i + 1] - P[i]) * t, (P[i + 1] - P[i]) / (seg[i] or 1.0)
+
+    out = [(P[0][0], P[0][1], 'under')]
+    k = 0
+    s = sizes[0] / 2
+    pi = 1                                    # next route point to copy
+    while s <= L - 0.2:
+        dd = sizes[k % len(sizes)]
+        c, t = at(s)
+        if near(c, dd):
+            s += 0.4
+            continue
+        r = dd / 2 - 0.15
+        a, b = c - t * r, c + t * r
+        while pi < len(P) and cum[pi] < s - r:
+            out.append((P[pi][0], P[pi][1], 'under')); pi += 1
+        while pi < len(P) and cum[pi] <= s + r:
+            pi += 1
+        out.append((a[0], a[1], 'under'))
+        out.append((b[0], b[1], 'under'))
+        disc = Point(c[0], c[1]).buffer(dd / 2, quad_segs=16)
+        out += [(q[0], q[1], 'pearl') for q in styles.pearl(disc, b, inset=0.15, spacing=0.4)]
+        seen.setdefault((int(c[0] // cell), int(c[1] // cell)), []).append((c, dd))
+        k += 1
+        s += dd / 2 + gap + sizes[k % len(sizes)] / 2
+    while pi < len(P):
+        out.append((P[pi][0], P[pi][1], 'under')); pi += 1
+    return out, k
+
+
 def _smooth_ring(poly):
     p = poly.buffer(0.6, quad_segs=8).buffer(-0.6, quad_segs=8)
     parts = handfill_parts(p)
@@ -402,7 +467,10 @@ def build(args):
     gap = max(0.0, float(args.pearl_gap))
     rows = 'outer' if args.pearl_rows == 'auto' else args.pearl_rows
     border = args.lace_border
-    bw = float(args.lace_border_width) if border == 'satin' else 0.7 if border in ('triple', 'auto') else 0.4
+    fw = float(args.lace_border_width or FILIGREE_WIDTH)
+    bw = (float(args.lace_border_width or 1.2) if border == 'satin' else fw if border == 'filigree'
+          else float(args.lace_border_width or BEAD_SIZE) if border == 'beads'
+          else 0.7 if border in ('triple', 'auto') else 0.4)
     groups = handfill.fill_groups(args.input, args.fills_layer)
     opolys = []
     if border != 'none':
@@ -437,15 +505,21 @@ def build(args):
     out_pat = None
     omask = np.zeros_like(cl, bool)
 
-    def outline(line):
+    def outline(line, cuts=0):
         a2 = argparse.Namespace(**vars(args))
+        a2.bridge_cuts = cuts
         a2.bbox = bbox; a2.size = size
         a2.line = line
         a2.line_width = bw
         a2.fill = 'none'
+        if line == 'filigree':
+            # dense tapered satin; every line twice: the first pass is its underlay
+            # and the travel between lines hides under the satin
+            a2.line = 'taper'
+            a2.passes = 2
         return outlines.build(a2)
     if opolys:
-        out_pat, sp_o, st_o, mask_o = outline(border if border in ('satin', 'triple') else 'run')
+        out_pat, sp_o, st_o, mask_o = outline(border if border in ('satin', 'triple', 'filigree') else 'run')
         omask = cv2.resize(mask_o.astype(np.uint8), (W, H), interpolation=cv2.INTER_AREA) > 0
     # silhouette of the whole design: colours + outlines, small gaps closed, holes filled
     sil = (cl >= 0) | omask
@@ -462,20 +536,22 @@ def build(args):
         # a simple frame (outlines hardly longer than the outer edge): satin cord;
         # detailed line art stays running stitch (satin over every line is too heavy)
         perim = sum(p.length for p in sil_polys) or 1.0
-        border = 'triple' if st_o['total_mm'] <= 1.6 * perim else 'run'
-        if border == 'triple':
-            out_pat, sp_o, st_o, mask_o = outline('triple')
-            omask = cv2.resize(mask_o.astype(np.uint8), (W, H), interpolation=cv2.INTER_AREA) > 0
-        else:
-            bw = 0.4
-            edge_out, edge_in = 0.0, line_c + bw / 2
+        border = 'triple' if st_o['total_mm'] <= 1.6 * perim else 'beads'
+        if border == 'beads':
+            bw = float(args.lace_border_width or BEAD_SIZE)
+            edge_out = max(0.0, bw / 2 - line_c)
+            edge_in = line_c + bw / 2
             d_out = edge_out + 0.15 + d / 2
             d_in = edge_in + 0.15 + d / 2
+        out_pat, sp_o, st_o, mask_o = outline('run' if border == 'beads' else border)
+        omask = cv2.resize(mask_o.astype(np.uint8), (W, H), interpolation=cv2.INTER_AREA) > 0
     # the net stops under the inner pearls (or under the border)
     keep_out = None
     if sil_polys:
         from shapely.ops import unary_union
-        reach = (d_in - 0.2) if rows in ('both', 'inner') else max(edge_in - 0.3, 0.0)
+        # (filigree satin narrows where lines meet: the net goes on under it there)
+        e_in = (line_c + 0.25 * bw) if border == 'filigree' else edge_in
+        reach = (d_in - 0.2) if rows in ('both', 'inner') else max(e_in - 0.3, 0.0)
         if reach > 0:
             keep_out = unary_union([p.exterior.buffer(reach) for p in sil_polys])
 
@@ -486,6 +562,7 @@ def build(args):
                  width_mm=w_mm, height_mm=h_mm, palette=[])
     # joining stitches between pieces of one colour: hidden under the border (sewn
     # later) costs little; across the open net or bare fabric they would show
+    # (filigree satin is at least as wide as the drawn line, so all of the line hides)
     hidden = ndi.binary_erosion(omask, iterations=1) if border in ('satin', 'triple') else omask
     cost = np.full(cl.shape, np.inf)
     cost[sil] = 40.0
@@ -531,6 +608,12 @@ def build(args):
             hx = common.hex_color(palette[c])
             areas[hx] = areas.get(hx, 0.0) + float(m.sum()) / (ppmm * ppmm)
     oc = common.parse_hex(args.outline_color)
+    if out_pat is not None and border in ('filigree', 'satin', 'triple') and st_o.get('bridges'):
+        # long straight bridges between pieces of the border would show across the
+        # net: the trims the net leaves over go to the longest of them instead
+        left = int(getattr(args, 'max_trims', 0) or 0) - sum(len(b[2]) - 1 for b in blocks)
+        if left > 0:
+            out_pat, sp_o, st_o, _ = outline(border, left)
     if out_pat is not None:
         cx, cy = w_mm / 2 + 1.0, h_mm / 2 + 1.0
         runs, run = [], []
@@ -544,6 +627,15 @@ def build(args):
                 run = []
         if len(run) > 1:
             runs.append(dict(pts=run, locked=True))
+        if runs and border == 'beads':
+            # the lines as strings of star-stitch beads: the thread runs along the
+            # line from bead to bead, hidden under the next bead
+            nb = 0
+            seen = {}
+            for r_ in runs:
+                r_['pts'], k_ = bead_chain(r_['pts'], bw, BEAD_GAP, False, seen)
+                nb += k_
+            stats['beads'] = nb
         if runs:
             blocks.append((oc, 'Border', runs))
             stats['border_mm'] = st_o['total_mm']
