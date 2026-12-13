@@ -732,3 +732,21 @@ def test_area_fillings_of_other_modes():
         blocks = r['stats']['area_blocks']
         assert blocks and all(b['style'] in (st, 'satin') for b in blocks), (st, blocks)
         assert r['stats']['trims'] <= 10, (st, r['stats']['trims'])
+
+
+def test_batch_files_carry_thread_numbers(tmp_path):
+    """the folder batch (cross_batch.py, the .bat files) writes brand thread numbers by default"""
+    import shutil
+    import pyembroidery as pe
+    sys.path.insert(0, os.path.join(ROOT, 'batch'))
+    import cross_batch
+    svg = str(tmp_path / 'flower.svg')
+    shutil.copy(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), svg)
+    job = next(cross_batch.jobs(svg, [4], ['4x4'], styles=['cross-sale']))
+    tag, err, _ = cross_batch.run(job, ['pes'])
+    assert err is None
+    pat = pe.read(os.path.join(str(tmp_path), 'flower', 'PES', tag + '.pes'))
+    assert all(t.catalog_number and t.brand == 'Madeira' for t in pat.threadlist)
+    for b in ('cross_folder', 'sale_folder', 'sketch_folder'):
+        with open(os.path.join(ROOT, 'batch', b + '.bat')) as f:
+            assert '--threads %THREADS%' in f.read()

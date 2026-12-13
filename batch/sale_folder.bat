@@ -15,6 +15,9 @@ set "SVG2PES_DIR=%~dp0.."
 set "HOOPS=4x4"
 rem fabric: light = white areas left bare, dark = white areas sewn in white thread
 set "FABRIC=light"
+rem thread brand written into the files (numbers and names): madeira-polyneon, madeira-rayon,
+rem floriani, or design (exact design colours, no thread numbers)
+set "THREADS=madeira-polyneon"
 rem conversions at the same time: 0 = one per processor core
 set "JOBS=0"
 
@@ -43,5 +46,5 @@ goto args
 :run
 if "%COLORS%"=="" set "COLORS=5"
 
-py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --sale --colors %COLORS% --hoops %HOOPS% --fabric %FABRIC% --jobs %JOBS%
+py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --sale --colors %COLORS% --hoops %HOOPS% --fabric %FABRIC% --threads %THREADS% --jobs %JOBS%
 pause

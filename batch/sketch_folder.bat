@@ -18,6 +18,9 @@ set "FABRIC=light"
 rem styles made (any of: sketch sketch-tatami sketch-crosshatch botanical-sketch;
 rem botanical-sketch always uses its own 6 rose threads and is slower)
 set "STYLES=sketch-tatami sketch-crosshatch"
+rem thread brand written into the files (numbers and names): madeira-polyneon, madeira-rayon,
+rem floriani, or design (exact design colours, no thread numbers)
+set "THREADS=madeira-polyneon"
 rem conversions at the same time: 0 = one per processor core
 set "JOBS=0"
 
@@ -46,5 +49,5 @@ goto args
 :run
 if "%COLORS%"=="" set "COLORS=5"
 
-py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --sale --styles %STYLES% --colors %COLORS% --hoops %HOOPS% --fabric %FABRIC% --jobs %JOBS%
+py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --sale --styles %STYLES% --colors %COLORS% --hoops %HOOPS% --fabric %FABRIC% --threads %THREADS% --jobs %JOBS%
 pause

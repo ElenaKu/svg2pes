@@ -2,7 +2,7 @@
 thread colours, two hoops and every machine format (used by cross_folder.bat).
 
     py batch/cross_batch.py FOLDER --colors 3 4 6 [--hoops 4x4 5x7] [--formats pes dst ...]
-                            [--shades blend|merge|both]
+                            [--shades blend|merge|both] [--threads madeira-polyneon|madeira-rayon|floriani|design]
 
 For drawing.svg the results go into FOLDER/drawing/, one subfolder per format:
     drawing/PES/drawing_cross_4col_5x7.pes
@@ -18,6 +18,8 @@ numbers and why it is in review. --qc / --no-qc turn the check on or off for any
 --shades: colours that lose their own thread take the nearest thread (merge, the default:
 every cross is one thread, files for sale), are kept as blends of two threads sewn over the
 same crosses (blend), or both versions are made (both: file names end in _blend / _nearest).
+--threads: every colour becomes the nearest thread of this brand, with its number and name in
+the file (default madeira-polyneon; design = the exact design colours, no thread numbers).
 """
 import argparse
 import concurrent.futures as cf
@@ -34,11 +36,13 @@ sys.path.insert(0, ROOT)
 import pesio      # noqa: E402
 import presets    # noqa: E402
 import qc         # noqa: E402
+import threads    # noqa: E402
 
 SVG2PES = os.path.join(ROOT, 'svg2pes.py')
 FIT_JOBS = 1     # tries of the trim budget at the same time per design: 1 while designs share the cores
 ONE_COLOUR = ('cross-lines',)
 FIXED_THREADS = ('botanical-sketch',)    # its own six rose threads: no --colors
+DEFAULT_THREADS = 'madeira-polyneon'     # thread brand written into the files (numbers and names)
 
 
 SALE_STYLES = ('sketch', 'sketch-tatami', 'sketch-crosshatch', 'cross-sale', 'cross-sale-outline', 'cross-sale-half')
@@ -69,7 +73,7 @@ def jobs(svg, colours, hoops, shades='merge', sale=False, styles=None):
                     yield svg, out, tag, style, k, hoop, sh
 
 
-def run(job, formats, check=False, limits=None, fabric='light'):
+def run(job, formats, check=False, limits=None, fabric='light', brand=DEFAULT_THREADS):
     """make one design; with check, measure it (qc.py) and put its files into ready/ or review/.
     Returns (tag, error lines or None, qc row or None)"""
     svg, out, tag, style, k, hoop, shades = job
@@ -82,7 +86,8 @@ def run(job, formats, check=False, limits=None, fabric='light'):
     os.makedirs(prev_dir, exist_ok=True)
     pes = os.path.join(pes_dir, tag + '.pes')
     cmd = [sys.executable, SVG2PES, svg, pes, '--style', style, '--fit-hoop', hoop,
-           '--preview', os.path.join(prev_dir, tag + '.png'), '--fabric', fabric, '--fit-jobs', str(FIT_JOBS)]
+           '--preview', os.path.join(prev_dir, tag + '.png'), '--fabric', fabric, '--fit-jobs', str(FIT_JOBS),
+           '--threads', brand]
     if k:
         cmd += ['--colors', str(k)]
         if style not in SALE_STYLES:        # the sale styles always take the nearest thread
@@ -176,6 +181,9 @@ def main():
                     help='colours without their own thread: merge = the nearest kept thread, one thread per '
                          'cross (default); blend = blends of two kept threads over the same crosses; '
                          'both = make both versions')
+    ap.add_argument('--threads', choices=threads.CHOICES, default=DEFAULT_THREADS,
+                    help='thread brand: every colour becomes the nearest thread of this brand, with its number '
+                         f'and name in the file (default {DEFAULT_THREADS}); design = exact design colours, no numbers')
     ap.add_argument('--hoops', nargs='+', default=None, help='hoops (default 4x4 5x7; 4x4 with --sale)')
     ap.add_argument('--fabric', default='light',
                     help='fabric: light (default; white areas left bare), dark (white areas sewn in white) or #rrggbb')
@@ -200,7 +208,7 @@ def main():
     todo = [j for s in svgs for j in jobs(s, a.colors, a.hoops, a.shades, a.sale, a.styles)]
     print(f'{len(svgs)} SVG file(s), {len(todo)} designs, styles: {", ".join(a.styles or cross_styles(a.sale))}, '
           f'colours: {" ".join(map(str, a.colors))}' + ('' if a.sale else f' ({a.shades})') + f', hoops: {" ".join(a.hoops)}, '
-          f'formats: {" ".join(f.upper() for f in a.formats)}')
+          f'formats: {" ".join(f.upper() for f in a.formats)}, threads: {a.threads}')
     jobs_n = a.jobs if a.jobs > 0 else (os.cpu_count() or 2)
     print(f'{jobs_n} conversions at the same time (--jobs); each line appears when its design is ready')
     failed, rows = [], []
@@ -208,7 +216,7 @@ def main():
     # every conversion is its own python process (svg2pes.py); threads here only start and
     # wait for them, so the work really runs on all processor cores
     with cf.ThreadPoolExecutor(jobs_n) as ex:
-        futs = [ex.submit(run, j, a.formats, check, limits, a.fabric) for j in todo]
+        futs = [ex.submit(run, j, a.formats, check, limits, a.fabric, a.threads) for j in todo]
         for n, fut in enumerate(cf.as_completed(futs), 1):
             tag, err, row = fut.result()
             el = time.time() - t0
