@@ -775,7 +775,7 @@ def run_cli(args):
     pesio.print_threads(stats)
     if args.preview:
         ppmm = min(float(args.ppmm), 12.0)
-        handfill.preview(sp, ti, pal, mask.shape, ppmm, args.preview,
+        handfill.preview(sp, ti, pal, mask.shape, ppmm, args.preview, fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
                          title=f"{os.path.basename(args.output)}: {stats['stitches']} st, "
                                f"{stats['colors']} colours, {stats['trims']} trims")
         print(f"preview {args.preview}")

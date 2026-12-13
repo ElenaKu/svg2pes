@@ -1087,7 +1087,7 @@ def run_cli(args):
         base = os.path.splitext(args.preview or out)[0]
         if base.endswith('_preview'):
             base = base[:-8]
-        handfill.preview(sp, ti_, pal_hex, cl.shape, PPMM, base + '_preview.png',
+        handfill.preview(sp, ti_, pal_hex, cl.shape, PPMM, base + '_preview.png', fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
                          title=f"{os.path.basename(out)}: {stats['stitches']} st, {stats['blocks']} colour blocks, "
                                f"{stats['trims']} trims")
         stitches_png(sec, choice, PPMM, base + '_stitches.png')

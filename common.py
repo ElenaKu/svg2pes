@@ -67,3 +67,46 @@ def cross_passes(args, cell):
     if v not in ('2', '4'):
         raise SystemExit('--cross-passes must be auto, 2 or 4')
     return int(v)
+
+
+def fabric_dark(fabric):
+    """--fabric: True for dark fabric ('dark' or a #rrggbb colour with L* under 50); then the white
+    of the drawing is sewn in white thread instead of being left as bare fabric"""
+    f = str(fabric or 'light').strip().lower()
+    if f in ('light', 'white', ''):
+        return False
+    if f in ('dark', 'black'):
+        return True
+    try:
+        return float(rgb_to_lab(np.array([parse_hex(f)], float))[0][0]) < 50
+    except (ValueError, TypeError):
+        raise SystemExit(f'--fabric: light, dark or #rrggbb, not {fabric!r}')
+
+
+CREAM = '#efe6d2'     # outline thread on dark fabric
+LIGHT_FABRIC = (246, 243, 236)    # preview background, light fabric
+DARK_FABRIC = (43, 45, 51)        # preview background for --fabric dark (charcoal)
+
+
+def fabric_rgb(fabric):
+    """--fabric as the (r, g, b) of the preview background: light, dark (charcoal) or its own colour"""
+    f = str(fabric or 'light').strip().lower()
+    if f in ('light', 'white', ''):
+        return LIGHT_FABRIC
+    if f in ('dark', 'black'):
+        return DARK_FABRIC
+    try:
+        return tuple(int(v) for v in parse_hex(f))
+    except (ValueError, TypeError):
+        return LIGHT_FABRIC
+
+
+def outline_for_fabric(colour, fabric):
+    """--fabric dark: a dark outline thread (L* under 40) would vanish on dark fabric; it becomes cream"""
+    if not colour or not fabric_dark(fabric):
+        return colour
+    try:
+        dark = float(rgb_to_lab(np.array([parse_hex(colour)], float))[0][0]) < 40
+    except (ValueError, TypeError):
+        return colour
+    return CREAM if dark else colour

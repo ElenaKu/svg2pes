@@ -24,6 +24,7 @@ import jacobean  # noqa: E402
 import crossstitch  # noqa: E402
 import handfill  # noqa: E402
 import lace  # noqa: E402
+import botanical  # noqa: E402
 import pesio  # noqa: E402
 import raster  # noqa: E402
 import svg2pes  # noqa: E402
@@ -48,6 +49,8 @@ class UserError(Exception):
 HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'save_layers', 'format',
           'hoop', 'fit_hoop',   # the hoop comes from the page's hoop picker; fit_hoop is CLI only
           'cf_pack', 'cf_formats', 'cf_title',   # the page has its own Creative Fabrica pack panel
+          'thread_order',   # the page changes the sewing order of the result (reorder)
+          'bs_tone',   # a picture on the computer: command line only
           'style'}  # the page sets a style's options itself (style cards, presets.py)
 # shown at the top of the form under the style cards, in this order: what every style needs
 # (the size, the hoop, how many threads). Everything else, the mode included, is fine-tuning
@@ -75,7 +78,10 @@ CHOICE_LABELS = {
              'cross-lines': 'outlines only, as lines of crosses',
              'crewel': 'crewel: long-and-short along the form, knots, stem-stitch outlines',
              'jacobean': 'à la Jacobean: every colour in its own stitch (trellis, seeding, brick, fishbone, knots...)',
-             'lace': 'lace: tied diamond net, cord border, big and small pearls along the edge'},
+             'lace': 'lace: tied diamond net, cord border, big and small pearls along the edge',
+             'botanical': 'botanical sketch: light hatching along each form, smooth lines in a darker shade of each colour'},
+    'bs_outline': {'local': 'each line in the next darker thread of the colour it lies on',
+                   'one': 'all lines in the outline colour'},
     'lace_border': {'auto': 'auto: triple-stitch cord for a simple frame, beads for drawings',
                     'filigree': 'filigree satin: swells in the middle, sharp points at the ends',
                     'beads': 'beads: the lines as strings of star-stitch beads',
@@ -97,6 +103,7 @@ CHOICE_LABELS = {
                          'stem': 'stem stitch along the lines', 'none': 'not sewn'},
     'cross_passes': {'auto': 'by cross size: bold from 2 mm, light below', '4': 'bold: each arm sewn 3 times, like floss',
                      '2': 'light: each arm once'},
+    'cross_background': {'auto': 'only where enclosed by the design', 'sew': 'sew them all'},
     'white_inside': {'empty': 'not sewn: bare fabric shows there',
                      'sew': 'sewn in white thread'},
     'under_lines': {'empty': 'not sewn: bare fabric shows there',
@@ -177,6 +184,7 @@ LABELS = {
     'spur': ('Drop spurs shorter than, mm', ''),
     'min_piece': ('Drop pieces shorter than, mm', ''),
     'smooth': ('Line smoothing', ''),
+    'line_curve': ('Lines close to the drawing', 'Light smoothing and a smooth curve through the line instead of strong smoothing'),
     'ppmm': ('Raster resolution, px/mm', 'Higher is more accurate but slower'),
     # fill mode
     'fill': ('Fill for black blobs', 'Auto: satin for narrow areas, tatami for wide ones; appliqué with machine stops'),
@@ -243,8 +251,14 @@ LABELS = {
                      'arms of crosses, so no travel lines are visible'),
     'cross_small_line': ('Outline on small crosses', 'With crosses under 2 mm the outline is sewn in this '
                          'stitch instead of the line style, so a fine line goes with fine crosses'),
-    'cross_overlap': ('Cross overlap, mm', 'Every cross reaches this far past its cell, so neighbouring crosses '
-                      'overlap and the fabric pulling in does not open thin bare lines between them. 0: exactly on the grid'),
+    'cross_overlap': ('Cross overlap, mm', 'Bold crosses: every cross reaches this far past its cell, so neighbouring crosses '
+                      'overlap and the fabric pulling in does not open thin bare lines between them. 0: exactly on the grid. '
+                      'Light crosses are always sewn exactly on the grid'),
+    'cross_min_stitch': ('Shortest stitch, mm', 'No stitch inside the crosses is shorter than this: very short stitches '
+                         'break and knot the thread. 0: keep them'),
+    'cross_background': ('White and background crosses', 'Crosses in white or in the background colour of the drawing look '
+                         'like the fabric. Auto: sewn only where crosses of other colours enclose them (a white eye, a '
+                         'highlight); sew: all of them'),
     'cross_spread': ('Wider legs, mm', 'Bold crosses: the three passes of each leg lie side by side this far '
                      'apart, so less fabric shows (at most 1/5 of the cross size). 0: all passes in the same holes'),
     'cross_underlay': ('Underlay "+" under every cross', 'A small plus in the same colour under each cross covers the '
@@ -272,6 +286,8 @@ LABELS = {
                      'each thread is sewn once with all its crosses. Mixed: one thread of the mixed colour'),
     'chart_erase': ('Parts of the chart not to sew', 'Cross-stitch charts (.xsd) only: set by the chart editor '
                     '(the Edit button under the chart): erased cells and thread colours'),
+    'cross_as': ('Colours sewn with another thread', 'Machine cross-stitch: set under the result (Thread colours, '
+                 '"Sew a colour with another thread"). Items #from=#to:style; style full, light (2 passes) or half'),
     'chart_region': ('Part of the chart to sew', 'Cross-stitch charts (.xsd) only: column, row, width, height in '
                      'chart cells. Set by dragging the hoop frame over the chart; empty = the whole chart'),
     'cross_min_piece': ('Merge pieces smaller than, crosses', 'Tiny pieces take the colour around them, '
@@ -291,6 +307,20 @@ LABELS = {
                           '"all": every one. Each colour (or part) gets one of them, touching ones always '
                           'different. Change "Random pattern variant" for another choice'),
     'jacobean_outline': ('Outlines on top', 'How the outlines layer is sewn over the fillings'),
+    # botanical sketch mode (botanical.py)
+    'bs_threads': ('Threads', 'Comma separated #rrggbb. The drawing\'s colours are matched to these by colour family; '
+                   'the light and dark of the drawing is made by the density of the rows. "auto": picked from '
+                   'the drawing (Thread colours)'),
+    'bs_tone': ('Tone picture', 'The original PNG the SVG was traced from: light and shadow from it'),
+    'bs_light': ('Rows in light parts, mm', ''),
+    'bs_mid': ('Rows in half-tones, mm', ''),
+    'bs_dark': ('Rows in shadows, mm', 'Light and half-tone rows are every n-th of these, so rows run on through a '
+                'change of tone'),
+    'bs_cross_angle': ('Cross-hatching angle, \u00b0', 'Deep shadows of wide parts get a second layer of rows at this '
+                       'angle to the first'),
+    'bs_thin': ('Thin parts, mm', 'Parts narrower than this are one running stitch along their middle'),
+    'bs_open': ('Open fabric', 'Share of every form (its lightest side) left as bare fabric; shadows are never opened'),
+    'bs_outline': ('Line colour', ''),
     # lace mode (lace.py)
     'lace_spacing': ('Net spacing, mm', 'Distance between the lines of the diamond net'),
     'lace_angle': ('Net angle, °', 'The net lines run at plus and minus this angle from horizontal. '
@@ -334,13 +364,20 @@ def _jsonable(v):
 def _modes(dest):
     """modes in which the form shows an option (None = all)"""
     if dest in ('hoopings', 'hoop_margin', 'tiles', 'tile_seam'):
-        return [m for m in svg2pes.build_parser()._option_string_actions['--mode'].choices if m not in ('lace', 'jacobean')]
+        return [m for m in svg2pes.build_parser()._option_string_actions['--mode'].choices
+                if m not in ('lace', 'jacobean', 'botanical')]
+    if dest in botanical.OPTION_DESTS:
+        return ['botanical']
+    if dest in ('colors', 'seed', 'fills_layer'):
+        extra_b = ['botanical']
+    else:
+        extra_b = []
     if dest in SHARED:
         return None
     if dest == 'white_inside':
         return ['handfill', 'both', 'cross', 'cross-outline', 'lace']
     if dest == 'max_trims':
-        return ['handfill', 'both', 'crewel', 'lace', 'cross-outline']
+        return ['handfill', 'both', 'crewel', 'lace', 'cross-outline', 'botanical']
     if dest == 'hoop_overlap':
         return ['outlines', 'handfill', 'both', 'crewel', 'cross-outline']
     if dest in crewel.OPTION_DESTS:
@@ -352,7 +389,7 @@ def _modes(dest):
     extra = ((['crewel'] if dest in crewel.SHARED_DESTS else []) + (['jacobean'] if dest in jacobean.SHARED_DESTS else [])
              + (['lace'] if dest in lace.SHARED_DESTS else []))
     if dest == 'outline_color':
-        return ['both', 'cross-outline', 'cross-lines'] + extra
+        return ['both', 'cross-outline', 'cross-lines', 'botanical'] + extra
     if dest == 'outline_match':
         return ['both', 'cross-outline']
     if dest == 'under_lines':
@@ -362,13 +399,16 @@ def _modes(dest):
     if dest in crossstitch.OPTION_DESTS:
         if dest == 'cross_small_line':
             return ['cross-outline']
-        if dest in ('cross_cover', 'cross_min_piece'):
+        if dest in ('cross_cover', 'cross_min_piece', 'cross_background'):
             return ['cross', 'cross-outline']           # colour areas only
         return ['cross', 'cross-outline', 'cross-lines']
     if dest in handfill.OPTION_DESTS:
-        return ['handfill', 'both'] + (['cross', 'cross-outline'] if dest in crossstitch.SHARED_DESTS else []) + extra
+        return ['handfill', 'both'] + (['cross', 'cross-outline'] if dest in crossstitch.SHARED_DESTS else []) + extra \
+            + extra_b
     if dest in ('layer', 'outline_source', 'blob_width', 'speck'):
         extra = extra + ['cross-lines']
+    if dest in ('layer', 'stitch', 'min_stitch', 'min_drop', 'simplify', 'tol', 'bridge', 'min_piece'):
+        extra = extra + ['botanical']
     return ['outlines', 'both', 'cross-outline'] + extra
 
 
@@ -403,6 +443,11 @@ def option_schema():
 TEXT_LIMITS = {'chart_erase': 400_000}
 
 
+def signed_option(name):
+    """number options that may be negative: the angles (-45 = slanting like /)"""
+    return name.endswith('angle')
+
+
 def clean_options(raw):
     """validate user options against the schema: types, choices, sane limits"""
     schema = {o['name']: o for o in option_schema()}
@@ -416,7 +461,7 @@ def clean_options(raw):
                 v = bool(v)
             elif o['kind'] == 'number':
                 v = int(v) if o['integer'] else float(v)
-                if not np.isfinite(v) or v < 0:
+                if not np.isfinite(v) or (v < 0 and not signed_option(k)):
                     raise ValueError
             elif o['kind'] == 'choice':
                 # the form sends select values as strings; match int choices too
@@ -814,6 +859,26 @@ def recolour(req):
     except (KeyError, TypeError, ValueError) as e:
         raise UserError(400, f'Could not change the colours: {e}')
     return {'pes': base64.b64encode(data).decode(), 'threads': _jsonable(th)}
+
+
+def reorder(req):
+    """sew the thread colours of a finished design in another order (sewingorder.py):
+    req {pes (base64), order [thread indices of this PES, first sewn first], base [place of
+    each thread of this PES in the order of the conversion], threads (brand)}.
+    Returns {pes (base64), threads (stats thread list), report {exposed_mm, buried_mm,
+    exposed {new index: mm}, buried {..}, trims_before, trims, base (for the new PES)}}"""
+    import sewingorder
+    brand = str(req.get('threads') or 'design')
+    if brand != 'design':
+        import threads as thr
+        if brand not in thr.BRANDS:
+            raise UserError(400, f'Unknown thread brand {brand}')
+    try:
+        data, th, rep = sewingorder.reorder(base64.b64decode(req['pes']), list(req['order']),
+                                            req.get('base'), brand)
+    except (KeyError, TypeError, ValueError) as e:
+        raise UserError(400, f'Could not change the sewing order: {e}')
+    return {'pes': base64.b64encode(data).decode(), 'threads': _jsonable(th), 'report': _jsonable(rep)}
 
 
 def export(req):
