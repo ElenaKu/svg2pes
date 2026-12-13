@@ -945,7 +945,7 @@ def run_cli(args):
         print(f"  to keep within --max-trims: {stats['fit']}")
     pesio.print_threads(stats)
     if args.preview:
-        handfill.preview(sp, ti, pal, mask.shape, PPMM, args.preview,
+        handfill.preview(sp, ti, pal, mask.shape, PPMM, args.preview, fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
                          title=f"{os.path.basename(args.output)}: {stats['stitches']} st, "
                                f"{len(set(pal))} threads, {stats['trims']} trims")
         print(f"preview {args.preview}")
