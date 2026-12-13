@@ -441,9 +441,14 @@ def add_bridges(G, max_mm, ppmm, cuts=0, cut_min=VISIBLE_BRIDGE, hide=None):
 
 
 def locate_node(G, xy):
-    for n in G.nodes:
-        if np.allclose(node_xy(n), xy):
-            return n
+    nodes = list(G.nodes)
+    if nodes:
+        # the first node at xy, as np.allclose(node_xy(n), xy) would find it, for all nodes at once
+        c = np.array([n[-2:] if len(n) == 3 else n for n in nodes], float)
+        xy_ = np.asarray(xy, float)
+        hit = np.flatnonzero((np.abs(c - xy_) <= 1e-8 + 1e-5 * np.abs(xy_)).all(1))
+        if len(hit):
+            return nodes[int(hit[0])]
     for u, v, k, d in list(G.edges(keys=True, data=True)):
         p = d['pts']
         m = np.where((np.abs(p - xy) < 1e-6).all(1))[0]

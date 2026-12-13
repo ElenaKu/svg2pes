@@ -162,16 +162,22 @@ def _fill_groups(svg_path, layer, tol):
     root = ET.parse(svg_path).getroot()
     out = []
 
-    def walk(el, m, inside, col):
+    def walk(el, m, inside, col, plain):
         t = el.get('transform')
         if t:
             m = Matrix(t) * m
+            plain = False
         c = _color(el)
         if c is not None:
             col = c
         if common.local_tag(el.tag) == 'g' and el.get('id') == layer:
             inside = True
         if inside and common.local_tag(el.tag) == 'path' and el.get('d') and col not in (None, 'none'):
+            fast = raster.flatten_polygon_d(el.get('d'), tol) if plain else None
+            if fast is not None:
+                if fast:
+                    out.append((col, fast))
+                return
             p = Path(el.get('d')) * m
             p.reify()                         # apply the transform (as_subpaths ignores it)
             polys = []
@@ -185,9 +191,9 @@ def _fill_groups(svg_path, layer, tol):
             if polys:
                 out.append((col, polys))
         for ch in el:
-            walk(ch, m, inside, col)
+            walk(ch, m, inside, col, plain)
 
-    walk(root, Matrix(), False, None)
+    walk(root, Matrix(), False, None, True)
     if not out:
         raise SystemExit(f'layer "{layer}" not found or empty')
     return out
@@ -544,6 +550,7 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluf
         visible = (cost >= 5.0) & np.isfinite(cost)      # sparse rows: travel inside shows too
     short_under = ~R & (cost == SHORT_UNDER_COST)        # --travel-under short: under a line, briefly
     boxes = ndi.find_objects(lbl)
+    mcps = {}           # piece label -> its MCP_Geometric (travel_path)
 
     def vpos(j):
         return fr.v0 + j * h
@@ -621,7 +628,9 @@ def hatch_color(mask, fr, spacing, L, jitter, max_connect, rng, tcost=None, fluf
               if sl[0].start <= q[0] < sl[0].stop and sl[1].start <= q[1] < sl[1].stop}
         if not tl:
             return None, None
-        m = MCP_Geometric(sub)
+        m = mcps.get(comp)
+        if m is None:      # setting up the search costs more than one search: once per piece
+            m = mcps[comp] = MCP_Geometric(sub)
         costs, _ = m.find_costs([(start[0] - oj, start[1] - oi)], list(tl), find_all_ends=False)
         best = min(tl, key=lambda q: costs[q])
         if not np.isfinite(costs[best]):
@@ -777,6 +786,7 @@ def interleave_base(base_runs, runs, m, tcost, ppmm, pos):
         for r in rs:
             groups.setdefault(pid(r), ([], []))[i].append(r)
     out, p, left = [], tuple(pos), set(groups)
+    links = {}            # _link cache: m and tcost stay the same here
 
     def dist(g):
         return min(math.hypot(r[e][0] - p[0], r[e][1] - p[1]) for r in groups[g][0] + groups[g][1] for e in (0, -1))
@@ -791,7 +801,7 @@ def interleave_base(base_runs, runs, m, tcost, ppmm, pos):
                 p = tuple(part[-1][-1][:2])
         for r in seq:
             if out:
-                link = _link(out[-1][-1][:2], r[0][:2], m, tcost, ppmm)
+                link = _link(out[-1][-1][:2], r[0][:2], m, tcost, ppmm, links)
                 if link is not None:
                     out[-1] = out[-1] + [(x, y, 'travel') for x, y in link[1:-1]] + \
                         [(r[0][0], r[0][1], 'travel')] + list(r[1:])
@@ -800,17 +810,29 @@ def interleave_base(base_runs, runs, m, tcost, ppmm, pos):
     return out
 
 
-def _link(a, b, mask, tcost, ppmm):
+def _link(a, b, mask, tcost, ppmm, cache=None):
     """travel path (x, y mm points) from a to b inside mask (cheap: hidden under the hand
-    stitches of the same colour) or where tcost allows; None when it would show"""
+    stitches of the same colour) or where tcost allows; None when it would show.
+    cache: a dict kept by the caller while mask and tcost stay the same: the cost image and its
+    search are set up once (that takes longer than a search)"""
     from skimage.graph import MCP_Geometric
-    cost = np.where(mask, 1.0, np.inf if tcost is None else tcost)
+    if cache is not None and 'cost' in cache:
+        cost = cache['cost']
+    else:
+        cost = np.where(mask, 1.0, np.inf if tcost is None else tcost)
+        if cache is not None:
+            cache['cost'] = cost
     h, w = mask.shape
     pa = (min(h - 1, max(0, int(a[1] * ppmm))), min(w - 1, max(0, int(a[0] * ppmm))))
     pb = (min(h - 1, max(0, int(b[1] * ppmm))), min(w - 1, max(0, int(b[0] * ppmm))))
     if not (np.isfinite(cost[pa]) and np.isfinite(cost[pb])):
         return None
-    mcp = MCP_Geometric(cost)
+    if cache is not None:
+        mcp = cache.get('mcp')
+        if mcp is None:
+            mcp = cache['mcp'] = MCP_Geometric(cost)
+    else:
+        mcp = MCP_Geometric(cost)
     costs, _ = mcp.find_costs([pa], [pb], find_all_ends=False)
     if not np.isfinite(costs[pb]):
         return None
