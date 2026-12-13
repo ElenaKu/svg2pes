@@ -1873,7 +1873,8 @@ function tapBar() {
     tapBar(); draw();
   }, !n);
   B.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
-  for (const [k, [label, hint]] of Object.entries(Editor.STYLES)) mk(label, hint, () => tapApply(k), !n);
+  for (const [k, [label, hint, , g]] of Object.entries(Editor.STYLES)) if (g === 'machine') mk(label, hint, () => tapApply(k), !n);
+  { const s = Editor.moreStyles(k => tapApply(k)); s.disabled = !n; B.appendChild(s); }
   mk('As the rest', 'Sew the selected blocks like the rest of the design', () => tapApply(null), !n || !blocks.some(s => tapSel.has(s.id) && blockStyle(s)));
   B.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
   mk('Clear selection', 'Unselect everything', () => { tapSel = new Set(); tapBar(); draw(); }, !n);
