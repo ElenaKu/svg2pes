@@ -93,21 +93,26 @@ def _weave_tile(base, s):
     return b + (255 - b) * up - b * down
 
 
-def _fabric(w, h, base, ppmm):
+def _fabric(w, h, base, ppmm, weave=1.0, falloff=0.10):
+    """woven fabric; weave < 1 makes the weave calmer (product pictures: the design stands out)"""
     s = max(1.6, WEAVE_MM * ppmm)               # never finer than 1.6 px (it would only flicker)
     tile = _weave_tile(base, s)
+    if weave != 1.0:
+        b = np.array(base, float)
+        tile = b + (tile - b) * weave
     th, tw = tile.shape[:2]
     img = np.tile(tile, (h // th + 1, w // tw + 1, 1))[:h, :w]
     # soft light falloff from the upper left, as on a photo
     yy, xx = np.mgrid[0:h, 0:w]
     d = np.hypot(xx - w * 0.3, yy - h * 0.25) / (math.hypot(w, h) * 0.75)
     d = np.clip(d, 0, 1)[..., None]
-    img = img * (1 - 0.10 * d) + 255 * 0.06 * (1 - d)
+    img = img * (1 - falloff * d) + 255 * 0.06 * (1 - d)
     return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), 'RGB')
 
 
 # ---------------------------------------------------------------- thread
-def _styles(col):
+def _styles(col, vivid=False):
+    """thread shades; vivid: cleaner colours (lighter rim, no darkening of the body) for product pictures"""
     c = _rgb(col)
     L = _lum(c)
     sheen = (200, 200, 205) if L < 0.15 else (255, 255, 255)
@@ -116,6 +121,8 @@ def _styles(col):
         t = i / (LEVELS - 1)
         mid.append(_mix(c, sheen, 0.04 + 0.14 * t))
         hi.append(_mix(c, sheen, (0.14 if L < 0.15 else 0.1) + t * (0.32 if L < 0.15 else 0.48)))
+    if vivid:
+        return dict(rim=_mix(c, (0, 0, 0), 0.18 if L > 0.8 else 0.26), body=c, mid=mid, hi=hi)
     return dict(rim=_mix(c, (0, 0, 0), 0.3 if L > 0.8 else 0.42), body=_mix(c, (0, 0, 0), 0.08),
                 mid=mid, hi=hi)
 
@@ -151,10 +158,11 @@ def _cap_line(d, a, b, w, col):
         d.ellipse([x - r, y - r, x + r, y + r], fill=col)
 
 
-def render(pes, size_px=1600, fabric='white', margin_mm=4.0, thick=1.0):
+def render(pes, size_px=1600, fabric='white', margin_mm=4.0, thick=1.0, weave=1.0, vivid=False, falloff=0.10):
     """picture of the embroidery as it will look sewn. pes: PES bytes, a file path or a
     pyembroidery EmbPattern; fabric: a name from FABRICS or '#rrggbb'. Returns a PIL.Image
-    size_px on its longer side."""
+    size_px on its longer side. thick: thread width factor; weave: contrast of the fabric weave;
+    vivid: cleaner, brighter thread colours (product pictures)."""
     import pyembroidery as pe
     if isinstance(pes, (bytes, bytearray)):
         pattern = pe.read_pes(io.BytesIO(bytes(pes)))
@@ -174,12 +182,12 @@ def render(pes, size_px=1600, fabric='white', margin_mm=4.0, thick=1.0):
     W, H = max(1, int(round((x1 - x0) * ppmm))), max(1, int(round((y1 - y0) * ppmm)))
     base = fabric_colour(fabric)
     k = ppmm * SS
-    img = _fabric(W, H, base, ppmm).resize((W * SS, H * SS), Image.BILINEAR)
+    img = _fabric(W, H, base, ppmm, weave, falloff).resize((W * SS, H * SS), Image.BILINEAR)
     d = ImageDraw.Draw(img, 'RGBA')
     dark = _lum(base) < 0.3
     shA = (0, 0, 0, 72) if dark else (40, 28, 15, 31)
     shB = (0, 0, 0, 102) if dark else (40, 28, 15, 51)
-    styles = [_styles(c) for c in pal]
+    styles = [_styles(c, vivid) for c in pal]
     w = THREAD_MM * thick * k
     sdx, sdy = 0.06 * k, 0.09 * k
     for i, (ax, ay, bx, by, c) in enumerate(segs):
