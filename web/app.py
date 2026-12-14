@@ -8,6 +8,7 @@ browser-only version (web/static/worker.js, Pyodide) published on GitHub Pages.
 
 Endpoints
   GET  /                 the single-page UI (web/static/index.html)
+  GET  /legend.html      the stitch legend (legend.py), sewn on first request
   GET  /api/options      converter options, generated from svg2pes.build_parser()
   POST /api/inspect      multipart `file`: layers found in the SVG + design aspect ratio
   POST /api/view         multipart `file` with a PES: stitch path, threads, statistics
@@ -171,6 +172,34 @@ async def api_reorder(req: dict = Body(...)):
 @app.get('/')
 def index():
     return FileResponse(STATIC / 'index.html')
+
+
+LEGEND = Path(tempfile.gettempdir()) / 'svg2pes_legend'
+
+
+def _legend_page():
+    """the stitch legend (legend.py), sewn once per server start (about half a minute)"""
+    page = LEGEND / 'legend.html'
+    if not page.exists():
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        import legend
+        LEGEND.mkdir(parents=True, exist_ok=True)
+        legend.write(str(LEGEND))
+    return page
+
+
+@app.get('/legend.html')
+async def legend_page():
+    return FileResponse(await run_in_threadpool(_legend_page))
+
+
+@app.get('/legend/{name}')
+def legend_picture(name: str):
+    f = LEGEND / 'legend' / Path(name).name
+    if not f.is_file():
+        raise HTTPException(404)
+    return FileResponse(f)
 
 
 app.mount('/static', StaticFiles(directory=STATIC), name='static')

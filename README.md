@@ -4,6 +4,8 @@ Convert SVG line art into a PES embroidery file for Brother and Baby Lock machin
 
 **Use it online, no install:** https://elenaku.github.io/svg2pes/ (free, runs entirely in your browser, works on a phone too; your files are never uploaded).
 
+**Stitch legend:** https://elenaku.github.io/svg2pes/legend.html shows every stitch the converter can sew (line styles, fills, hand-stitch looks, Jacobean fillings, lace, cross stitch), each on a small sample sewn by the converter. `python legend.py out_folder` makes the same page locally; the site build makes it at every deploy.
+
 ## Ready-made styles (`--style`)
 
 The easiest way: pick a style, a tested set of options that work well together. On the website these are the picture buttons under "2. Style" (each shows the style on a test flower, made at every build), and "Try every style on my drawing" converts the loaded SVG in all of them and shows the results side by side; in à la Jacobean, "More variants" (in the result toolbar) converts again with another choice of fillings for the colours (the same as `--seed`) and keeps every variant to pick from; everything else is under "Fine-tune the style (advanced)". On the command line:
