@@ -91,7 +91,7 @@ LARGE_PATTERNS = ('trellis', 'lattice', 'brick')   # auto: large plain areas tak
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('crewel_colors', 'crewel_outline', 'crewel_pattern', 'crewel_flow', 'crewel_knots', 'crewel_fuzz',
-                'crewel_outer', 'crewel_rows', 'crewel_stitch', 'crewel_tatami', 'crewel_leaves')
+                'crewel_outer', 'crewel_rows', 'crewel_stitch', 'crewel_tatami', 'crewel_leaves', 'crewel_shade')
 # options of other modes that this mode uses too
 SHARED_DESTS = ('fills_layer', 'layer', 'seed', 'outline_color', 'outline_match', 'base', 'base_tone', 'base_spacing',
                 'base_inset')
@@ -134,6 +134,11 @@ def add_arguments(ap):
     g.add_argument('--crewel-leaves', choices=['off', 'fishbone'], default='off',
                    help='crewel mode: fishbone = long, wide shapes of one colour (leaves) get fishbone: the stitches '
                         'slant from both edges to the middle, towards the tip; off = like the rest (default)')
+    g.add_argument('--crewel-shade', type=int, choices=[0, 2, 3], default=0,
+                   help='crewel mode: shade every part in this many tones of its colour, blended in long-and-short, '
+                        'as in Jacobean crewel work: 3 = a deep tone round the edge, the main tone, a light heart '
+                        '(narrow parts get 2, thin ones 1); leaves deeper on one side of the vein; '
+                        '0 = one flat colour per part (default)')
     g.add_argument('--crewel-fuzz', type=float, default=0.0,
                    help='crewel mode: the stitch rows may end up to this many mm outside the design, at random, '
                         'so the edge against the fabric is feathered (leaves); 0 = clean edge (default)')
@@ -1005,12 +1010,23 @@ def build(args):
     else:
         end_ok = inside
     rng = np.random.default_rng(args.seed)
-    order = sorted(range(len(palette)), key=lambda c: -common.rgb_to_lab(palette[c])[0][0])   # light to dark
-    blocks = sew_blocks(cl, order, ppmm)
     open_m = plain_areas(cl, ppmm, getattr(args, 'crewel_pattern', 'auto'))
     open_all = np.zeros(cl.shape, bool)     # open fillings: fabric shows, no overshoot into them
     for v_ in open_m.values():
         open_all |= v_
+    shade = int(getattr(args, 'crewel_shade', 0) or 0)
+    shade_info = {}
+    if shade >= 2:
+        # tones inside every part (Jacobean shading); the directions above come from the flat
+        # colours, so the stitches cross the tone borders as in long-and-short shading
+        import shading
+        lv = leaves(cl, ppmm, under if under.any() else None) if getattr(args, 'crewel_leaves', 'off') == 'fishbone' else None
+        cl, palette, shade_info = shading.bands(cl, palette, ppmm, under, shade, args.seed, keep=open_all, leaves=lv,
+                                                    min_piece=max(shading.MIN_PIECE, getattr(args, 'crewel_min_area', None) or 0))
+        for k_ in list(open_m):
+            open_m[k_] = open_m[k_] & (cl >= 0)
+    order = sorted(range(len(palette)), key=lambda c: -common.rgb_to_lab(palette[c])[0][0])   # light to dark
+    blocks = sew_blocks(cl, order, ppmm)
 
     pc = 4; f = ppmm // pc
     def small(a):
@@ -1024,6 +1040,8 @@ def build(args):
                  spot_block=any(b[2] for b in blocks), width_mm=w_mm, height_mm=h_mm,
                  travel_mm=0.0, travel_hidden_mm=0.0, palette=[],
                  **{k + '_mm2': round(float(v_.sum()) / ppmm ** 2) for k, v_ in open_m.items()})
+    if shade_info.get('tones'):
+        stats['shade_tones'] = shade_info['tones']; stats['shade_new_threads'] = shade_info['new_threads']
     def emit(runs, col, m, hidden, is_spot, base=False):
         """one thread colour block: runs joined by tie-off + trim + jump"""
         if pal_hex:

@@ -73,7 +73,14 @@ STYLES = [
          options=dict(mode='crewel', base='light', crewel_flow='across', crewel_knots=False, crewel_pattern='none',
                       crewel_rows=0.25, crewel_stitch=3.0, crewel_tatami=True, crewel_leaves='fishbone',
                       crewel_fuzz=0.0, outline_match='darker', crewel_outer=False, line='run', blob_width=4.0)),
-    dict(id='jacobean', kind='svg', name='À la Jacobean',
+    dict(id='jacobean-shaded', kind='svg', name='Jacobean, shaded',
+         about='Like machine Jacobean crewel work: every part in dense long-and-short of two or three tones of its '
+               'colour blended into each other (a deep, ragged edge on a petal, the main tone, a light heart), '
+               'leaves deeper on one side of the vein, the stitches slanting to the vein; the lines inside as stem '
+               'stitch in a darker shade of their colour, no black outline round the outside. Takes a minute or two.',
+         options=dict(mode='crewel', base='light', crewel_shade=3, crewel_knots=False, crewel_pattern='none', crewel_leaves='fishbone',
+                      outline_match='darker', crewel_outer=False, line='run')),
+    dict(id='jacobean', kind='svg', name='Decorative fillings (à la Jacobean)',
          about='Every thread colour in its own filling (trellis, seeding, brick, waves, knots...): '
                'all areas of one colour look the same, the colours differ. Satin outlines.',
          options=dict(mode='jacobean')),

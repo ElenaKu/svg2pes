@@ -152,7 +152,8 @@ LABELS = {
              '"outlines only, as lines of crosses" sews just the drawing\'s lines, one cross wide, in the outline colour. '
              'Crewel lays long-and-short stitches along the shapes (petals towards the centre, leaves '
              'lengthwise), knots in round centres, outlines in stem stitch. Crewel takes a minute or two. '
-             'À la Jacobean sews every part of the drawing in its own filling (trellis, lattice, seeding, brick, '
+             'Crewel with the "Jacobean, shaded" style shades every part in two or three tones of its colour. '
+             'Decorative fillings (à la Jacobean) sews every part of the drawing in its own filling (trellis, lattice, seeding, brick, '
              'fishbone, chevron, French knots, long-and-short, satin...), neighbouring parts always different. '
              'Lace fills the colour areas with a light see-through diamond net tied at every other crossing, '
              'sews the outlines as a cord and frames the design with big and small star-stitch pearls'),
@@ -316,6 +317,9 @@ LABELS = {
                       'a stitch apart: an even brick texture'),
     'crewel_leaves': ('Leaves', 'Fishbone: leaves (shapes with a line down the middle) get stitches slanting from '
                       'both edges to the vein, towards the tip'),
+    'crewel_shade': ('Shaded tones', 'Every part in this many tones of its colour blended in long-and-short, as in '
+                     'Jacobean crewel work: 3 = deep edge, main tone, light heart; leaves deeper on one side of the '
+                     'vein. 0: one flat colour per part'),
     'crewel_outer': ('Sew the line round the outside', 'With "Outline in the colour of its area": off leaves out the '
                      'lines round the outside of the design, so its edge is the stitches themselves'),
     # a la Jacobean mode (jacobean.py)
