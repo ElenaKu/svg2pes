@@ -67,7 +67,8 @@ def write_seo_files(out):
         f.write('<?xml version="1.0" encoding="UTF-8"?>\n'
                 '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
                 '  <url><loc>%s</loc><lastmod>%s</lastmod></url>\n'
-                '</urlset>\n' % (SITE_URL, today))
+                '  <url><loc>%slegend.html</loc><lastmod>%s</lastmod></url>\n'
+                '</urlset>\n' % (SITE_URL, today, SITE_URL, today))
 
 
 def build_commit():
@@ -128,6 +129,7 @@ def main(out):
     with open(os.path.join(static, 'options.json'), 'w', encoding='utf-8') as f:
         json.dump(core.options_payload(), f, ensure_ascii=False)
     write_samples(static)
+    write_legend(out)
     open(os.path.join(out, '.nojekyll'), 'w').close()
     print('built', out)
 
@@ -172,6 +174,14 @@ def write_samples(static):
             list(ex.map(one, ids))
     with open(os.path.join(static, 'samples.json'), 'w', encoding='utf-8') as f:
         json.dump(made, f)
+
+
+def write_legend(out):
+    """the stitch legend page (legend.py): out/legend.html with a sewn sample of every stitch"""
+    sys.path.insert(0, ROOT)
+    import legend
+    items = legend.write(out)
+    print('legend: %d of %d stitches' % (len(items), len(legend.entries())))
 
 
 if __name__ == '__main__':
