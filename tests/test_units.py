@@ -845,3 +845,14 @@ def test_textured_style():
     assert abs(T2[40, 20, 0]) > 0.9                                # now along it (vertical)
     T3 = crewel.part_axes(np.stack([T[..., 1], T[..., 0]], -1), cl, np.zeros(cl.shape, bool), 4, across=True)
     assert abs(T3[40, 20, 1]) > 0.9                                # across: turned back across it
+    # a leaf with a vein down the middle: fishbone, the stitches slant to the vein from both sides
+    lines = np.zeros(cl.shape, bool); lines[8:72, 19:21] = True
+    T4 = crewel.fishbone_field(T, cl, 4, lines)
+    a, b = T4[40, 10], T4[40, 30]
+    assert 0.5 < abs(a[0]) < 0.95 and a[1] * b[1] < 0              # slanted, mirrored on the two sides
+    # tatami: stitches of one length, neighbouring rows shifted
+    F = crewel.Field(T, 4)
+    r0 = crewel.tatami_cut(np.array([[0.0, 0.0], [20.0, 0.0]]), F, 3.0, 0.25)
+    r1 = crewel.tatami_cut(np.array([[0.0, 0.25], [20.0, 0.25]]), F, 3.0, 0.25)
+    assert all(abs(q2[0] - q1[0] - 3.0) < 1e-6 for q1, q2 in zip(r0[1:-2], r0[2:-1]))
+    assert abs((r0[1][0] - r1[1][0]) % 3.0 - 0.0) > 0.5

@@ -92,7 +92,9 @@ CHOICE_LABELS = {
     'pearl_rows': {'auto': 'auto: outside the border',
                    'both': 'inside and outside the border', 'inner': 'inside only',
                    'outer': 'outside only', 'none': 'no pearls'},
-    'crewel_flow': {'colours': 'colour borders', 'lines': 'lines of the drawing too'},
+    'crewel_flow': {'colours': 'colour borders', 'lines': 'lines of the drawing too',
+                    'across': 'across every part between the lines'},
+    'crewel_leaves': {'off': 'like the rest', 'fishbone': 'fishbone'},
     'crewel_pattern': {'auto': 'auto: a different filling for each large area, seeding for small ones',
                        'trellis': 'trellis (tied with crosses) everywhere it fits',
                        'lattice': 'lattice tied with French knots everywhere it fits',
@@ -308,6 +310,12 @@ LABELS = {
     'crewel_rows': ('Rows apart, mm', 'Distance between the rows of long-and-short: smaller is denser, more stitches'),
     'crewel_fuzz': ('Feathered edge, mm', 'The rows may end up to this far outside the design, at random, so the edge '
                     'against the fabric looks feathered, like leaves in shop designs. 0: a clean edge'),
+    'crewel_stitch': ('Longest stitch, mm', '5.5: long-and-short of 2-5.5 mm; another value: even stitches of that '
+                      'length to 1 mm shorter'),
+    'crewel_tatami': ('Tatami texture', 'Stitches of one length, the needle points of neighbouring rows a third of '
+                      'a stitch apart: an even brick texture'),
+    'crewel_leaves': ('Leaves', 'Fishbone: leaves (shapes with a line down the middle) get stitches slanting from '
+                      'both edges to the vein, towards the tip'),
     'crewel_outer': ('Sew the line round the outside', 'With "Outline in the colour of its area": off leaves out the '
                      'lines round the outside of the design, so its edge is the stitches themselves'),
     # a la Jacobean mode (jacobean.py)
