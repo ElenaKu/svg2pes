@@ -176,7 +176,8 @@ class Store:
 
 
 def thread_brand(pes):
-    """the --threads brand the batch wrote into a PES (its thread list), 'design' when none"""
+    """the --threads brand the batch wrote into a PES (its thread list); Madeira Polyneon when none
+    (a pack for sale names real threads)"""
     if not pes:
         return 'madeira-polyneon'
     try:
@@ -187,7 +188,7 @@ def thread_brand(pes):
             for key, (_, brand, chart) in threads.BRANDS.items():
                 if th.brand == brand and th.chart == chart:
                     return key
-        return 'design'
+        return 'madeira-polyneon'
     except Exception:
         return 'madeira-polyneon'
 
@@ -200,7 +201,7 @@ def cf_choices():
         import pesio
         import threads
         return dict(hoops=CF_HOOPS, default_hoops=CF_DEFAULT_HOOPS, formats=list(pesio.FORMATS),
-                    default_formats=list(cfpack.DEFAULT_FORMATS), threads=list(threads.CHOICES), fabrics=FABRICS)
+                    default_formats=list(cfpack.DEFAULT_FORMATS), threads=list(threads.BRANDS), fabrics=FABRICS)
     except Exception as e:          # an svg2pes too old for packs
         return dict(error=f'Creative Fabrica packs need cfpack.py ({e})')
 

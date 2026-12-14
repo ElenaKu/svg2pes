@@ -65,6 +65,10 @@ MODE_WORDS = {
 }
 
 
+# a pack for sale names real threads: a design made with --threads design (exact colours, no numbers)
+# gets the nearest Madeira Polyneon 40 threads, with their numbers and names (Elena 2026-12)
+PACK_THREADS = 'madeira-polyneon'
+
 OPTION_DESTS = ('cf_pack', 'cf_formats', 'cf_title')    # command line only, not converter options
 
 
@@ -322,23 +326,32 @@ def draw_design(info, px_per_mm, pes=None, fabric=FABRIC):
     return out.resize((W // ss, H // ss), Image.LANCZOS)
 
 
+PREVIEW_PPMM = 14      # handfill.preview draws at 14 px per mm: drawn there, then scaled to the picture
+
+
 def _draw_flat(info, px_per_mm, ss=3):
-    """the design drawn as the --preview pictures draw it (handfill.preview): every stitch a 0.3 mm
-    line in its thread colour with a darker edge, no shadow; RGBA, transparent around it"""
-    s = px_per_mm * ss
-    pad = 6 * ss
+    """the design drawn exactly as the --preview pictures draw it (handfill.preview: 14 px per mm,
+    every stitch a 0.3 mm line, darker edge first, its colour on top, stitch by stitch), then scaled
+    to px_per_mm. RGBA, transparent around it"""
+    s = PREVIEW_PPMM
+    pad = 6
     W, H = int(info['w'] * s) + 2 * pad, int(info['h'] * s) + 2 * pad
     img = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    thick = max(1, int(round(0.3 * s)))
+    # 0.3 mm as in the preview, but never thinner than 3 px in the picture: scaled down, the
+    # preview's lines would look faint
+    thick = max(int(round(0.3 * s)), int(round(3.0 * s / px_per_mm)))
     for col, pts in info['blocks']:
-        if len(pts) < 2:
-            continue
         rgb = info['threads'][col]['rgb']
+        dark, inner = _shade(rgb, 0.72) + (255,), rgb + (255,)
         xy = [(pad + x * s, pad + y * s) for x, y in pts]
-        d.line(xy, fill=_shade(rgb, 0.72) + (255,), width=thick + ss, joint='curve')
-        d.line(xy, fill=rgb + (255,), width=max(1, thick - ss // 2), joint='curve')
-    return img.resize((W // ss, H // ss), Image.LANCZOS)
+        for a, b in zip(xy, xy[1:]):
+            d.line([a, b], fill=dark, width=thick)
+            d.line([a, b], fill=inner, width=max(1, thick // 2))
+    k = px_per_mm / s
+    if abs(k - 1) > 1e-3:
+        img = img.resize((max(1, int(round(W * k))), max(1, int(round(H * k)))), Image.LANCZOS)
+    return img
 
 
 def _paste_centre(canvas, img, box):
@@ -665,6 +678,8 @@ def convert_for_hoops(path, options, hoops, convert, progress=None):
     if opts.get('hoopings') or opts.get('tiles'):
         raise ValueError('A Creative Fabrica pack is made of single-hoop designs: '
                          'switch off several hoopings / separate squares')
+    if opts.get('threads') in (None, '', 'design'):
+        opts['threads'] = PACK_THREADS
     size = float(opts.pop('size', None) or 95.0)
     probe = None                                     # (size, bbox) of the last conversion
     out = []
