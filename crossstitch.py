@@ -12,10 +12,9 @@ How the thread runs (the structure of a classic machine cross-stitch file):
     "/" is sewn as three full diagonal stitches and the top leg "\\" as three
     more, so every arm looks like a 3-strand floss; the fourth pass is the
     thread travelling on to the next cross;
-  * every cross reaches --cross-overlap mm past its cell on each side, so the
-    crosses overlap their neighbours a little and the fabric pulling in under
-    the stitches does not open bare lines along the cell edges (each cross has
-    its own needle holes, 2 x overlap apart from the neighbours' holes);
+  * all crosses, of every colour, are sewn exactly on one grid: neighbouring
+    crosses share their corner holes and the three passes of a leg go into the
+    same holes (--cross-overlap / --cross-spread can move them apart instead);
     --cross-underlay adds a "+" under every cross for the bare spots at the
     middles of the cell edges;
   * crosses of one colour that touch (share an edge or a corner) are sewn in
@@ -77,17 +76,18 @@ def add_arguments(ap):
                    help='times every arm of a cross is covered: auto = by cross size (default): crosses of '
                         '2 mm and more are bold, smaller ones light, so small holes are not punched over and over; '
                         '4 = each arm sewn 3x plus one pass of the travelling thread, bold like floss; 2 = light, each arm once')
-    g.add_argument('--cross-overlap', type=float, default=0.2,
+    g.add_argument('--cross-overlap', type=float, default=0.0,
                    help='bold crosses (see --cross-passes; light crosses are sewn exactly on the grid, in shared '
                         'holes, with no tiny steps between crosses): '
                         'every cross reaches this far, mm, past its grid cell on each side, so neighbouring '
                         'crosses overlap: the fabric pulls in under dense stitching and without overlap thin '
                         'bare lines open along the cell edges. Also gives the four crosses around a grid corner '
-                        'four needle holes instead of one shared, much punched hole (default 0.2; 0 = off)')
-    g.add_argument('--cross-spread', type=float, default=0.3,
+                        'four needle holes instead of one shared, much punched hole (default 0 = off: neighbouring '
+                        'crosses share their corner holes, all on one grid; 0.2 = the old look)')
+    g.add_argument('--cross-spread', type=float, default=0.0,
                    help='bold crosses: the three passes of each leg lie side by side this far apart, mm, instead '
                         'of in the same holes, so every leg is wider (like floss strands) and covers more fabric. '
-                        'Legs about 1 mm wide; at most 1/5 of the cross size (default 0.3; 0 = crisp thin legs, all passes in the same holes)')
+                        'Legs about 1 mm wide; at most 1/5 of the cross size (default 0 = crisp legs, all passes in the same holes; 0.3 = the old look)')
     g.add_argument('--cross-underlay', action=argparse.BooleanOptionalAction, default=False,
                    help='sew a small "+" under every cross (edge middle to edge middle, in the same colour, only '
                         'towards neighbours of the same colour): an "x" leaves the fabric bare at the middles of '
