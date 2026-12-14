@@ -38,7 +38,8 @@ import outlines
 STEP = 0.25        # mm between colour samples along a line
 REACH = 0.8        # mm: a sample takes the most common colour within this distance
 MIN_RUN = 3.0      # mm: shorter pieces of one colour along a line take the colour of their neighbour
-DARKER_L = 18.0    # --outline-match darker: this much lower Lab lightness (0..100)
+DARKER_L = 18.0
+OUTER_REACH = 1.0  # mm: with outline_skip_outer, line samples this close to the bare fabric are not sewn    # --outline-match darker: this much lower Lab lightness (0..100)
 
 
 def add_arguments(g):
@@ -281,11 +282,21 @@ def build(args, rgb, mask_f, palette_hex, cuts=0, rank=None, hides=None, starts=
     else:
         lbl = _latest(lbl, rank, r)
 
+    k = len(palette_hex)
+    if getattr(args, 'outline_skip_outer', False):
+        # lines round the outside of the design are left out: they take an extra label, dropped
+        bare, _ = ndi.label(~mask_f)
+        edge = set(np.unique(np.concatenate([bare[0], bare[-1], bare[:, 0], bare[:, -1]]).tolist())) - {0}
+        fabric = np.isin(bare, list(edge))         # the fabric round the design (not holes in it)
+        outer = ndi.distance_transform_edt(~fabric) <= OUTER_REACH * ppmm_l
+        lbl = np.where(outer, k, lbl)
+
     def colour_at(x, y):
         r = min(max(int(round(y * ppmm_l)), 0), lbl.shape[0] - 1)
         c = min(max(int(round(x * ppmm_l)), 0), lbl.shape[1] - 1)
         return int(lbl[r, c])
-    parts = split_by_colour(g['G'], colour_at, len(palette_hex))
+    parts = split_by_colour(g['G'], colour_at, k + 1)
+    parts.pop(k, None)
     # colours whose outlines share one thread: sewn together in one go, at the colour given
     for c, t in (getattr(args, 'outline_merge', None) or {}).items():
         if t != c and c in parts and t in parts:
@@ -349,7 +360,8 @@ def append(args, pat, sp, ti, stats, rgb, mask_f, cuts=0):
             seen.append(h)
     a = argparse.Namespace(**vars(args))
     hides = None
-    if getattr(args, 'outline_match', '') == 'darker' and getattr(args, 'cross_grid', None) is not None:
+    cross = getattr(args, 'cross_grid', None) is not None
+    if getattr(args, 'outline_match', '') == 'darker' and (cross or getattr(args, 'outline_reuse', False)):
         # cross-outline: the darker outlines after all the crosses (stop the machine there to leave
         # them out). A thread of the design that is a close darker shade is used again, alike new
         # shades are one thread, colours sharing a thread are sewn in one go. Nothing is sewn later
@@ -360,7 +372,8 @@ def append(args, pat, sp, ti, stats, rgb, mask_f, cuts=0):
             first.setdefault(shade[h], c)
         a.outline_shades = shade
         a.outline_merge = {c: first[shade[h]] for c, h in enumerate(seen)}
-        hides = {c: (lambda a_, b_: None) for c in range(len(seen))}
+        if cross:
+            hides = {c: (lambda a_, b_: None) for c in range(len(seen))}
         stats['cross_threads'] = len(seen)
         stats['outline_threads'] = len(set(shade.values()))
         stats['outline_threads_new'] = new_threads(shade, seen)

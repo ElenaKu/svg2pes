@@ -108,7 +108,7 @@ def fit_size(args, src, hoop):
     import layers
     field = sorted(parse_hoop(hoop), reverse=True)
     polys = []
-    for name in layers.needed_layers(args.mode, args.layer, args.fills_layer):
+    for name in layers.needed_layers(args.mode, args.layer, args.fills_layer, getattr(args, 'outline_match', 'off')):
         if name == args.fills_layer:
             polys += [p for _, ps in handfill.fill_groups(src, name) for p in ps]
         else:
@@ -727,7 +727,7 @@ def split_svg(args, src):
     field = parse_hoop(args.hoop)
     margin = float(args.hoop_margin)
     ov = max(0.0, float(args.hoop_overlap))
-    need = layers.needed_layers(args.mode, args.layer, args.fills_layer)
+    need = layers.needed_layers(args.mode, args.layer, args.fills_layer, getattr(args, 'outline_match', 'off'))
     wants_outline = args.mode in ('outlines', 'both') or (args.mode == 'crewel' and args.crewel_outline)
     groups = handfill.fill_groups(src, args.fills_layer) if args.fills_layer in need else []
     opolys = []
@@ -853,7 +853,7 @@ def split(args):
                                   blends=d['blends'])
         info['chart'] = [int(d['chart']['width']), int(d['chart']['height'])]
     else:
-        src, notes, tmp = layers.prepare(args.input, layers.needed_layers(args.mode, args.layer, args.fills_layer),
+        src, notes, tmp = layers.prepare(args.input, layers.needed_layers(args.mode, args.layer, args.fills_layer, getattr(args, 'outline_match', 'off')),
                                          args.outline_source)
         try:
             if args.mode in CROSS_MODES:

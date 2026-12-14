@@ -92,6 +92,7 @@ CHOICE_LABELS = {
     'pearl_rows': {'auto': 'auto: outside the border',
                    'both': 'inside and outside the border', 'inner': 'inside only',
                    'outer': 'outside only', 'none': 'no pearls'},
+    'crewel_flow': {'colours': 'colour borders', 'lines': 'lines of the drawing too'},
     'crewel_pattern': {'auto': 'auto: a different filling for each large area, seeding for small ones',
                        'trellis': 'trellis (tied with crosses) everywhere it fits',
                        'lattice': 'lattice tied with French knots everywhere it fits',
@@ -300,6 +301,15 @@ LABELS = {
                        'middle-sized ones seeding (fillings from Jacobean crewel work)'),
     'crewel_outline': ('Sew the outlines in stem stitch', 'Only when the SVG has an "outlines" layer; '
                        'without one the dark lines are sewn as a fill colour'),
+    'crewel_flow': ('Stitch direction follows', 'Colour borders: the stitches run along the borders of the colour '
+                    'areas. Lines too: also along the lines of the drawing, so they run along the ribs of a pumpkin '
+                    'and from end to end of every part between the lines (the Textured fill style)'),
+    'crewel_knots': ('French knots in small round areas', 'Off: small round areas get stitches along the form too'),
+    'crewel_rows': ('Rows apart, mm', 'Distance between the rows of long-and-short: smaller is denser, more stitches'),
+    'crewel_fuzz': ('Feathered edge, mm', 'The rows may end up to this far outside the design, at random, so the edge '
+                    'against the fabric looks feathered, like leaves in shop designs. 0: a clean edge'),
+    'crewel_outer': ('Sew the line round the outside', 'With "Outline in the colour of its area": off leaves out the '
+                     'lines round the outside of the design, so its edge is the stitches themselves'),
     # a la Jacobean mode (jacobean.py)
     'jacobean_colors': ('Thread colours', 'Similar shades are merged into this many fill colours'),
     'jacobean_by': ('One filling per', 'Colour: all areas of one thread colour are sewn in the same filling and '
@@ -392,7 +402,7 @@ def _modes(dest):
     if dest == 'outline_color':
         return ['both', 'cross-outline', 'cross-lines', 'botanical'] + extra
     if dest == 'outline_match':
-        return ['both', 'cross-outline']
+        return ['both', 'cross-outline', 'crewel']
     if dest == 'under_lines':
         return ['handfill']                             # 'both' sews the outlines on top anyway
     if dest == 'chart_style':

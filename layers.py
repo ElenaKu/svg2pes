@@ -501,7 +501,9 @@ def reorganize(svg_path, out_path, outline_source='auto'):
     return notes
 
 
-def needed_layers(mode, layer, fills_layer):
+def needed_layers(mode, layer, fills_layer, outline_match='off'):
+    if mode == 'crewel' and (outline_match or 'off') != 'off':
+        return [fills_layer, layer]       # lines in the colours of their areas (the Textured fill style)
     return {'handfill': [fills_layer], 'cross': [fills_layer], 'crewel': [fills_layer], 'jacobean': [fills_layer, layer], 'cross-outline': [fills_layer, layer], 'both': [fills_layer, layer], 'lace': [fills_layer, layer], 'botanical': [fills_layer, layer]}.get(mode, [layer])
 
 

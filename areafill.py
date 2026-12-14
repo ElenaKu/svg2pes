@@ -4,7 +4,10 @@ areafill.py - the decorative fillings a chosen area can be sewn in (areas.py, op
 
   hand-stitch look  fluffy (ragged random satin over a light base), hand-satin,
                     hand-longshort, hatch, cross-hatch: the rows of the hand-style
-                    colour fill (handfill.hatch_color), along the length of each piece
+                    colour fill (handfill.hatch_color), along the length of each piece;
+                    textured: the fill of the "Textured fill" style (crewel.py with
+                    --crewel-flow lines): dense curved rows from end to end of each
+                    piece, random stitch lengths, feathered edge
   Jacobean          every filling of --mode jacobean (jacobean.FILLERS): long-and-short
                     that follows the shape, stem rows, French knots, scattered knots,
                     seeding, brick, trellis, lattice with knots, triangle net, laid and
@@ -36,6 +39,8 @@ FILLINGS = {
     'fluffy': ('Fluffy', 'hand', 'Fluffy satin with ragged fur-like edges over a light base (like the Fluffy style)'),
     'hand-satin': ('Hand satin', 'hand', 'Even rows of long satin, like satin stitch by hand'),
     'hand-longshort': ('Long-and-short rows', 'hand', 'Straight rows of long and short stitches, like hand shading'),
+    'textured': ('Textured fill', 'hand', 'Dense long stitches from end to end of each piece, feathered at the edge '
+                 '(like the Textured fill style)'),
     'hatch': ('Hatching', 'hand', 'Sparse light rows, like a pencil sketch'),
     'cross-hatch': ('Cross-hatching', 'hand', 'Two layers of sparse rows that cross, like a sketch'),
     'long-and-short': ('Long-and-short (follows the shape)', 'jacobean', 'Crewel long-and-short that follows the form'),
@@ -61,9 +66,11 @@ FILLINGS = {
 }
 GROUPS = {'hand': 'Hand-stitch look', 'jacobean': 'Jacobean fillings', 'lace': 'Lace', 'cross': 'Cross stitch'}
 # fillings that cover the area (travel under them hides); the others show the fabric
-COVER = {'fluffy', 'hand-satin', 'hand-longshort', 'long-and-short', 'stem-rows', 'cross'}
+COVER = {'fluffy', 'hand-satin', 'hand-longshort', 'textured', 'long-and-short', 'stem-rows', 'cross'}
 HAND = {'fluffy': ('satin', 'strong'), 'hand-satin': ('satin', None), 'hand-longshort': ('longshort', None),
         'hatch': ('hatch', None), 'cross-hatch': ('hatch', None)}
+TEXTURED_ROWS = 0.36            # textured: mm between rows (as the Textured fill style)
+TEXTURED_FUZZ = 0.6             # textured: rows end up to this far outside the piece (feathered edge)
 CROSS_HATCH_TURN = 75.0          # degrees between the two layers of cross-hatching (as in botanical.py)
 
 
@@ -144,6 +151,9 @@ def _jacobean(style, parts, cur, opts, hide=None):
     import crewel
     import jacobean
     cover = style in COVER
+    textured = style == 'textured'
+    if textured:
+        style = 'long-and-short'
     wmin, amin = jacobean.STITCHES[style][1], jacobean.STITCHES[style][3]
     # pieces too small or thin for the pattern (a trellis needs room for a few squares) get satin
     m, origin = _raster(parts)
@@ -162,9 +172,18 @@ def _jacobean(style, parts, cur, opts, hide=None):
             mw |= mp
         lab, n = ndi.label(mw)
         T = crewel.flow_field(np.where(mw, lab, -1), PPMM)
+        if textured:
+            T = crewel.part_axes(T, np.where(mw, lab, -1), np.zeros(m.shape, bool), PPMM)
         ctx = dict(F=crewel.Field(T, PPMM), ppmm=PPMM, rng=rng, ink=np.zeros(m.shape, bool))
         lines, tops = [], []
         for i in range(1, n + 1):
+            if textured:
+                pm = lab == i
+                band = ndi.distance_transform_edt(~pm) <= TEXTURED_FUZZ * PPMM
+                lines += [[tuple(q) for q in crewel.cut(P, rng)] for P in
+                          crewel.streamlines(pm, band, ctx['F'], PPMM, rng, d_sep=TEXTURED_ROWS,
+                                             overshoot=TEXTURED_FUZZ)]
+                continue
             if style == 'brick':      # level rows or rows along the piece: the one that fits more bricks
                 ln, tp = max(_brick(lab == i, ctx), jacobean.FILLERS[style](lab == i, ctx), key=lambda r: len(r[0]))
             else:
@@ -468,6 +487,8 @@ def sew(style, parts, cur, opts, hide=None):
     group = FILLINGS[style][1]
     if style in HAND:
         return _hand(style, parts, cur, opts, hide)
+    if style == 'textured':
+        return _jacobean(style, parts, cur, opts, hide)
     if group == 'jacobean':
         return _jacobean(style, parts, cur, opts, hide)
     if group == 'lace':
