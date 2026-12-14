@@ -136,7 +136,6 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 #styles button.pic[aria-checked=true] { border-color: var(--accent); }
 #styles button.pic[aria-checked=true] span { background: var(--accent); color: var(--accent-ink); }
 #styles button[aria-checked=true] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
-#moreVar { margin-top: 8px; }
 #allGrid, #varGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 8px; }
 #allGrid button, #varGrid button { padding: 0; overflow: hidden; text-align: center; background: #fff; color: #1d1b19; border-width: 2px; }
 #allGrid button img, #varGrid button img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--canvas); }
@@ -290,8 +289,6 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <button class="small" type="button" id="editUndo" style="display:none" title="Go back to the file as it was uploaded">Use original</button>
       </div>
       <button class="primary" id="go" disabled>Convert</button>
-      <button class="small" type="button" id="moreVar" hidden
-        title="Convert again with another choice of fillings for the colours: every press gives a new variant">↻ More variants</button>
       <div class="hint" id="loadState" style="display:none" role="status"></div>
       <div class="hint" id="keepNote" hidden><span id="keepText"></span>
         <button class="small" type="button" id="keepRestore" hidden>Bring it back</button>
@@ -357,6 +354,8 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <label><input type="checkbox" id="showSrc"> source</label>
         <button class="small" id="tapBtn" type="button" style="display:none" aria-pressed="false"
           title="Tap areas of the embroidery and give them their own stitch style: appliqué, satin or tatami">✎ Stitch styles</button>
+        <button class="small" type="button" id="moreVar" hidden
+          title="Convert again with another choice of fillings for the colours: every press gives a new variant">↻ More variants</button>
         <span class="spacer"></span>
         <button class="small" id="fit" title="Mouse wheel: zoom, drag: pan">Fit</button>
       </div>
