@@ -267,6 +267,9 @@ LABELS = {
                          'highlight); sew: all of them'),
     'cross_spread': ('Wider legs, mm', 'Bold crosses: the three passes of each leg lie side by side this far '
                      'apart, so less fabric shows (at most 1/5 of the cross size). 0: all passes in the same holes'),
+    'cross_order': ('Cross order', 'Rows: row by row, the "/" legs along a row and straight back along it the "\\" '
+                    'legs on top, like hand cross-stitch: the fabric is pulled evenly and the crosses keep to the grid. '
+                    'Cells: each cross finished before the next'),
     'cross_underlay': ('Underlay "+" under every cross', 'A small plus in the same colour under each cross covers the '
                        'fabric left bare at the middles of the cell edges. About 45% more stitches'),
     'cross_cover': ('Cross when cell is filled at least', 'Share of a grid cell, 0..1, that must be coloured to get a cross'),
