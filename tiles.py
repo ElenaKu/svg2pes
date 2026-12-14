@@ -317,7 +317,7 @@ def split_svg(args, src):
     import handfill
     import layers
     smax, field, seam = side_max(args)
-    need = layers.needed_layers(args.mode, args.layer, args.fills_layer)
+    need = layers.needed_layers(args.mode, args.layer, args.fills_layer, getattr(args, 'outline_match', 'off'))
     wants_outline = args.mode in ('outlines', 'both') or (args.mode == 'crewel' and args.crewel_outline)
     groups = handfill.fill_groups(src, args.fills_layer) if args.fills_layer in need else []
     opolys = []
@@ -396,7 +396,7 @@ def split(args):
                                   blends=blends)
         info['chart'] = [int(d['chart']['width']), int(d['chart']['height'])]
     else:
-        src, notes, tmp = layers.prepare(args.input, layers.needed_layers(args.mode, args.layer, args.fills_layer),
+        src, notes, tmp = layers.prepare(args.input, layers.needed_layers(args.mode, args.layer, args.fills_layer, getattr(args, 'outline_match', 'off')),
                                          args.outline_source)
         try:
             if args.mode in hooping.CROSS_MODES:

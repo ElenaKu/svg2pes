@@ -819,3 +819,27 @@ def test_cf_pack_names_madeira_threads_for_a_design_without_brand():
     with pytest.raises(ValueError):
         cfpack.convert_for_hoops('x.svg', dict(threads='design'), ['4x4'], convert)
     assert seen == ['madeira-polyneon']
+
+
+def test_textured_style():
+    """--style textured: stitches along the parts between the lines, the inner lines in darker shades
+    of their areas (no black thread), no line round the outside, within the trim budget"""
+    import common
+    import crewel
+    import numpy as np
+    import svg2pes
+    svg = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
+    r = svg2pes.convert(svg, style='textured')
+    st = r['stats']
+    assert r['pes'][:4] == b'#PES' and st['trims'] <= 10
+    lines = [p for p in st['palette'] if p.get('outline')]
+    areas = [p for p in st['palette'] if not p.get('outline') and not p.get('base')]
+    assert lines and areas
+    L = lambda h: common.rgb_to_lab([common.parse_hex(h)])[0][0]
+    assert all(L(p['hex']) > 5 for p in lines)          # no black outline thread
+    assert min(L(p['hex']) for p in lines) < min(L(p['hex']) for p in areas)
+    # in a long part away from its edges the stitches turn to the part's long axis
+    cl = np.full((80, 40), -1); cl[5:75, 5:35] = 0
+    T = np.zeros(cl.shape + (2,)); T[..., 1] = 1.0                 # field: across the part
+    T2 = crewel.part_axes(T, cl, np.zeros(cl.shape, bool), 4)
+    assert abs(T2[40, 20, 0]) > 0.9                                # now along it (vertical)

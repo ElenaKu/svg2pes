@@ -64,6 +64,14 @@ STYLES = [
          about='Long-and-short stitches following the shapes, French knots in round centres, '
                'stem-stitch outlines. Takes a minute or two.',
          options=dict(mode='crewel', base='light')),
+    dict(id='textured', kind='svg', name='Textured fill, darker ribs',
+         about='Like shop-bought autumn pumpkin designs: dense long stitches of random length that run from end to '
+               'end of every part between the lines (along the ribs of a pumpkin, along the veins of a leaf), so the '
+               'thread texture shows; the lines inside as tapered satin in a darker shade of the colour they lie '
+               'on; no line round the outside, the edge is the stitches themselves, feathered.',
+         options=dict(mode='crewel', base='light', crewel_flow='lines', crewel_knots=False, crewel_pattern='none',
+                      crewel_rows=0.36, crewel_fuzz=0.6, outline_match='darker', crewel_outer=False,
+                      line='taper', line_width=0.8)),
     dict(id='jacobean', kind='svg', name='À la Jacobean',
          about='Every thread colour in its own filling (trellis, seeding, brick, waves, knots...): '
                'all areas of one colour look the same, the colours differ. Satin outlines.',

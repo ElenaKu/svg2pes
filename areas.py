@@ -290,7 +290,7 @@ def frame_bbox(svg_path, mode, opts, extra):
     """SVG-unit frame (x0, y0, x1, y1) of the whole drawing as the mode frames it: the
     outlines layer for the outline modes, else the fills and outlines; plus the areas"""
     import layers
-    src, _, tmp = layers.prepare(svg_path, layers.needed_layers(mode, opts['layer'], opts['fills_layer']),
+    src, _, tmp = layers.prepare(svg_path, layers.needed_layers(mode, opts['layer'], opts['fills_layer'], opts.get('outline_match')),
                                  opts['outline_source'])
     try:
         return _frame_bbox(src, mode, opts, extra)

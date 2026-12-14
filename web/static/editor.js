@@ -23,6 +23,7 @@ const STYLES = {
   fluffy: ['Fluffy', 'Fluffy satin with ragged fur-like edges over a light base, along the length of each piece (like the Fluffy style)', '#ad1457', 'hand'],
   'hand-satin': ['Hand satin', 'Even rows of long satin along each piece, like satin stitch by hand', '#ad1457', 'hand'],
   'hand-longshort': ['Long-and-short rows', 'Straight rows of long and short stitches, like hand shading', '#ad1457', 'hand'],
+  textured: ['Textured fill', 'Dense long stitches from end to end of each piece, feathered at the edge (like the Textured fill style)', '#ad1457', 'hand'],
   hatch: ['Hatching', 'Sparse light rows, like a pencil sketch', '#ad1457', 'hand'],
   'cross-hatch': ['Cross-hatching', 'Two layers of sparse rows that cross, like the Sketch styles', '#ad1457', 'hand'],
   'long-and-short': ['Long-and-short (follows the shape)', 'Crewel long-and-short that follows the form', '#6d4c41', 'jacobean'],

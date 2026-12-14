@@ -33,6 +33,12 @@ What it does with an SVG that has a `fills` layer (and optionally `outlines`):
   base (optional)  --base light|dense sews even rows along the same field first,
                    under the long-and-short (same thread, or --base-tone shade).
   outlines         the outlines layer on top in stem stitch (--line stem).
+  textured         (--style textured) --crewel-flow lines: the drawing's lines steer the
+                   direction too and inside a long part between lines the stitches turn to
+                   its long axis (part_axes), so they run along pumpkin ribs; --outline-match
+                   darker sews the lines in a deeper shade of their area (the black of the
+                   line art is then no fill colour), --no-crewel-outer leaves out the line
+                   round the outside, --crewel-fuzz feathers the edge.
   few trims        travel between pieces runs under colours sewn later, under
                    the outlines and over not-yet-sewn parts of its own colour;
                    at most 3 mm may show on top. Spots of the colour sewn last
@@ -77,9 +83,11 @@ PATTERN_CHOICES = ('auto', 'trellis', 'lattice', 'brick', 'seeding', 'none')
 LARGE_PATTERNS = ('trellis', 'lattice', 'brick')   # auto: large plain areas take these in turn
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
-OPTION_DESTS = ('crewel_colors', 'crewel_outline', 'crewel_pattern')
+OPTION_DESTS = ('crewel_colors', 'crewel_outline', 'crewel_pattern', 'crewel_flow', 'crewel_knots', 'crewel_fuzz',
+                'crewel_outer', 'crewel_rows')
 # options of other modes that this mode uses too
-SHARED_DESTS = ('fills_layer', 'layer', 'seed', 'outline_color', 'base', 'base_tone', 'base_spacing', 'base_inset')
+SHARED_DESTS = ('fills_layer', 'layer', 'seed', 'outline_color', 'outline_match', 'base', 'base_tone', 'base_spacing',
+                'base_inset')
 
 
 def add_arguments(ap):
@@ -94,18 +102,37 @@ def add_arguments(ap):
                         'none = long-and-short everywhere')
     g.add_argument('--no-crewel-outline', dest='crewel_outline', action='store_false',
                    help='crewel mode: do not sew the outlines layer in stem stitch on top')
+    g.add_argument('--crewel-flow', choices=['colours', 'lines'], default='colours',
+                   help='what the stitch direction follows: colours = the borders of the colour areas (default); '
+                        'lines = the lines of the drawing too, so the stitches run along the ribs of a pumpkin and '
+                        'the veins of a leaf (the "Textured fill" style)')
+    g.add_argument('--no-crewel-knots', dest='crewel_knots', action='store_false',
+                   help='crewel mode: small round areas get stitches along the form too, no French knots')
+    g.add_argument('--no-crewel-outer', dest='crewel_outer', action='store_false',
+                   help='crewel mode with --outline-match: the lines round the outside of the design are not sewn, '
+                        'the edge of the stitches is the edge of the design (only the lines inside it are sewn)')
+    g.add_argument('--crewel-rows', type=float, default=ROW_SPACING,
+                   help=f'crewel mode: mm between the rows of long-and-short (default {ROW_SPACING}); '
+                        'smaller = denser, more stitches')
+    g.add_argument('--crewel-fuzz', type=float, default=0.0,
+                   help='crewel mode: the stitch rows may end up to this many mm outside the design, at random, '
+                        'so the edge against the fabric is feathered (leaves); 0 = clean edge (default)')
     return ap
 
 
 # ----------------------------------------------------------------------------
 # 1. direction field
 # ----------------------------------------------------------------------------
-def flow_field(cl, ppmm, s_small=2.0, s_large=7.0):
-    """unit stitch direction (ty, tx) per pixel from the colour label map cl"""
+def flow_field(cl, ppmm, s_small=2.0, s_large=7.0, lines=None):
+    """unit stitch direction (ty, tx) per pixel from the colour label map cl; lines (a mask of
+    the drawing's lines) given, their edges steer the direction too"""
     classes = [-1] + sorted(set(np.unique(cl).tolist()) - {-1})
     Jxx = np.zeros(cl.shape); Jxy = np.zeros(cl.shape); Jyy = np.zeros(cl.shape)
-    for c in classes:
-        f = ndi.gaussian_filter((cl == c).astype(float), 0.5 * ppmm)
+    masks = [(cl == c) for c in classes]
+    if lines is not None and lines.any():
+        masks = [m & ~lines for m in masks] + [lines]
+    for mk in masks:
+        f = ndi.gaussian_filter(mk.astype(float), 0.5 * ppmm)
         gy, gx = np.gradient(f)
         Jxx += gx * gx; Jxy += gx * gy; Jyy += gy * gy
 
@@ -118,6 +145,36 @@ def flow_field(cl, ppmm, s_small=2.0, s_large=7.0):
     a = a / ns + 0.25 * A / nl; b = b / ns + 0.25 * B / nl; d = d / ns + 0.25 * D / nl
     theta = 0.5 * np.arctan2(2 * b, a - d)          # orientation of the colour gradient
     return np.stack([np.cos(theta), -np.sin(theta)], -1)   # along the borders
+
+
+def part_axes(T, cl, lines, ppmm, min_area=20.0, min_elong=1.4, edge=0.5, ramp=3.0, most=0.85, close=1.2):
+    """--crewel-flow lines: inside a long part between the lines (a rib of a pumpkin, a stem) the
+    stitches turn to the part's long axis away from its edges, so they run from end to end of the
+    part as in machine-embroidered pumpkins, not round in circles; near the edges they follow the
+    lines (the field T)"""
+    # lines grown by `close` mm so a rib that stops short of the outline still splits the shape
+    near = ndi.distance_transform_edt(~lines) <= close * ppmm if lines.any() else lines
+    parts = (cl >= 0) & ~near
+    Jxx = T[..., 1] ** 2; Jxy = T[..., 1] * T[..., 0]; Jyy = T[..., 0] ** 2
+    W = np.zeros(cl.shape); Ax = np.zeros(cl.shape); Ay = np.zeros(cl.shape)
+    for c in sorted(set(np.unique(cl[parts]).tolist())):
+        lab, n = ndi.label(parts & (cl == c))
+        for i, sl in enumerate(ndi.find_objects(lab), 1):
+            piece = lab[sl] == i
+            if piece.sum() < min_area * ppmm ** 2:
+                continue
+            ys, xs = np.nonzero(piece)
+            ev, evec = np.linalg.eigh(np.cov(np.vstack([xs, ys])) + 1e-9)
+            if math.sqrt(ev[1] / ev[0]) < min_elong:
+                continue
+            ax, ay = evec[:, 1]
+            d = ndi.distance_transform_edt(np.pad(piece, 1))[1:-1, 1:-1] / ppmm
+            w = np.clip((d - edge) / ramp, 0, 1) * most
+            W[sl][piece] = w[piece]; Ax[sl][piece] = ax; Ay[sl][piece] = ay
+    Jxx = (1 - W) * Jxx + W * Ax * Ax; Jxy = (1 - W) * Jxy + W * Ax * Ay; Jyy = (1 - W) * Jyy + W * Ay * Ay
+    Jxx, Jxy, Jyy = (ndi.gaussian_filter(a, 0.7 * ppmm) for a in (Jxx, Jxy, Jyy))
+    theta = 0.5 * np.arctan2(2 * Jxy, Jxx - Jyy)
+    return np.stack([np.sin(theta), np.cos(theta)], -1)
 
 
 class Field:
@@ -692,16 +749,38 @@ def build(args):
     if bbox is None:
         allp = np.vstack([p for _, ps in groups for p in ps] + (list(opolys) if opolys else []))
         bbox = (*allp.min(0), *allp.max(0))
+    match = getattr(args, 'outline_match', 'off') or 'off'
+    close_under = False
+    if opolys and match != 'off':
+        # the lines are sewn in the colours of their areas: the black of the line art (kept in the
+        # fills of a traced drawing) is no colour of its own, the areas round it grow in under it
+        ink = layers.ink_colours([g[0] for g in groups])
+        if ink and len(ink) < len({g[0] for g in groups}):
+            groups = [g for g in groups if g[0] not in ink]
+            close_under = True
     cl, palette, w_mm, h_mm, under = handfill.label_map(groups, args.size, ppmm, max(1, args.crewel_colors), getattr(args, 'crewel_min_area', None) or 6.0, 0.3,
-                                                        args.seed, bbox, opolys)
+                                                        args.seed, bbox, opolys, close_under=close_under)
     if under is None:
         under = np.zeros(cl.shape, bool)
     r = int(round(1.0 * ppmm))
     ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
     gap = (cv2.morphologyEx(np.pad((cl >= 0).astype(np.uint8), r), cv2.MORPH_CLOSE, ker)[r:-r, r:-r] > 0) & (cl < 0)
-    T = flow_field(cl, ppmm)
+    if getattr(args, 'crewel_flow', 'colours') == 'lines':
+        T = part_axes(flow_field(cl, ppmm, lines=under), cl, under, ppmm)
+    else:
+        T = flow_field(cl, ppmm)
     F = Field(T, ppmm)
     inside = cl >= 0
+    fuzz = max(0.0, float(getattr(args, 'crewel_fuzz', 0.0) or 0.0))
+    rows = float(getattr(args, 'crewel_rows', ROW_SPACING) or ROW_SPACING)
+    if rows < 0.25:
+        raise SystemExit('--crewel-rows must be >= 0.25 mm')
+    if fuzz > 0:
+        # feathered edge: rows may end in a band of bare fabric round the design
+        band = (ndi.distance_transform_edt(~inside) <= fuzz * ppmm) & ~inside
+        end_ok = inside | band
+    else:
+        end_ok = inside
     rng = np.random.default_rng(args.seed)
     order = sorted(range(len(palette)), key=lambda c: -common.rgb_to_lab(palette[c])[0][0])   # light to dark
     blocks = sew_blocks(cl, order, ppmm)
@@ -787,9 +866,13 @@ def build(args):
                     spots_done |= mj
                 if cj == c:
                     same_done |= mj
-        mlines, mknots = split_compact(m & ~open_all, ppmm)
+        if getattr(args, 'crewel_knots', True):
+            mlines, mknots = split_compact(m & ~open_all, ppmm)
+        else:
+            mlines, mknots = m & ~open_all, np.zeros_like(m)
         st = [[tuple(q) for q in cut(P, rng)]
-              for P in streamlines(mlines, inside & ~spots_done & ~open_all, F, ppmm, rng)] if mlines.any() else []
+              for P in streamlines(mlines, end_ok & ~spots_done & ~open_all, F, ppmm, rng,
+                                   d_sep=rows, overshoot=max(OVERSHOOT, fuzz))] if mlines.any() else []
         st += knots(mknots, ppmm, rng)
         laid, ties = trellis(m & open_m['trellis'], ppmm, rng)
         laid2, tops2 = lattice(m & open_m['lattice'], ppmm, rng)
@@ -874,7 +957,29 @@ def build(args):
     if not pal_hex:
         raise SystemExit('nothing to embroider in the fills layer')
 
-    if opolys:
+    if opolys and match != 'off':
+        # every piece of a line in (a deeper shade of) the thread of the area it lies in
+        import outlinecolour
+        o = svg2pes.default_options()
+        line = getattr(args, 'line', 'run')
+        o.update(line='stem' if line == 'run' else line, deco_step=2.5, bbox=bbox, pearl=0, size=args.size,
+                 layer=args.layer, outline_match=match, line_width=getattr(args, 'line_width', 1.0))
+        a2 = argparse.Namespace(input=svg, output=None, preview=None, no_preview=True, **o)
+        a2.outline_skip_outer = not getattr(args, 'crewel_outer', True)
+        a2.outline_reuse = True        # a darker thread of the design itself where one is close: fewer spools
+        stats['colors'] = stats['blocks']
+        stats['jumps'] = stats['trims']
+        rgb = _rgb(cl, palette)
+        # after all the areas, one block per thread (same: the area's own thread again)
+        cuts = max(0, args.max_trims - stats['trims']) if getattr(args, 'max_trims', 0) else 0
+        _, st_o = outlinecolour.append(a2, pat, sp, ti_, stats, rgb, cl >= 0, cuts)
+        while pat.stitches and (pat.stitches[-1][2] & pe.COMMAND_MASK) == pe.END:
+            pat.stitches.pop()
+        pal_hex[:] = [p_['hex'] for p_ in stats['palette']]
+        stats['outline_trims'] = st_o['trims']
+        stats['trims'] += st_o['trims']
+        stats['blocks'] = len(stats['palette'])
+    elif opolys:
         o = svg2pes.default_options()
         o.update(line='stem', deco_step=2.5, bbox=bbox, pearl=0, size=args.size, layer=args.layer)
         a2 = argparse.Namespace(input=svg, output=None, preview=None, no_preview=True, **o)

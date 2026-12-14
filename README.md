@@ -24,6 +24,7 @@ py presets.py                                            # list the styles and t
 | `fluffy` | Fluffy fill, chain outline: Dense fluffy satin colour with ragged fur-like edges, outlined in chain stitch; black areas in fluffy black satin. |
 | `colour-only` | Colour only, no outline: Soft long-and-short colour over a light base; the black lines and spots are covered by the colour around them. |
 | `crewel` | Crewel: Long-and-short stitches following the shapes, French knots in round centres, stem-stitch outlines. Takes a minute or two. |
+| `textured` | Textured fill, darker ribs: Like shop-bought autumn pumpkin designs: dense long stitches of random length that run from end to end of every part between the lines (along the ribs of a pumpkin, along the veins of a leaf), so the thread texture shows; the lines inside as tapered satin in a darker shade of the colour they lie on; no line round the outside, the edge is the stitches themselves, feathered. |
 | `jacobean` | À la Jacobean: Every thread colour in its own filling (trellis, seeding, brick, waves, knots...): all areas of one colour look the same, the colours differ. Satin outlines. |
 | `cross` | Cross-stitch: The colours as a grid of bold machine crosses, 2 mm each. |
 | `cross-big` | Big crosses: Machine cross-stitch with 3 mm crosses: bold and simple, quick to sew. |
@@ -115,6 +116,8 @@ py svg2pes.py flower.svg --mode jacobean
 py svg2pes.py flower.svg --mode jacobean --seed 4 --jacobean-outline stem
 py svg2pes.py flower.svg --mode jacobean --jacobean-by part
 ```
+
+`--mode crewel` also takes `--crewel-flow lines` (the stitches follow the lines of the drawing too, and turn to the long axis of every part between the lines: along the ribs of a pumpkin), `--no-crewel-knots`, `--crewel-rows` (mm between rows, default 0.42), `--crewel-fuzz` (rows may end up to this many mm outside the design: a feathered edge), `--outline-match same|darker` (the lines in the colour of their area, or a deeper shade; the black of a traced drawing is then no colour of its own, the areas grow in under it) and `--no-crewel-outer` (with `--outline-match`: the lines round the outside are left out). `--style textured` uses them all, with `--line taper`.
 
 The same `--base`, `--base-tone`, `--base-spacing` and `--base-inset` work in `--mode crewel`: the base rows follow the crewel direction field (no angle), even 2.5–3.5 mm stitches, no ragged overshoot; knots and open fillings get no base.
 
@@ -576,7 +579,7 @@ In the browser: load an SVG, choose the hoop and settings, view the preview and 
 - satin: across the narrow side of each area, with underlay; parts wider than `--satin-max` (7 mm) are sewn in tatami;
 - tatami: rows of short staggered stitches (`--density`, `--tatami-stitch`);
 - "More stitches…" (a list next to the buttons) has every decorative filling of the other modes, for chosen areas (`areafill.py`):
-  - hand-stitch look: `fluffy` (ragged random satin over a light base, like the Fluffy style), `hand-satin`, `hand-longshort`, `hatch`, `cross-hatch` (the rows of the Sketch styles); rows run along the length of each piece (pine needles, petals);
+  - hand-stitch look: `fluffy` (ragged random satin over a light base, like the Fluffy style), `hand-satin`, `hand-longshort`, `hatch`, `cross-hatch` (the rows of the Sketch styles); rows run along the length of each piece (pine needles, petals); `textured` (the fill of the Textured fill style: dense curved rows from end to end of each piece, random stitch lengths, feathered edge);
   - Jacobean fillings (`--mode jacobean`): `long-and-short` (follows the shape), `stem-rows`, `knots`, `dots`, `seeding`, `brick`, `trellis`, `lattice`, `triangles`, `laid`, `fishbone`, `chevron`, `waves`, `contour`; pieces too small or thin for an open pattern get satin;
   - lace (`--mode lace`): `lace-net` (the tied diamond net with a triple cord round its edge), `lace-beads` (edged with beads), `lace-satin` (edged with a narrow satin cord), `pearls` (rows of big and small pearls);
   - cross stitch: `cross` (2 mm grid, one grid for every area of the design, so the crosses of neighbouring areas line up), `half-cross` (one leg only, lighter);

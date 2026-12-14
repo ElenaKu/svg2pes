@@ -273,7 +273,7 @@ def convert(svg_path, **options):
         return res
     raster.FRAME.last = None
     src, notes, tmp = layers.prepare(svg_path, layers.needed_layers(opts['mode'], opts['layer'],
-                                                                    opts['fills_layer']),
+                                                                    opts['fills_layer'], opts.get('outline_match')),
                                      opts['outline_source'])
     try:
         import sketchprep
@@ -305,7 +305,8 @@ def convert(svg_path, **options):
 def prepare_layers(args):
     """CLI: reorganize the input SVG when a layer it needs is missing.
     Returns the temp file to delete afterwards (or None); args.input is updated."""
-    src, notes, tmp = layers.prepare(args.input, layers.needed_layers(args.mode, args.layer, args.fills_layer),
+    src, notes, tmp = layers.prepare(args.input, layers.needed_layers(args.mode, args.layer, args.fills_layer,
+                                                                             getattr(args, 'outline_match', 'off')),
                                      args.outline_source)
     for n in notes:
         print(f'layers: {n}')
