@@ -805,3 +805,17 @@ def test_cf_pack_pictures_can_look_like_the_previews():
         cfpack._look.value = 'realistic'
     with pytest.raises(ValueError):
         cfpack.build('x.svg', {}, look='photo')
+
+
+def test_cf_pack_names_madeira_threads_for_a_design_without_brand():
+    """a pack for sale always names real threads: --threads design becomes Madeira Polyneon"""
+    import cfpack
+    seen = []
+
+    def convert(path, **o):
+        seen.append(o.get('threads'))
+        raise ValueError('stop')
+    import pytest
+    with pytest.raises(ValueError):
+        cfpack.convert_for_hoops('x.svg', dict(threads='design'), ['4x4'], convert)
+    assert seen == ['madeira-polyneon']
