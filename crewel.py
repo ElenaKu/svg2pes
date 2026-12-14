@@ -78,6 +78,9 @@ KNOT_R = 0.8            # mm radius of an imitation French knot (stitches 1.3-1.
 KNOT_SPACING = 2.0      # mm between knot centres
 KNOT_HOLE_GAP = 0.35    # mm: a knot's needle holes keep this far from other knots' holes
 MAX_VISIBLE_TRAVEL = 3.0  # mm of travel on top of sewn work / bare fabric before a trim
+FISHBONE_ANGLE = 40.0  # --crewel-leaves fishbone: degrees between the stitches and the leaf's middle
+LEAF_ELONG, LEAF_AREA, LEAF_WIDTH = 1.6, 30.0, 4.0   # a leaf: this long for its width, mm2 and mm at least
+LEAF_ELONG_VEIN, LEAF_VEIN = 1.15, 0.45   # with a drawn vein: this long for its width, vein along this share
 ACROSS_MOST, ACROSS_RAMP = 0.9, 2.0   # --crewel-flow across: how far the rows turn across a part (share, over mm)
 
 PATTERN_CHOICES = ('auto', 'trellis', 'lattice', 'brick', 'seeding', 'none')
@@ -85,7 +88,7 @@ LARGE_PATTERNS = ('trellis', 'lattice', 'brick')   # auto: large plain areas tak
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('crewel_colors', 'crewel_outline', 'crewel_pattern', 'crewel_flow', 'crewel_knots', 'crewel_fuzz',
-                'crewel_outer', 'crewel_rows', 'crewel_stitch')
+                'crewel_outer', 'crewel_rows', 'crewel_stitch', 'crewel_tatami', 'crewel_leaves')
 # options of other modes that this mode uses too
 SHARED_DESTS = ('fills_layer', 'layer', 'seed', 'outline_color', 'outline_match', 'base', 'base_tone', 'base_spacing',
                 'base_inset')
@@ -120,6 +123,13 @@ def add_arguments(ap):
                    help=f'crewel mode: longest stitch, mm (default {STITCH_MAX}: stitches of {STITCH_MIN}-{STITCH_MAX} mm, '
                         'long-and-short); another value gives even stitches of that length to 1 mm shorter, '
                         'a regular texture like the lobes of a machine-embroidered pumpkin')
+    g.add_argument('--crewel-tatami', action='store_true',
+                   help='crewel mode: the rows cut into stitches of one length (--crewel-stitch) with the needle points '
+                        'of neighbouring rows shifted by a third of a stitch, as in tatami: an even brick texture '
+                        'instead of long-and-short')
+    g.add_argument('--crewel-leaves', choices=['off', 'fishbone'], default='off',
+                   help='crewel mode: fishbone = long, wide shapes of one colour (leaves) get fishbone: the stitches '
+                        'slant from both edges to the middle, towards the tip; off = like the rest (default)')
     g.add_argument('--crewel-fuzz', type=float, default=0.0,
                    help='crewel mode: the stitch rows may end up to this many mm outside the design, at random, '
                         'so the edge against the fabric is feathered (leaves); 0 = clean edge (default)')
@@ -183,6 +193,97 @@ def part_axes(T, cl, lines, ppmm, min_area=20.0, min_elong=1.4, edge=0.5, ramp=3
     Jxx, Jxy, Jyy = (ndi.gaussian_filter(a, 0.7 * ppmm) for a in (Jxx, Jxy, Jyy))
     theta = 0.5 * np.arctan2(2 * Jxy, Jxx - Jyy)
     return np.stack([np.sin(theta), np.cos(theta)], -1)
+
+
+def leaves(cl, ppmm, lines=None, centre=None, elong=LEAF_ELONG, min_area=LEAF_AREA, min_width=LEAF_WIDTH,
+           vein=LEAF_VEIN):
+    """leaves: shapes of one colour, longer than wide, with a line of the drawing down their middle
+    (the vein; without lines, only shapes `elong` times as long as wide count):
+    [(mask, slice, centre xy px, unit axis to the tip, unit normal)]. The tip is the end away from
+    the middle of the design (centre, px)"""
+    out = []
+    if centre is None:
+        ys, xs = np.nonzero(cl >= 0)
+        centre = (xs.mean(), ys.mean()) if len(xs) else (0, 0)
+    for c in sorted(set(np.unique(cl).tolist()) - {-1}):
+        lab, n = ndi.label(cl == c)
+        for i, sl in enumerate(ndi.find_objects(lab), 1):
+            piece = lab[sl] == i
+            if piece.sum() < min_area * ppmm ** 2:
+                continue
+            ys, xs = np.nonzero(piece)
+            xs = xs + sl[1].start; ys = ys + sl[0].start
+            ev, evec = np.linalg.eigh(np.cov(np.vstack([xs, ys])) + 1e-9)
+            el = math.sqrt(ev[1] / ev[0])
+            if el < (LEAF_ELONG_VEIN if lines is not None else elong):
+                continue
+            if 2 * ndi.distance_transform_edt(np.pad(piece, 1)).max() / ppmm < min_width:
+                continue
+            c0 = np.array([xs.mean(), ys.mean()])
+            d = evec[:, 1]
+            if lines is not None:
+                # a vein: lines within 1 mm of the middle line along most of the leaf's length
+                u = (xs - c0[0]) * d[0] + (ys - c0[1]) * d[1]
+                v = (xs - c0[0]) * -d[1] + (ys - c0[1]) * d[0]
+                near = np.abs(v) <= 1.0 * ppmm
+                on = lines[ys[near], xs[near]]
+                bins = np.floor((u[near] - u.min()) / ppmm).astype(int)
+                nb = int((u.max() - u.min()) / ppmm) + 1
+                covered = np.zeros(nb, bool); covered[bins[on]] = True
+                if covered.mean() < vein:
+                    continue
+            if (c0 - np.asarray(centre, float)) @ d < 0:
+                d = -d
+            out.append((piece, sl, c0, d, np.array([-d[1], d[0]])))
+    return out
+
+
+def fishbone_field(T, cl, ppmm, lines=None, angle=FISHBONE_ANGLE):
+    """T with the leaves (see leaves()) turned to fishbone: on each side of the leaf's middle line
+    the stitches slant from the edge to the middle, towards the tip"""
+    T = T.copy()
+    a = math.radians(angle)
+    for piece, sl, c0, d, n in leaves(cl, ppmm, lines if lines is not None and lines.any() else None):
+        yy, xx = np.mgrid[sl[0], sl[1]]
+        v = (xx - c0[0]) * n[0] + (yy - c0[1]) * n[1]
+        side = np.where(v >= 0, -1.0, 1.0)              # towards the middle line
+        tx = d[0] * math.cos(a) + side * n[0] * math.sin(a)
+        ty = d[1] * math.cos(a) + side * n[1] * math.sin(a)
+        T[sl][piece, 0] = ty[piece]; T[sl][piece, 1] = tx[piece]
+    return T
+
+
+def tatami_cut(P, F, L, d_sep):
+    """needle points along row P for an even tatami texture: stitches of length L, the needle points
+    of each row shifted by L/3 from the row beside it (rows d_sep apart), so the stitch ends make a
+    brick pattern. Falls back to even steps where the row turns back on itself"""
+    P = np.asarray(P, float)
+    seg = np.hypot(*np.diff(P, axis=0).T)
+    cl = np.concatenate([[0], np.cumsum(seg)])
+    S = cl[-1]
+    if S < 0.6:
+        return [P[0], P[-1]]
+    mid = P[len(P) // 2]
+    tx, ty = F.at(*mid)
+    s = P @ np.array([tx, ty])
+    if np.any(np.diff(s) * np.sign(s[-1] - s[0] or 1) < -1e-6):
+        k = max(1, int(round(S / L)))
+        return [_at(P, cl, t) for t in np.linspace(0, S, k + 1)]
+    row = int(round(float(mid @ np.array([-ty, tx])) / d_sep))
+    off = (row % 3) * L / 3.0
+    if s[-1] < s[0]:
+        s = -s
+    g = np.arange(math.ceil((s[0] - off) / L) * L + off, s[-1], L)
+    ts = [float(np.interp(v, s, cl)) for v in g]
+    ts = [t for t in ts if 0.6 < t < S - 0.6]
+    pos = [0.0]
+    for t in ts + [S]:
+        gap = t - pos[-1]
+        if gap > 1.3 * L:                 # the row bends away from the stitch direction: even steps
+            k = int(math.ceil(gap / L))
+            pos += [pos[-1] + gap * j / k for j in range(1, k)]
+        pos.append(t)
+    return [_at(P, cl, t) for t in pos]
 
 
 class Field:
@@ -782,6 +883,8 @@ def build(args):
         T = part_axes(flow_field(cl, ppmm), cl, under, ppmm, edge=0.0, ramp=ACROSS_RAMP, most=ACROSS_MOST, across=True)
     else:
         T = flow_field(cl, ppmm)
+    if getattr(args, 'crewel_leaves', 'off') == 'fishbone':
+        T = fishbone_field(T, cl, ppmm, under)
     F = Field(T, ppmm)
     inside = cl >= 0
     fuzz = max(0.0, float(getattr(args, 'crewel_fuzz', 0.0) or 0.0))
@@ -887,7 +990,8 @@ def build(args):
             mlines, mknots = split_compact(m & ~open_all, ppmm)
         else:
             mlines, mknots = m & ~open_all, np.zeros_like(m)
-        st = [[tuple(q) for q in cut(P, rng, s_min, s_max)]
+        tat = getattr(args, 'crewel_tatami', False)
+        st = [[tuple(q) for q in (tatami_cut(P, F, s_max, rows) if tat else cut(P, rng, s_min, s_max))]
               for P in streamlines(mlines, end_ok & ~spots_done & ~open_all, F, ppmm, rng,
                                    d_sep=rows, overshoot=max(OVERSHOOT, fuzz))] if mlines.any() else []
         st += knots(mknots, ppmm, rng)

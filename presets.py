@@ -65,14 +65,14 @@ STYLES = [
                'stem-stitch outlines. Takes a minute or two.',
          options=dict(mode='crewel', base='light')),
     dict(id='textured', kind='svg', name='Textured fill, darker ribs',
-         about='Like shop-bought autumn pumpkin designs: every part between the lines (each lobe of a pumpkin, '
-               'each piece of a leaf) filled with dense, even rows of 2.5-3.5 mm stitches running across it in '
-               'gentle arcs, so the thread texture shows and the parts stand apart; the lines inside as a fine '
-               'running stitch in a darker shade of the colour they lie on; no line round the outside, the edge is '
-               'the stitches themselves, feathered.',
+         about='Tatami and fishbone, like shop-bought autumn pumpkin designs: every part between the lines (each '
+               'lobe of a pumpkin) in tatami running across it in gentle arcs, 3 mm stitches whose ends make an '
+               'even brick texture; leaves with a vein down the middle in fishbone, the stitches slanting from both '
+               'edges to the vein, towards the tip; the lines inside as a fine running stitch in a darker shade of '
+               'the colour they lie on; no line round the outside, the edge is the stitches themselves, feathered.',
          options=dict(mode='crewel', base='light', crewel_flow='across', crewel_knots=False, crewel_pattern='none',
-                      crewel_rows=0.25, crewel_stitch=3.5, crewel_fuzz=0.6, outline_match='darker',
-                      crewel_outer=False, line='run')),
+                      crewel_rows=0.25, crewel_stitch=3.0, crewel_tatami=True, crewel_leaves='fishbone',
+                      crewel_fuzz=0.6, outline_match='darker', crewel_outer=False, line='run')),
     dict(id='jacobean', kind='svg', name='À la Jacobean',
          about='Every thread colour in its own filling (trellis, seeding, brick, waves, knots...): '
                'all areas of one colour look the same, the colours differ. Satin outlines.',
