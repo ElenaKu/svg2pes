@@ -203,6 +203,7 @@ function applyMode() {
   if ($('opt_cross_as')) $('opt_cross_as').closest('.field').style.display = 'none';         // set under the result
   chartStyleFields();
   styleNote();
+  if ($('moreVar')) moreButton();
 }
 // "Stitch style for the chart" is shown only for charts; in a style other than cross-stitch the
 // cross-only fields are hidden, and the chart is sewn in one hooping (part or whole)
@@ -434,7 +435,7 @@ async function pick(f) {
     setMsgs([['err', `“${esc(f.name)}” is not an SVG drawing, an XSD cross-stitch chart or a PES embroidery file. Choose an .svg, .xsd or .pes file.`]]);
     return;
   }
-  file = f; result = null; crossAs = {}; crossPick = null; showColours(); allButton(); packButton();
+  file = f; result = null; crossAs = {}; crossPick = null; showColours(); allButton(); packButton(); varReset();
   $('go').style.display = f._pes ? 'none' : '';
   editReset(f);
   $('fname').textContent = f.name;
@@ -799,11 +800,69 @@ async function convertNow(what = 'Converting…') {
 }
 $('go').onclick = async () => {
   if (!file) return;
-  $('go').disabled = true;
+  $('go').disabled = true; varReset();      // the variants were of the settings before
   try { showResult(await convertNow()); }
   catch (e) { setMsgs([['err', e.message]]); }
-  finally { $('go').disabled = false; }
+  finally { $('go').disabled = false; moreButton(); }
 };
+
+// ------------------------------------------------------------------ more variants (à la Jacobean)
+// Each press converts again with the next "Random pattern variant" number: the fillings go to
+// other colours (trellis here, seeding there...). Every variant is kept with a small picture;
+// a tap on one shows it again (ready to download) and puts its number back in the form.
+let variants = [];                        // [{seed, result}] for the loaded drawing
+function moreUsable() { return !!(file && !file._pes && !isChart(file) && mode() === 'jacobean' && $('opt_seed')); }
+function moreButton() {
+  const on = moreUsable();
+  $('moreVar').hidden = !on;
+  $('moreVar').disabled = !on || $('go').disabled;
+  $('varPanel').hidden = !on || !variants.length;
+}
+function seedNow() { const v = Number($('opt_seed').value); return Number.isFinite(v) && $('opt_seed').value !== '' ? Math.round(v) : 1; }
+function varCard(v) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.dataset.seed = v.seed;
+  const s = v.result.stats || {};
+  b.innerHTML = `<img alt="" src="${v.img}"><b>Variant ${v.seed}</b><small>${s.jumps != null ? s.jumps + (s.jumps === 1 ? ' trim' : ' trims') : ''}</small>`;
+  b.title = 'Show this variant again';
+  b.onclick = () => {
+    if ($('go').disabled) return;
+    $('opt_seed').value = v.seed;
+    store('opts', Object.assign(load('opts') || {}, { seed: v.seed }));
+    showResult(v.result);
+    varMark(v.seed);
+  };
+  return b;
+}
+function varMark(seed) { $('varGrid').querySelectorAll('button').forEach(x => x.classList.toggle('on', Number(x.dataset.seed) === seed)); }
+function varKeep(seed, j) {
+  if (variants.some(v => v.seed === seed)) return;
+  const v = { seed, result: j, img: snapshot() };
+  variants.push(v);
+  $('varGrid').appendChild(varCard(v));
+}
+$('moreVar').onclick = async () => {
+  if (!moreUsable() || $('go').disabled) return;
+  const want = file;
+  // the result on screen is the first variant, when it is à la Jacobean with the number in the form
+  if (result && !variants.length && result.options && result.options.mode === 'jacobean' && !result.viewed)
+    varKeep(Number(result.options.seed) || seedNow(), result);
+  const used = new Set(variants.map(v => v.seed));
+  let seed = seedNow() + 1;
+  while (used.has(seed)) seed++;
+  $('opt_seed').value = seed;
+  $('go').disabled = true; moreButton();
+  try {
+    const j = await convertNow(`Variant ${seed}…`);
+    if (file !== want) return;
+    showResult(j);
+    varKeep(seed, j);
+    varMark(seed);
+  } catch (e) { setMsgs([['err', e.message]]); }
+  finally { $('go').disabled = false; moreButton(); }
+  $('varPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+};
+function varReset() { variants = []; $('varGrid').innerHTML = ''; moreButton(); }
 
 // ------------------------------------------------------------------ every style at once
 // The loaded drawing is converted in every drawing style, one after another; each result is shown
@@ -870,7 +929,7 @@ $('tryAll').onclick = async () => {
     card.classList.remove('wait');
   }
   const stopped = allRun.stop, done = Object.keys(allResults).length;
-  allRun = null; allButton(); $('go').disabled = false;
+  allRun = null; allButton(); $('go').disabled = false; moreButton();
   for (const c of grid.querySelectorAll('button.wait')) c.querySelector('small').textContent = 'not converted';
   // back to the style chosen before, with its result when there is one
   applyStyle(keep);
