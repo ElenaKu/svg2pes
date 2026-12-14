@@ -856,3 +856,11 @@ def test_textured_style():
     r1 = crewel.tatami_cut(np.array([[0.0, 0.25], [20.0, 0.25]]), F, 3.0, 0.25)
     assert all(abs(q2[0] - q1[0] - 3.0) < 1e-6 for q1, q2 in zip(r0[1:-2], r0[2:-1]))
     assert abs((r0[1][0] - r1[1][0]) % 3.0 - 0.0) > 0.5
+    # machine tatami: ONE direction per part (straight rows), across it; a leaf in two mirrored halves
+    lab, T5 = crewel.tatami_parts(cl, np.zeros(cl.shape, bool), 4, fishbone=False)
+    assert len(set(np.unique(lab[cl >= 0]).tolist())) == 1
+    assert np.allclose(np.abs(T5[cl >= 0, 1]), 1.0)                   # across the long part
+    lab, T6 = crewel.tatami_parts(cl, lines, 4)
+    a, b = T6[40, 10], T6[40, 30]
+    assert lab[40, 10] != lab[40, 30] and 0.5 < abs(a[0]) < 0.95 and a[1] * b[1] < 0
+    assert np.allclose(T6[20:60, 8], T6[40, 8]) and np.allclose(T6[20:60, 32], T6[40, 32])

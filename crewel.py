@@ -82,6 +82,9 @@ FISHBONE_ANGLE = 40.0  # --crewel-leaves fishbone: degrees between the stitches 
 LEAF_ELONG, LEAF_AREA, LEAF_WIDTH = 1.6, 30.0, 4.0   # a leaf: this long for its width, mm2 and mm at least
 LEAF_ELONG_VEIN, LEAF_VEIN = 1.15, 0.45   # with a drawn vein: this long for its width, vein along this share
 ACROSS_MOST, ACROSS_RAMP = 0.9, 2.0   # --crewel-flow across: how far the rows turn across a part (share, over mm)
+TATAMI_SEWN_COST = 8.0   # --crewel-tatami: travel cost over own rows sewn already (avoided)
+TATAMI_VISIBLE = 2.0    # --crewel-tatami: mm of travel that may show on top before a trim
+TATAMI_OVER = 0.25    # --crewel-tatami: mm every row goes over the edge of its part (no fabric between parts)
 
 PATTERN_CHOICES = ('auto', 'trellis', 'lattice', 'brick', 'seeding', 'none')
 LARGE_PATTERNS = ('trellis', 'lattice', 'brick')   # auto: large plain areas take these in turn
@@ -126,7 +129,8 @@ def add_arguments(ap):
     g.add_argument('--crewel-tatami', action='store_true',
                    help='crewel mode: the rows cut into stitches of one length (--crewel-stitch) with the needle points '
                         'of neighbouring rows shifted by a third of a stitch, as in tatami: an even brick texture '
-                        'instead of long-and-short')
+                        'instead of long-and-short. The rows are straight, one direction for each part between the '
+                        'lines (across it with --crewel-flow across), clean edges; a line never jumps across bare fabric')
     g.add_argument('--crewel-leaves', choices=['off', 'fishbone'], default='off',
                    help='crewel mode: fishbone = long, wide shapes of one colour (leaves) get fishbone: the stitches '
                         'slant from both edges to the middle, towards the tip; off = like the rest (default)')
@@ -253,6 +257,62 @@ def fishbone_field(T, cl, ppmm, lines=None, angle=FISHBONE_ANGLE):
     return T
 
 
+def tatami_parts(cl, lines, ppmm, across=True, fishbone=True, close=1.2, min_area=3.0,
+                 angle=FISHBONE_ANGLE):
+    """--crewel-tatami: a machine fill made of straight rows. Every part of the design (a colour
+    area, split by the drawing's lines grown by `close` mm) gets ONE stitch direction: across its
+    long axis (or along it); a leaf (see leaves()) is split down its middle into two halves that
+    slant 'angle' degrees to the middle line, towards the tip (fishbone).
+    Returns (part label map, -1 outside; field T (ty, tx) per pixel)"""
+    H, W = cl.shape
+    lab = np.full(cl.shape, -1, int)
+    T = np.zeros(cl.shape + (2,))
+    T[..., 1] = 1.0
+    has_lines = lines is not None and lines.any()
+    near = (ndi.distance_transform_edt(~lines) <= close * ppmm) if has_lines else np.zeros(cl.shape, bool)
+    dirs = []
+    for c in sorted(set(np.unique(cl).tolist()) - {-1}):
+        mc = cl == c
+        core = mc & ~near
+        cl_lab, n = ndi.label(core)
+        if n:
+            sizes = ndi.sum(core, cl_lab, np.arange(1, n + 1)) / ppmm ** 2
+            keep = np.zeros(n + 1, bool); keep[1:] = sizes >= min_area
+            cl_lab[~keep[cl_lab]] = 0
+        if not (cl_lab > 0).any():
+            cl_lab, n = ndi.label(mc)
+        # pixels by the lines (and crumbs) go to the nearest part of their colour
+        _, (iy, ix) = ndi.distance_transform_edt(cl_lab == 0, return_indices=True)
+        own = np.where(mc, cl_lab[iy, ix], 0)
+        rest = mc & (own == 0)                  # pieces of the colour with no part at all
+        if rest.any():
+            rl, rn = ndi.label(rest)
+            own[rest] = rl[rest] + own.max()
+        for k in sorted(set(np.unique(own[mc]).tolist()) - {0}):
+            piece = own == k
+            ys, xs = np.nonzero(piece)
+            if len(xs) < 3:
+                v = np.array([1.0, 0.0])
+            else:
+                ev, evec = np.linalg.eigh(np.cov(np.vstack([xs, ys])) + 1e-9)
+                v = evec[:, 0] if across else evec[:, 1]
+            lab[piece] = len(dirs)
+            T[piece, 0] = v[1]; T[piece, 1] = v[0]
+            dirs.append(v)
+    if fishbone:
+        a = math.radians(angle)
+        for piece, sl, c0, d, n in leaves(cl, ppmm, lines if has_lines else None):
+            yy, xx = np.mgrid[sl[0], sl[1]]
+            v = (xx - c0[0]) * n[0] + (yy - c0[1]) * n[1]
+            for side, half in ((-1.0, piece & (v >= 0)), (1.0, piece & (v < 0))):
+                t = d * math.cos(a) + side * n * math.sin(a)
+                sub_lab = lab[sl]; sub_T = T[sl]
+                sub_lab[half] = len(dirs)
+                sub_T[half, 0] = t[1]; sub_T[half, 1] = t[0]
+                dirs.append(t)
+    return lab, T
+
+
 def tatami_cut(P, F, L, d_sep):
     """needle points along row P for an even tatami texture: stitches of length L, the needle points
     of each row shifted by L/3 from the row beside it (rows d_sep apart), so the stitch ends make a
@@ -331,9 +391,10 @@ class Grid:
 
 
 def streamlines(m, allowed_end, F, ppmm, rng, d_sep=ROW_SPACING, h=0.25, max_len=80.0,
-                overshoot=OVERSHOOT):
+                overshoot=OVERSHOOT, jitter=True):
     """evenly spaced field lines covering region m (Jobard-Lefer). Line ends may go
-    into allowed_end up to a random `overshoot` mm outside m. Returns [(N,2) mm]."""
+    into allowed_end up to a random `overshoot` mm outside m (jitter False: exactly that far).
+    Returns [(N,2) mm]."""
     H, W = m.shape
     dist_out = ndi.distance_transform_edt(~m) / ppmm
     G = Grid(d_sep)
@@ -368,8 +429,8 @@ def streamlines(m, allowed_end, F, ppmm, rng, d_sep=ROW_SPACING, h=0.25, max_len
         if not (0 <= i < H and 0 <= j < W) or not m[i, j] or G.near(x, y, d_sep * 0.95):
             return None
         lid = len(lines)
-        a = trace_dir(x, y, 1, lid, rng.uniform(0, overshoot))
-        b = trace_dir(x, y, -1, lid, rng.uniform(0, overshoot))
+        a = trace_dir(x, y, 1, lid, rng.uniform(0, overshoot) if jitter else overshoot)
+        b = trace_dir(x, y, -1, lid, rng.uniform(0, overshoot) if jitter else overshoot)
         P = np.array(b[::-1] + [(x, y)] + a)
         if len(P) < 4:
             return None
@@ -785,13 +846,16 @@ def _travel_points(cur, pos, path, end, step, tol, min_len=0.4):
 
 
 def route(lines, cost, ppmm_c, start, max_hop=1.0, step=2.0, own=None, sewn_cost=3.0,
-          visible=None, max_visible=MAX_VISIBLE_TRAVEL, join=False, chord_tol=None):
+          visible=None, max_visible=MAX_VISIBLE_TRAVEL, join=False, sewn_vis=0.2, covered=None,
+          chord_tol=None):
     """chain the stitch lines of one block into runs (a trim between runs).
     Greedy nearest free end; a longer hop follows the cheapest path through `cost`
     (inf = never) and is taken when at most max_visible mm of it shows.
     join=True: the thread is already at `start` (end of an earlier run); the first
     run then starts with travel from there when possible, and route() returns
     (runs, pos, joined) where joined says whether runs[0] continues that run.
+    sewn_vis: how much of travel over own stitches sewn already shows (1.0: all of it);
+    covered: cells where travel stays hidden even over own stitches (under the lines sewn on top);
     chord_tol (mm): a travel stitch never strays more than this from the path it follows
     (shorter stitches on curves), so travel under a thin line stays under it."""
     from skimage.graph import MCP_Geometric
@@ -834,7 +898,7 @@ def route(lines, cost, ppmm_c, start, max_hop=1.0, step=2.0, own=None, sewn_cost
                 vis = 0.0
                 if visible is not None:
                     on_sewn = cost[tb[:, 0], tb[:, 1]] == sewn_cost     # along own stitches: barely shows
-                    vis = ((visible[tb[:, 0], tb[:, 1]] & ~on_sewn).sum() + 0.2 * on_sewn.sum()) / ppmm_c
+                    vis = ((visible[tb[:, 0], tb[:, 1]] & ~on_sewn).sum() + sewn_vis * on_sewn.sum()) / ppmm_c
                 if vis <= max_visible:
                     path = tb.astype(float)[:, ::-1] / ppmm_c + 0.5 / ppmm_c
                     i, rev = k, (e == 1)
@@ -867,6 +931,8 @@ def route(lines, cost, ppmm_c, start, max_hop=1.0, step=2.0, own=None, sewn_cost
             qi = np.clip((Q[:, 1] * ppmm_c).astype(int), 0, H - 1); qj = np.clip((Q[:, 0] * ppmm_c).astype(int), 0, W - 1)
             ci, cj = NI[qi, qj], NJ[qi, qj]
             hit = own[ci, cj]
+            if covered is not None:
+                hit &= ~covered[ci, cj]
             cost[ci[hit], cj[hit]] = sewn_cost
     runs.append(cur)
     return (runs, tuple(pos), bool(joined)) if join else (runs, tuple(pos))
@@ -914,7 +980,13 @@ def build(args):
         T = part_axes(flow_field(cl, ppmm), cl, under, ppmm, edge=0.0, ramp=ACROSS_RAMP, most=ACROSS_MOST, across=True)
     else:
         T = flow_field(cl, ppmm)
-    if getattr(args, 'crewel_leaves', 'off') == 'fishbone':
+    tat = getattr(args, 'crewel_tatami', False)
+    part_lab = None
+    if tat:
+        # a machine tatami: straight rows, one direction per part (not a flowing field)
+        part_lab, T = tatami_parts(cl, under, ppmm, across=(flow == 'across'),
+                                   fishbone=getattr(args, 'crewel_leaves', 'off') == 'fishbone')
+    elif getattr(args, 'crewel_leaves', 'off') == 'fishbone':
         T = fishbone_field(T, cl, ppmm, under)
     F = Field(T, ppmm)
     inside = cl >= 0
@@ -1021,10 +1093,29 @@ def build(args):
             mlines, mknots = split_compact(m & ~open_all, ppmm)
         else:
             mlines, mknots = m & ~open_all, np.zeros_like(m)
-        tat = getattr(args, 'crewel_tatami', False)
-        st = [[tuple(q) for q in (tatami_cut(P, F, s_max, rows) if tat else cut(P, rng, s_min, s_max))]
-              for P in streamlines(mlines, end_ok & ~spots_done & ~open_all, F, ppmm, rng,
-                                   d_sep=rows, overshoot=max(OVERSHOOT, fuzz))] if mlines.any() else []
+        st_parts = None
+        if tat and mlines.any():
+            # each part on its own: its rows stay straight and end at its edge (a little over
+            # it, so no fabric shows between parts)
+            st, st_parts = [], []
+            grow = int(round(TATAMI_OVER * ppmm)) + 1
+            for p_ in sorted(set(np.unique(part_lab[mlines]).tolist()) - {-1}):
+                sub = mlines & (part_lab == p_)
+                ys_, xs_ = np.nonzero(sub)
+                y0 = max(0, ys_.min() - grow); y1 = ys_.max() + grow + 1
+                x0 = max(0, xs_.min() - grow); x1 = xs_.max() + grow + 1
+                win = (slice(y0, y1), slice(x0, x1))
+                okw = np.zeros(cl.shape, bool)
+                okw[win] = (end_ok & ~spots_done & ~open_all)[win]
+                one = [[tuple(q) for q in tatami_cut(P, F, s_max, rows)]
+                       for P in streamlines(sub, okw, F, ppmm, rng, d_sep=rows, overshoot=TATAMI_OVER,
+                                            jitter=False)]
+                if one:
+                    st += one; st_parts.append(one)
+        else:
+            st = [[tuple(q) for q in (tatami_cut(P, F, s_max, rows) if tat else cut(P, rng, s_min, s_max))]
+                  for P in streamlines(mlines, end_ok & ~spots_done & ~open_all, F, ppmm, rng,
+                                       d_sep=rows, overshoot=max(OVERSHOOT, fuzz))] if mlines.any() else []
         st += knots(mknots, ppmm, rng)
         laid, ties = trellis(m & open_m['trellis'], ppmm, rng)
         laid2, tops2 = lattice(m & open_m['lattice'], ppmm, rng)
@@ -1073,7 +1164,28 @@ def build(args):
         else:
             bruns = []
         runs = []
-        if st:
+        if st and st_parts:
+            # tatami: part after part (nearest next), the rows of a part in turn; travel never
+            # crosses rows already sewn (it would show on the flat machine fill): a trim instead
+            left = list(st_parts)
+            while left:
+                E_ = [np.array([q[:2] for l in sp_ for q in (l[0], l[-1])]) for sp_ in left]
+                k_ = int(np.argmin([np.hypot(*(e_ - np.array(pos)).T).min() for e_ in E_]))
+                part = left.pop(k_)
+                kw_ = dict(own=small(m), visible=vis, sewn_cost=TATAMI_SEWN_COST, sewn_vis=1.0, max_visible=TATAMI_VISIBLE,
+                           covered=small(under))
+                if runs or bruns:
+                    prs, pos, joined = route(part, cost, pc, pos, join=True, **kw_)
+                else:
+                    (prs, pos), joined = route(part, cost, pc, pos, **kw_), False
+                if joined and prs:
+                    if runs:
+                        runs[-1] = runs[-1] + prs[0]
+                    else:
+                        bruns[-1] = bruns[-1] + prs[0]
+                    prs = prs[1:]
+                runs += prs
+        elif st:
             if bruns:
                 runs, pos, joined = route(st, cost, pc, pos, own=small(m), visible=vis, join=True)
                 if joined and runs:
@@ -1115,10 +1227,12 @@ def build(args):
         o = svg2pes.default_options()
         line = getattr(args, 'line', 'run')
         o.update(line='stem' if line == 'run' else line, deco_step=2.5, bbox=bbox, pearl=0, size=args.size,
-                 layer=args.layer, outline_match=match, line_width=getattr(args, 'line_width', 1.0))
+                 layer=args.layer, outline_match=match, line_width=getattr(args, 'line_width', 1.0),
+                 blob_width=getattr(args, 'blob_width', o['blob_width']))
         a2 = argparse.Namespace(input=svg, output=None, preview=None, no_preview=True, **o)
         a2.outline_skip_outer = not getattr(args, 'crewel_outer', True)
         a2.outline_reuse = True        # a darker thread of the design itself where one is close: fewer spools
+        a2.outline_fabric_trim = True  # a line never jumps across bare fabric on top: a trim there
         stats['colors'] = stats['blocks']
         stats['jumps'] = stats['trims']
         rgb = _rgb(cl, palette)
@@ -1129,6 +1243,8 @@ def build(args):
             pat.stitches.pop()
         pal_hex[:] = [p_['hex'] for p_ in stats['palette']]
         stats['outline_trims'] = st_o['trims']
+        if st_o.get('forced_trims'):
+            stats['outline_forced_trims'] = st_o['forced_trims']
         stats['trims'] += st_o['trims']
         stats['blocks'] = len(stats['palette'])
     elif opolys:
@@ -1171,7 +1287,10 @@ def _rgb(cl, palette):
 def build_fit(args):
     """build() within the trim budget (--max-trims): small colour pieces merged when needed"""
     import budget
-    res, _ = budget.fit(build, args, lambda r: r[4]['trims'], attr='crewel_min_area', start=6.0)
+    # (a line never crosses bare fabric on top: trims between pieces of a line that lie apart on the
+    # fabric are made whatever the budget; merging the design's small pieces would not save them)
+    res, _ = budget.fit(build, args, lambda r: r[4]['trims'] - r[4].get('outline_forced_trims', 0),
+                        attr='crewel_min_area', start=6.0)
     return res
 
 

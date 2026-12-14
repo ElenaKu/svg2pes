@@ -27,6 +27,7 @@ A closed black spot (leopard spot) is not split: all of its outline takes one co
 around it (and with --fill the spot is filled in that colour too).
 """
 import argparse
+import math
 
 import networkx as nx
 import numpy as np
@@ -304,9 +305,21 @@ def build(args, rgb, mask_f, palette_hex, cuts=0, rank=None, hides=None, starts=
             parts[c] = nx.MultiGraph()
     # the trims left in the budget cut the longest visible bridges, wherever they are
     hides = hides or {}
+    over_design = getattr(args, 'outline_fabric_trim', False) and not hides
+    if over_design:
+        # a bridge may run over the sewn areas, never across bare fabric: a trim there
+        fill_ok = ndi.distance_transform_edt(~mask_f) <= OUTER_REACH * ppmm_l
+
+        def over(a_, b_):
+            n_ = max(2, int(math.hypot(b_[0] - a_[0], b_[1] - a_[1]) * ppmm_l) + 1)
+            xs = np.clip(np.round(np.linspace(a_[0], b_[0], n_) * ppmm_l).astype(int), 0, fill_ok.shape[1] - 1)
+            ys = np.clip(np.round(np.linspace(a_[1], b_[1], n_) * ppmm_l).astype(int), 0, fill_ok.shape[0] - 1)
+            return [tuple(a_), tuple(b_)] if fill_ok[ys, xs].all() else None
+        hides = {c: over for c in parts}
+        args = argparse.Namespace(**vars(args)); args.bridge_cuts_with_hide = True
     starts = starts or {}
     per = {c: 0 for c in parts}
-    if cuts > 0 and not hides:
+    if cuts > 0 and (not hides or over_design):
         lens = sorted(((L, c) for c, H in parts.items() for L in _bridge_lengths(H, args.bridge)
                        if L > outlines.VISIBLE_BRIDGE), reverse=True)
         for L, c in lens[:cuts]:
@@ -378,7 +391,7 @@ def append(args, pat, sp, ti, stats, rgb, mask_f, cuts=0):
         stats['outline_threads'] = len(set(shade.values()))
         stats['outline_threads_new'] = new_threads(shade, seen)
     parts = build(a, rgb, mask_f, seen, cuts, hides=hides)
-    tot = dict(jumps=0, trims=0, total_mm=0.0, bridges=0, bridge_mm=0.0, double_mm=0.0, runs=0)
+    tot = dict(jumps=0, trims=0, total_mm=0.0, bridges=0, bridge_mm=0.0, double_mm=0.0, runs=0, forced_trims=0)
     lines_all = np.zeros(rgb.shape[:2], bool)
     for col, pat_o, sp_o, st_o, m in parts:
         if pat_o is None:
