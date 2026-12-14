@@ -771,8 +771,10 @@ def border_svg(sec, ppmm, bbox, size_mm, path, width_mm=0.45):
     pad = 1.0 / scale
     sp = scale * ppmm
     B = _borders(sec)
-    # smooth the pixel steps a little, keep the line thin
-    B = ndi.gaussian_filter(B.astype(float), 0.6 * ppmm) > 0.12
+    # smooth the pixel steps a little, keep the line thin. A border one pixel wide (a
+    # diagonal one) blurs below the threshold in places: the border itself always stays,
+    # so the line never breaks into pieces joined by straight bridges
+    B = (ndi.gaussian_filter(B.astype(float), 0.6 * ppmm) > 0.12) | B
     k = max(1, int(round(width_mm / 2 * ppmm)))
     from skimage.morphology import skeletonize
     B = ndi.binary_dilation(skeletonize(B), iterations=k)
