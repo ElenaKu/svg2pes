@@ -178,6 +178,10 @@ button.small { padding: 4px 9px; font-size: 13px; }
 @keyframes s { to { transform: rotate(360deg); } }
 .player { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
 .player input[type=range] { flex: 1; accent-color: var(--accent); }
+.dens { display: flex; align-items: center; gap: 8px; }
+.dens input[type=range] { flex: 1; accent-color: var(--accent); direction: rtl; }
+.dens small { flex: none; color: var(--muted, #777); }
+.dens b { flex: none; min-width: 4.2em; text-align: right; font-variant-numeric: tabular-nums; }
 .player .num { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; min-width: 120px; text-align: right; }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 8px; }
 .legend i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
@@ -330,6 +334,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <div class="hint">The design is sized to fit with a 2.5 mm margin on every side</div>
       </div>
       <div id="primary"></div>
+      <div id="densityBox"></div>
       <details>
         <summary>Fine-tune the style (advanced)</summary>
         <div class="hint">Every style already sets these. Change them only to adjust a style; the style
