@@ -281,10 +281,21 @@ def convert(svg_path, **options):
         import sketchprep
         opts['outline_color'] = common.outline_for_fabric(opts.get('outline_color'), opts.get('fabric'))
         clean, rep = sketchprep.clean_for(opts, src)
+        to_clean = None
         if clean:
             if tmp:
                 os.remove(tmp)
             tmp = src = clean
+            if opts.get('bbox') is not None or opts.get('extra_silhouette'):
+                # the frame came in the source SVG's units (areas sewn in a style of their own):
+                # into the cleaned SVG's units, and the result's frame back again
+                to_clean = rep['to_clean']
+                opts = dict(opts)
+                opts['bbox'] = _to_clean_bbox(opts['bbox'], to_clean)
+                if opts.get('extra_silhouette'):
+                    ox, oy, sc = to_clean
+                    import numpy as np
+                    opts['extra_silhouette'] = [(np.asarray(r, float) - (ox, oy)) * sc for r in opts['extra_silhouette']]
             if rep.get('white_sewn_mm2'):       # dark fabric: white is a thread of its own
                 opts['colors'] = int(opts.get('colors') or 5) + 1
         mod = mode_module(opts['mode'])
@@ -301,7 +312,19 @@ def convert(svg_path, **options):
     res['stats']['layer_notes'] = notes
     if res['stats'].get('frame') is None and getattr(raster.FRAME, 'last', None) is not None:
         res['stats']['frame'] = raster.FRAME.last
+    if to_clean is not None and res['stats'].get('frame') is not None:
+        ox, oy, sc = to_clean
+        xc, yc, fs = res['stats']['frame']
+        res['stats']['frame'] = (xc / sc + ox, yc / sc + oy, fs * sc)
     return res
+
+
+def _to_clean_bbox(bbox, to_clean):
+    """(x0, y0, x1, y1) in source SVG units -> units of the --clean-svg SVG"""
+    if bbox is None:
+        return None
+    ox, oy, sc = to_clean
+    return ((bbox[0] - ox) * sc, (bbox[1] - oy) * sc, (bbox[2] - ox) * sc, (bbox[3] - oy) * sc)
 
 
 def prepare_layers(args):

@@ -207,6 +207,7 @@ function applyMode() {
   chartStyleFields();
   styleNote();
   if ($('moreVar')) moreButton();
+  densityShown();
 }
 // "Stitch style for the chart" is shown only for charts; in a style other than cross-stitch the
 // cross-only fields are hidden, and the chart is sewn in one hooping (part or whole)
@@ -351,6 +352,8 @@ async function initOptions() {
   if ($('opt_mode')) $('opt_mode').addEventListener('change', () => { const was = hoopings(); applyMode(); if (was && !hoopings()) fitSize(); inspect(); });
   if ($('opt_chart_style')) $('opt_chart_style').addEventListener('change', applyMode);
   for (const ev of ['input', 'change']) $('advanced').addEventListener(ev, styleNote);
+  // typed by hand in "Fine-tune": the density sliders follow (and appear when the base is turned on)
+  for (const n of ['opt_density', 'opt_base_spacing', 'opt_base']) if ($(n)) $(n).addEventListener('change', densityShown);
   applyMode();
   styleNote();
   fitSize();
@@ -563,6 +566,7 @@ function editShown(on) {
   $('editNote').textContent = notes.length ? notes.join(', ') : chartState ? 'Parts of the chart erased' : '';
   $('editUndo').style.display = edited ? '' : 'none';
   pickShown();
+  densityShown();
 }
 function chartView(j) {          // inspect's chart answer, with the erased parts left out
   if (!chartState || !chartData || !window.Editor) return j;
@@ -604,6 +608,44 @@ $('editUndo').onclick = () => {
 // ------------------------------------------------------------------ thread colours by eyedropper
 // The user picks the thread colours on the drawing (editor.js Editor.picker): sent as pick_colors,
 // every colour area is then sewn in the nearest picked thread instead of the automatic choice.
+// "Tatami density" next to the style: a slider for the row spacing of the tatami blocks chosen with
+// Stitch styles (--density) and of the soft tatami base under the hatching (--base-spacing). It
+// writes the same fields as "Fine-tune the style", so they stay in step.
+const DENSITY_MM = [0.25, 0.9];             // closest / farthest rows the slider offers
+const BASE_DEFAULT = { light: 0.55, dense: 0.35 };   // handfill base types: spacing when the field is empty
+function densityRows() {
+  const rows = [];
+  const styled = (file && file._styled) || '';
+  if (/\b(tatami|satin)\b/.test(styled) && $('opt_density'))
+    rows.push({ id: 'opt_density', label: 'Tatami density (the blocks in tatami / satin)', def: 0.4 });
+  const base = $('opt_base'), f = base && base.closest('.field');
+  if (base && base.value !== 'none' && f && f.style.display !== 'none' && $('opt_base_spacing'))
+    rows.push({ id: 'opt_base_spacing', label: styled ? 'Soft tatami density (under the hatching)' : 'Soft tatami density',
+                def: BASE_DEFAULT[base.value] || 0.55 });
+  return rows;
+}
+function densityShown() {
+  const box = $('densityBox');
+  if (!box) return;
+  const rows = densityRows();
+  box.innerHTML = '';
+  for (const r of rows) {
+    const src = $(r.id), cur = src.value === '' ? r.def : Number(src.value);
+    const w = document.createElement('div'); w.className = 'field';
+    w.innerHTML = `<label for="${r.id}_rng">${esc(r.label)}</label>
+      <div class="dens"><small>lighter</small><input type="range" id="${r.id}_rng" min="${DENSITY_MM[0]}" max="${DENSITY_MM[1]}" step="0.05"><small>denser</small><b></b></div>
+      <div class="hint">Rows <span></span> mm apart. Closer rows cover the fabric better but add stitches; 0.4 mm is a usual machine tatami.</div>`;
+    const rng = w.querySelector('input'), out = w.querySelector('b'), mm = w.querySelector('.hint span');
+    const show = v => { out.textContent = Number(v).toFixed(2) + ' mm'; mm.textContent = Number(v).toFixed(2); };
+    rng.value = Math.min(DENSITY_MM[1], Math.max(DENSITY_MM[0], cur)); show(cur);
+    rng.addEventListener('input', () => {
+      src.value = rng.value; show(rng.value);
+      src.dispatchEvent(new Event('input', { bubbles: true }));    // "Changed by hand" note, saved options
+    });
+    box.appendChild(w);
+  }
+}
+
 function pickShown() {
   const on = $('editRow').classList.contains('on') && !!origFile && !isChart(origFile) && !(file && file._pes);
   $('pickRow').classList.toggle('on', on);

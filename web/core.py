@@ -194,7 +194,8 @@ LABELS = {
     # fill mode
     'fill': ('Fill for black blobs', 'Auto: satin for narrow areas, tatami for wide ones; appliqué with machine stops'),
     'satin_max': ('Satin no wider than, mm', 'Wider areas get tatami'),
-    'density': ('Fill density, mm', 'Distance between rows'),
+    'density': ('Tatami / satin row spacing, mm', 'Distance between the rows of tatami and satin: blocks given Tatami or '
+                'Satin in Stitch styles, and satin / tatami fills. Smaller = denser (0.4 is a usual machine tatami)'),
     'tatami_stitch': ('Tatami stitch, mm', ''),
     'pull_comp': ('Pull compensation, mm', ''),
     'underlay': ('Underlay', 'Underlay below satin and tatami'),
@@ -235,7 +236,7 @@ LABELS = {
     'base_tone': ('Base thread', 'Same: no extra thread changes. A lighter or darker shade adds depth, '
                   'like painted shading, but every colour gets one more thread change'),
     'base_angle': ('Base direction, °', 'Empty: the same as the stitch angle'),
-    'base_spacing': ('Base row spacing, mm', 'Empty: by base type (0.55 / 0.35)'),
+    'base_spacing': ('Base (soft tatami) row spacing, mm', 'Empty: by base type (0.55 / 0.35)'),
     'base_inset': ('Base inset from the edge, mm', 'The base stays inside each colour by this much, '
                    'so the hand stitches cover its border'),
     'min_area': ('Remove specks smaller than, mm²', 'They merge into the neighbouring colour'),
