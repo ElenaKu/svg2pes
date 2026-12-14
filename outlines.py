@@ -371,13 +371,14 @@ def node_xy(n):
     return np.array(n[-2:], float) if len(n) == 3 else np.array(n, float)
 
 
-def add_bridges(G, max_mm, ppmm, cuts=0, cut_min=VISIBLE_BRIDGE, hide=None):
+def add_bridges(G, max_mm, ppmm, cuts=0, cut_min=VISIBLE_BRIDGE, hide=None, cuts_with_hide=False):
     """join the pieces of G by the shortest straight bridges (minimum spanning tree), none
     longer than max_mm. cuts: leave out up to this many of the longest bridges over cut_min
     (each becomes a jump with trim instead of a visible straight line).
     hide(a, b): given, a bridge longer than cut_min is only made where hide finds a covered
     path for it (the thread follows that path); the others are left out (jump with trim),
-    whatever cuts says"""
+    whatever cuts says. cuts_with_hide: with hide given, cuts still leave out the longest of
+    the bridges that were made"""
     comps = list(nx.connected_components(G))
     if len(comps) < 2:
         return 0, comps
@@ -422,7 +423,10 @@ def add_bridges(G, max_mm, ppmm, cuts=0, cut_min=VISIBLE_BRIDGE, hide=None):
                 paths[(a, b)] = np.asarray(path, float) * ppmm
             parent[ra] = rb
             chosen.append((a, b))
-    if cuts > 0 and hide is None:
+    # pieces no bridge may join (none short enough, or no covered path): trims whatever the budget
+    if hide is not None:
+        G.graph['forced_trims'] = len({find(i) for i in range(len(comps))}) - 1
+    if cuts > 0 and (hide is None or cuts_with_hide):
         long_ = sorted((i for i, (a, b) in enumerate(chosen) if np.hypot(*(P[a] - P[b])) > cut_min * ppmm),
                        key=lambda i: -np.hypot(*(P[chosen[i][0]] - P[chosen[i][1]])))[:cuts]
         chosen = [c for i, c in enumerate(chosen) if i not in set(long_)]
@@ -796,7 +800,8 @@ def sew_graph(args, g, G, thread=(0, 0, 0), name='Black', hide=None, start_xy=No
     w_mm, h_mm = g['w_mm'], g['h_mm']
     n_pieces0 = nx.number_connected_components(G)
     nbr, comps = add_bridges(G, args.bridge, 1.0, getattr(args, 'bridge_cuts', 0),
-                             cut_min=getattr(args, 'bridge_cut_min', VISIBLE_BRIDGE), hide=hide)
+                             cut_min=getattr(args, 'bridge_cut_min', VISIBLE_BRIDGE), hide=hide,
+                             cuts_with_hide=getattr(args, 'bridge_cuts_with_hide', False))
     # running-stitch points per edge (shared by every pass -> same holes)
     for u, v, k, d in G.edges(keys=True, data=True):
         d['spts'] = stitches_for(d['pts'], args.stitch, args.min_stitch, args.tol, 40)
@@ -932,6 +937,8 @@ def sew_graph(args, g, G, thread=(0, 0, 0), name='Black', hide=None, start_xy=No
     pat.add_command(pe.END)
     stats.update(pieces_before_bridges=n_pieces0, bridges=nbr, runs=len(runs),
                  width_mm=w_mm, height_mm=h_mm)
+    if 'forced_trims' in G.graph:
+        stats['forced_trims'] = G.graph['forced_trims']
     return pat, stitch_pts, stats, mask
 
 
