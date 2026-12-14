@@ -704,6 +704,19 @@ def _outline_block(svg, args, bbox, fill_blobs=True, layer=None):
     return outlines.build(a2)
 
 
+def _under_stitches(sp, shape, ppmm, half=0.25):
+    """pixels right under the stitches sp (preview points in mm, 'jump' starts a new run),
+    up to `half` mm from the thread: where travel of a colour sewn before is hidden"""
+    import cv2
+    m = np.zeros(shape, np.uint8)
+    t = max(1, int(round(2 * half * ppmm)))
+    for a, b in zip(sp[:-1], sp[1:]):
+        if b[2] == 'jump':
+            continue
+        cv2.line(m, (int(a[0] * ppmm), int(a[1] * ppmm)), (int(b[0] * ppmm), int(b[1] * ppmm)), 1, t)
+    return m > 0
+
+
 def _borders(sec):
     """pixels on a border between two parts, or between a part and the fabric around the
     design (not around holes inside it: bare spots there are left without a ring)"""
@@ -815,6 +828,31 @@ def build(args):
             sec = sectors(cl, ink, ppmm)
     # the outlines go on top: travel under them hides
     sewn_ink = ink if outline != 'none' else np.zeros(cl.shape, bool)
+    # the outline block is made first: travel hides only right under its stitches (a
+    # thin cord or a running line covers far less than the ink or border band it follows)
+    outline_block = None
+    outline_src, tmp_b = svg, None
+    if own_borders and outline != 'none':
+        import tempfile
+        fd, tmp_b = tempfile.mkstemp(suffix='.svg'); os.close(fd)
+        if not border_svg(sec, ppmm, bbox, args.size, tmp_b):
+            os.remove(tmp_b); tmp_b = None
+        outline_src = tmp_b
+    if opolys and outline != 'none' and outline_src:
+        try:
+            outline_block = _outline_block(outline_src, args, bbox, fill_blobs=not own_borders,
+                                           layer='outlines' if own_borders else args.layer)
+        finally:
+            if tmp_b:
+                os.remove(tmp_b)
+    cover = _under_stitches(outline_block[1], cl.shape, ppmm) if outline_block else np.zeros(cl.shape, bool)
+    if own_borders:     # a cord along the part borders: travel keeps to its inner side, where a
+        cover &= sec > 0    # chord of travel stitches along a curve cannot peek out past it
+    else:               # the outline sewn over the drawing's own lines: under both of them
+        cover &= sewn_ink
+    # the design ends at the parts and their outlines: colour outside every part (bits of
+    # a fill that stick out past the outline, dropped slivers) is fabric, never a path
+    beyond = (sec == 0) & ~cover
     nb = neighbours(sec, ppmm)
     rng = np.random.default_rng(args.seed)
     if by == 'colour':
@@ -855,6 +893,8 @@ def build(args):
     r = int(round(1.0 * ppmm))
     ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
     gap = (cv2.morphologyEx(np.pad((cl >= 0).astype(np.uint8), r), cv2.MORPH_CLOSE, ker)[r:-r, r:-r] > 0) & (cl < 0)
+    if own_borders:     # the parts already cover the whole silhouette: a gap left is outside it
+        gap &= ~beyond
     pc = 4; f = ppmm // pc
 
     def small(a):
@@ -934,12 +974,13 @@ def build(args):
         cost[small(later & open_all)] = 30.0                   # open fillings later: shows
         cost[small(own & ~open_all)] = 1.5
         cost[small(own & open_all)] = 30.0
-        cost[small(sewn_ink)] = 1.0                            # under the outlines sewn last
-        vis = small(done | gap | open_all) & ~small(sewn_ink)
+        cost[small(cover)] = 1.0                               # under the outlines sewn last
+        cost[small(beyond & ~gap)] = np.inf                    # outside the outlines: never
+        vis = small(done | gap | open_all) & ~small(cover)
         best = None
         E = np.array([q for l in lines + tops for q in (l[0], l[-1])])
         for s0 in [pos] + [tuple(E[rng.integers(len(E))]) for _ in range(2)]:
-            runs, p_ = crewel.route(lines, cost, pc, s0, own=small(own), visible=vis) if lines else ([], s0)
+            runs, p_ = crewel.route(lines, cost, pc, s0, own=small(own), visible=vis, chord_tol=0.15) if lines else ([], s0)
             if tops:
                 tcost = cost.copy()             # ties travel along the laid threads under them
                 for l in lines:
@@ -949,7 +990,8 @@ def build(args):
                     qi = np.clip((Q[:, 1] * pc).astype(int), 0, tcost.shape[0] - 1)
                     qj = np.clip((Q[:, 0] * pc).astype(int), 0, tcost.shape[1] - 1)
                     tcost[qi, qj] = np.minimum(tcost[qi, qj], 3.0)
-                truns, p_, joined = crewel.route(tops, tcost, pc, p_, own=small(own), visible=vis, join=bool(runs))
+                truns, p_, joined = crewel.route(tops, tcost, pc, p_, own=small(own), visible=vis, join=bool(runs),
+                                                chord_tol=0.15)
                 if joined and runs and truns:
                     runs = runs[:-1] + [runs[-1] + truns[0]]; truns = truns[1:]
                 runs = runs + truns
@@ -960,26 +1002,14 @@ def build(args):
                 break
         _, runs, pos = best
         if runs:
-            emit(runs, tuple(int(v) for v in palette[c]), sewn_ink | (later & ~open_all) | (own & ~open_all))
+            emit(runs, tuple(int(v) for v in palette[c]), cover | ((later | own) & ~open_all & (sec > 0)))
         done |= mine
     if not pal_hex:
         raise SystemExit('nothing to embroider in the fills layer')
 
     stats['outline_trims'] = 0
-    outline_src, tmp_b = svg, None
-    if own_borders and outline != 'none':
-        import tempfile
-        fd, tmp_b = tempfile.mkstemp(suffix='.svg'); os.close(fd)
-        if not border_svg(sec, ppmm, bbox, args.size, tmp_b):
-            os.remove(tmp_b); tmp_b = None
-        outline_src = tmp_b
-    if opolys and outline != 'none' and outline_src:
-        try:
-            pat_o, sp_o, st_o, _ = _outline_block(outline_src, args, bbox, fill_blobs=not own_borders,
-                                                  layer='outlines' if own_borders else args.layer)
-        finally:
-            if tmp_b:
-                os.remove(tmp_b)
+    if outline_block:
+        pat_o, sp_o, st_o, _ = outline_block
         col = common.parse_hex(args.outline_color)
         last = common.parse_hex(pal_hex[-1])
         lab2 = common.rgb_to_lab(np.array([col, last], float))

@@ -97,10 +97,10 @@
   "stdout": "e0bdcc9f1881c3b1"
  },
  "cli-jacobean": {
-  "flower_layers_jacobean.pes": "21901f1d1b451fea",
-  "flower_layers_jacobean_preview.png": "ee706870591b61ba",
+  "flower_layers_jacobean.pes": "30d7f73caa848a55",
+  "flower_layers_jacobean_preview.png": "8821baed958038b4",
   "flower_layers_jacobean_stitches.png": "d8edd8cb50daa8be",
-  "stdout": "53898eee7b51bf79"
+  "stdout": "fbd72f5dc9491ba9"
  },
  "cli-lace": {
   "flower_layers_lace.pes": "21c2503051499bda",
@@ -333,21 +333,21 @@
   "json": "c4a6edc3f6c035c1"
  },
  "jacobean": {
-  "dst": "cb3a7ca6c3397c27",
-  "exp": "7de23c8497b4dcb0",
-  "jef": "62e53e692e588113",
-  "json": "612aaf5eb9c612ef",
-  "pec": "75cf0ca9063264f3",
-  "pes": "21901f1d1b451fea",
+  "dst": "09113dd60875196a",
+  "exp": "47d429e7f3edca88",
+  "jef": "1af32e5d20df9c73",
+  "json": "719fd6760e769313",
+  "pec": "0e847ab318f14fe2",
+  "pes": "30d7f73caa848a55",
   "summary": {
    "colors": 5,
    "jumps": 1,
-   "stitches": 4886,
+   "stitches": 5068,
    "trims": 1
   },
-  "view": "70ad708cef7422d5",
-  "vp3": "cee5f21cee19a950",
-  "xxx": "525893369fac6d46"
+  "view": "c395c93319e03ec9",
+  "vp3": "44024bd8ba036c9e",
+  "xxx": "c47fa210add634ae"
  },
  "lace": {
   "dst": "330d8311c604c408",
