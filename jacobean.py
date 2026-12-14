@@ -78,7 +78,9 @@ SPLIT_PIECE = 60.0       # ... into its colour pieces of at least this many mm2
 TOUCH = 2.5              # mm: parts closer than this (an outline between them) are neighbours
 
 # name: (kind, min width mm, max width mm, min area mm2, max area mm2, min elongation, label)
-# kind 'cover' hides travel under it; 'open' shows the fabric (travel would show)
+# kind 'cover' hides travel under it; 'open' shows the fabric (travel would show).
+# Sparse line patterns (nets, laid threads, waves, contour rows) need room: in a narrow or
+# small part a few loose lines are all that fits, so it gets a denser filling instead
 STITCHES = {
     'long-and-short': ('cover', 1.5, 1e9, 0, 1e9, 0, 'long-and-short'),
     'satin': ('cover', 1.0, 6.5, 0, 1e9, 0, 'satin'),
@@ -87,14 +89,14 @@ STITCHES = {
     'dots': ('open', 4.0, 1e9, 20, 1e9, 0, 'scattered knots'),
     'seeding': ('open', 4.0, 1e9, 20, 1e9, 0, 'seeding'),
     'brick': ('open', 5.0, 1e9, 35, 1e9, 0, 'brick'),
-    'trellis': ('open', 7.0, 1e9, 70, 1e9, 0, 'trellis'),
-    'lattice': ('open', 7.0, 1e9, 70, 1e9, 0, 'lattice with knots'),
-    'triangles': ('open', 7.0, 1e9, 70, 1e9, 0, 'triangle net'),
-    'laid': ('open', 4.0, 1e9, 30, 1e9, 0, 'laid and couched'),
+    'trellis': ('open', 10.0, 1e9, 200, 1e9, 0, 'trellis'),
+    'lattice': ('open', 10.0, 1e9, 200, 1e9, 0, 'lattice with knots'),
+    'triangles': ('open', 10.0, 1e9, 200, 1e9, 0, 'triangle net'),
+    'laid': ('open', 9.0, 1e9, 150, 1e9, 0, 'laid and couched'),
     'fishbone': ('open', 4.0, 1e9, 30, 1e9, 1.5, 'fishbone'),
-    'chevron': ('open', 4.0, 1e9, 30, 1e9, 0, 'chevron'),
-    'waves': ('open', 4.0, 1e9, 30, 1e9, 0, 'waves'),
-    'contour': ('open', 4.0, 1e9, 25, 1e9, 0, 'contour rows'),
+    'chevron': ('open', 7.5, 1e9, 80, 1e9, 0, 'chevron'),
+    'waves': ('open', 9.0, 1e9, 150, 1e9, 0, 'waves'),
+    'contour': ('open', 9.0, 1e9, 150, 1e9, 0, 'contour rows'),
 }
 OUTLINES = ('satin', 'stem', 'filigree', 'none')
 BY = ('colour', 'part')
@@ -717,6 +719,32 @@ def _under_stitches(sp, shape, ppmm, half=0.25):
     return m > 0
 
 
+def _no_thin(sec, ppmm, r_mm=0.7, rounds=2):
+    """parts without thin tongues: a strip of a part narrower than 2 r_mm goes to the part
+    beside it. The borders of such a strip are too close to be sewn as two outlines (they
+    merge into one line, leaving gaps), and no filling fits it anyway"""
+    import cv2
+    r = max(1, int(round(r_mm * ppmm)))
+    ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    for _ in range(rounds):
+        thin = np.zeros(sec.shape, bool)
+        for i, sl in enumerate(ndi.find_objects(sec), 1):
+            if sl is None:
+                continue
+            sl2 = tuple(slice(max(0, a.start - r - 1), a.stop + r + 1) for a in sl)
+            m = (sec[sl2] == i).astype(np.uint8)
+            op = cv2.morphologyEx(m, cv2.MORPH_OPEN, ker) > 0
+            if not op.any():
+                continue                    # a part thin all over: left as it is
+            thin[sl2] |= (m > 0) & ~op
+        if not thin.any():
+            break
+        keep = (sec > 0) & ~thin
+        _, (iy, ix) = ndi.distance_transform_edt(~keep, return_indices=True)
+        sec = np.where(thin, sec[iy, ix], sec)
+    return sec
+
+
 def _borders(sec):
     """pixels on a border between two parts, or between a part and the fabric around the
     design (not around holes inside it: bare spots there are left without a ring)"""
@@ -807,6 +835,7 @@ def build(args):
         if left.any() and (sec > 0).any():
             _, (iy, ix) = ndi.distance_transform_edt(sec == 0, return_indices=True)
             sec[left] = sec[iy[left], ix[left]]
+        sec = _no_thin(sec, ppmm)
         # one thread per part, its main colour, as in hand Jacobean work (the shading
         # streaks of a painterly drawing would only scatter trims over the parts)
         objs = ndi.find_objects(sec)
