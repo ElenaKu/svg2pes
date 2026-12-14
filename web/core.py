@@ -290,6 +290,9 @@ LABELS = {
                      'each thread is sewn once with all its crosses. Mixed: one thread of the mixed colour'),
     'chart_erase': ('Parts of the chart not to sew', 'Cross-stitch charts (.xsd) only: set by the chart editor '
                     '(the Edit button under the chart): erased cells and thread colours'),
+    'pick_colors': ('Thread colours you picked', 'Colour modes: set with the eyedropper under the picture (“Pick thread '
+                    'colours”). Every colour area takes the nearest of these threads; the “Thread colours” number is '
+                    'then not used'),
     'cross_as': ('Colours sewn with another thread', 'Machine cross-stitch: set under the result (Thread colours, '
                  '"Sew a colour with another thread"). Items #from=#to:style; style full, light (2 passes) or half'),
     'chart_region': ('Part of the chart to sew', 'Cross-stitch charts (.xsd) only: column, row, width, height in '
@@ -459,7 +462,7 @@ def option_schema():
 
 
 # text options that may be long: the chart editor writes one rectangle per erased run of cells
-TEXT_LIMITS = {'chart_erase': 400_000}
+TEXT_LIMITS = {'chart_erase': 400_000, 'pick_colors': 2000}
 
 
 def signed_option(name):
@@ -669,6 +672,8 @@ def convert_hoopings(path, opts):
     mod = tiles if opts.get('tiles') else hooping
     if opts.get('tiles'):
         opts['hoopings'] = False
+    import handfill
+    handfill.configure_from(opts)        # the thread colours picked with the eyedropper
     out = run(mod.convert, path, base=base, **opts)
     res = out['result']
     kinds = ['stitch', 'jump', 'start']

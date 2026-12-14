@@ -582,6 +582,208 @@ function openSvg({ text, name, gone: gone0, style: style0, threads, styles = tru
   paint();
 }
 
+// ================================================================== thread colours (eyedropper)
+// The user picks the thread colours with an eyedropper: a tap on the drawing takes the colour of
+// the shape under it. Every colour area of the drawing is then sewn in the nearest picked thread
+// (the converter's pick_colors, handfill.reduce_palette); the picture can show that beforehand.
+// picked: ['#rrggbb'] to start from; done(list) with the new list ([] = automatic colours again).
+function rgbOf(c) {
+  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c || '');
+  if (m) return [+m[1], +m[2], +m[3]];
+  const h = /^#([0-9a-f]{6})$/i.exec(c || '');
+  return h ? [0, 2, 4].map(i => parseInt(h[1].slice(i, i + 2), 16)) : null;
+}
+const toHex = rgb => '#' + rgb.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+function lab([r, g, b]) {             // sRGB 0..255 -> CIE Lab (D65), as skimage's rgb2lab
+  const lin = v => { v /= 255; return v > 0.04045 ? ((v + 0.055) / 1.055) ** 2.4 : v / 12.92; };
+  const [R, G, B] = [lin(r), lin(g), lin(b)];
+  const f = t => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
+  const x = f((0.4124564 * R + 0.3575761 * G + 0.1804375 * B) / 0.95047);
+  const y = f(0.2126729 * R + 0.7151522 * G + 0.0721750 * B);
+  const z = f((0.0193339 * R + 0.1191920 * G + 0.9503041 * B) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+function nearest(rgb, picked) {       // index of the nearest picked colour (CIELAB), as the converter
+  const a = lab(rgb);
+  let best = -1, bd = Infinity;
+  picked.forEach((p, i) => { const b = lab(rgbOf(p)); const d = (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2; if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+
+function openPicker({ text, picked: picked0, done }) {
+  const { doc } = svgDoc(text);
+  const ui = shell('Pick thread colours');
+  ui.hint.textContent = 'Eyedropper: tap the drawing to take the colour under your finger as a thread. '
+    + 'Every part of the drawing is then sewn in the nearest of your threads, so pick one colour for each '
+    + 'thread you want (a dark one for the outlines too). Pinch or use the mouse wheel to zoom.';
+  ui.reset.textContent = 'Clear all'; ui.reset.title = 'Remove every picked colour';
+  ui.done.textContent = 'Use these colours';
+  const bMine = btn('Show in my threads', 'Show the drawing as it will be sewn: every part in the nearest picked thread');
+  const bOwn = btn('Show the drawing’s colours', 'Show the drawing in its own colours');
+  const gv = el('div', { class: 'grp' }); gv.append(bMine, bOwn);
+  ui.tools.append(gv);
+
+  const host = el('div', { class: 'svghost' });
+  ui.stage.insertBefore(host, ui.band);
+  ui.stage.style.cursor = 'crosshair';
+  const sh = host.attachShadow({ mode: 'open' });
+  sh.appendChild(el('style', {}, ':host { display: block; } svg { width: 100%; height: 100%; display: block; }'));
+  const svg = document.importNode(doc.documentElement, true);
+  sanitize(svg);
+  svg.removeAttribute('width'); svg.removeAttribute('height');
+  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  sh.appendChild(svg);
+  // the background layer is never sewn: its shapes are not colours to pick
+  const INK = 'http://www.inkscape.org/namespaces/inkscape';
+  const isBg = s => { for (let g = s.parentElement; g && g !== svg; g = g.parentElement)
+    if (g.localName === 'g' && /^background$/i.test(g.getAttributeNS(INK, 'label') || g.id || '')) return true; return false; };
+  const shapes = [...svg.querySelectorAll('[data-ed-i]')].filter(s => !isBg(s));
+  // a shape's colour: its fill (the middle stop of a gradient), else its stroke
+  const gradColour = url => {
+    const m = /url\(["']?#([^"')]+)/.exec(url || '');
+    const g = m && svg.querySelector('#' + CSS.escape(m[1]));
+    const stops = g ? [...g.querySelectorAll('stop')] : [];
+    if (!stops.length) return null;
+    const s = stops[Math.floor((stops.length - 1) / 2)];
+    return rgbOf(getComputedStyle(s).stopColor || s.getAttribute('stop-color'));
+  };
+  const own = new Map(), part = new Map();      // shape -> [r, g, b]; 'fill' or 'stroke'
+  for (const s of shapes) {
+    const cs = getComputedStyle(s);
+    let c = null, k = 'fill';
+    if (cs.fill && cs.fill !== 'none') c = rgbOf(cs.fill) || gradColour(cs.fill);
+    if (!c && cs.stroke && cs.stroke !== 'none') { c = rgbOf(cs.stroke) || gradColour(cs.stroke); k = 'stroke'; }
+    if (c) { own.set(s, c); part.set(s, k); }
+  }
+  let vb0 = null;
+  const v = svg.viewBox && svg.viewBox.baseVal;
+  if (v && v.width > 0 && v.height > 0) vb0 = [v.x, v.y, v.width, v.height];
+  else {
+    const W = parseFloat(doc.documentElement.getAttribute('width')), H = parseFloat(doc.documentElement.getAttribute('height'));
+    if (W > 0 && H > 0) vb0 = [0, 0, W, H];
+    else { try { const b = svg.getBBox(); vb0 = [b.x, b.y, b.width || 100, b.height || 100]; } catch (e) { vb0 = [0, 0, 100, 100]; } }
+  }
+  svg.setAttribute('viewBox', vb0.join(' '));
+  // start close on the drawing itself (not the empty page around it)
+  try {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const m0 = svg.getScreenCTM();
+    for (const s of own.keys()) {
+      const r = s.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      x0 = Math.min(x0, r.left); y0 = Math.min(y0, r.top); x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom);
+    }
+    if (m0 && x1 > x0 && y1 > y0) {
+      const inv = m0.inverse(), P = (x, y) => new DOMPoint(x, y).matrixTransform(inv);
+      const a = P(x0, y0), b = P(x1, y1), pad = 0.04 * Math.max(b.x - a.x, b.y - a.y);
+      const box = [a.x - pad, a.y - pad, b.x - a.x + 2 * pad, b.y - a.y + 2 * pad];
+      if (box[2] > 0 && box[3] > 0 && box[2] * box[3] < 0.9 * vb0[2] * vb0[3]) vb0 = box;
+    }
+  } catch (e) { /* keep the file's view box */ }
+  let vb = vb0.slice();
+  const setVB = () => svg.setAttribute('viewBox', vb.join(' '));
+  setVB();
+  const unitsPerPx = () => Math.max(vb[2] / Math.max(1, host.clientWidth), vb[3] / Math.max(1, host.clientHeight));
+  const toUser = (x, y) => {
+    const u = unitsPerPx();
+    return [vb[0] + vb[2] / 2 + (x - host.clientWidth / 2) * u, vb[1] + vb[3] / 2 + (y - host.clientHeight / 2) * u];
+  };
+
+  const norm = list => [...new Set((list || []).map(c => (c || '').toLowerCase()).filter(c => /^#[0-9a-f]{6}$/.test(c)))];
+  const hist = history(norm(picked0), s => s.slice(), () => paint());
+  let mine = hist.get().length > 0;
+  function paint() {
+    const P = hist.get();
+    const on = mine && P.length > 0;
+    for (const [s, c] of own) {
+      const t = on ? P[nearest(c, P)] : '';
+      if (part.get(s) === 'fill') s.style.fill = t; else s.style.stroke = t;
+    }
+    bMine.setAttribute('aria-pressed', String(on)); bOwn.setAttribute('aria-pressed', String(!on));
+    bMine.disabled = !P.length;
+    ui.status.textContent = P.length
+      ? `${plural(P.length, 'thread colour', 'thread colours')} picked` + (on ? ' · the drawing is shown in them' : '')
+      : 'No colours picked: the converter chooses them by itself';
+    ui.undo.disabled = !hist.canUndo(); ui.redo.disabled = !hist.canRedo(); ui.reset.disabled = !P.length;
+    side();
+  }
+  const add = c => { const P = hist.get(); if (!P.includes(c)) hist.push([...P, c]); };
+  const drop = c => hist.push(hist.get().filter(x => x !== c));
+
+  // the shape under a tap (topmost, a little slack for thin lines), its own colour
+  function colourAt(x, y) {
+    const r = host.getBoundingClientRect();
+    const at = (px, py) => {
+      for (const e of (sh.elementsFromPoint ? sh.elementsFromPoint(r.left + px, r.top + py) : [])) {
+        const s = e.closest && e.closest('[data-ed-i]');
+        if (s && own.has(s)) return own.get(s);
+      }
+      return null;
+    };
+    let c = at(x, y);
+    for (let rad = 3; !c && rad <= 9; rad += 3)
+      for (let a = 0; !c && a < 8; a++) c = at(x + rad * Math.cos(a * Math.PI / 4), y + rad * Math.sin(a * Math.PI / 4));
+    return c && toHex(c);
+  }
+  let last = null;
+  const move = (dx, dy) => { const u = unitsPerPx(); vb[0] -= dx * u; vb[1] -= dy * u; setVB(); };
+  const g = gestures(ui.stage, ui, {
+    tap(x, y) { const c = colourAt(x, y); if (c) add(c); },
+    // a drag with one finger moves the picture (nothing to select here)
+    dragStart(x, y) { last = [x, y]; },
+    drag(x, y) { if (last) { move(x - last[0], y - last[1]); last = [x, y]; } },
+    dragEnd() { last = null; }, dragCancel() { last = null; },
+    pan: (dx, dy) => move(dx, dy),
+    zoom(f, x, y) {
+      const nw = Math.min(vb0[2] * 4, Math.max(vb0[2] / 200, vb[2] / f)), k = nw / vb[2];
+      const [ux, uy] = toUser(x, y);
+      vb = [ux - (ux - vb[0]) * k, uy - (uy - vb[1]) * k, vb[2] * k, vb[3] * k]; setVB();
+    },
+  });
+  ui.pan.style.display = 'none';          // a drag already moves the picture
+  bMine.onclick = () => { mine = true; paint(); };
+  bOwn.onclick = () => { mine = false; paint(); };
+  ui.undo.onclick = () => hist.undo(); ui.redo.onclick = () => hist.redo();
+  ui.reset.onclick = () => hist.push([]);
+  ui.fit.onclick = () => { vb = vb0.slice(); setVB(); };
+  ui.cancel.onclick = close;
+  ui.done.onclick = () => { const P = hist.get().slice(); close(); done(P); };
+  keys(ui, { undo: () => hist.undo(), redo: () => hist.redo(), escape: close, space: on => g.setSpace(on) });
+
+  // side: the picked threads (tap the swatch to change it, × to remove), the drawing's colours
+  const counts = new Map();
+  for (const c of own.values()) { const h = toHex(c); counts.set(h, (counts.get(h) || 0) + 1); }
+  function side() {
+    const P = hist.get();
+    ui.side.innerHTML = `<h4>Your threads (${P.length})</h4><div class="mine"></div>`
+      + '<h4 style="margin-top:14px">Colours in the drawing</h4><div class="hint" style="margin:0 0 6px">Tap one to add it as a thread (or tap the drawing)</div><div class="cols"></div>';
+    const box = ui.side.querySelector('.mine');
+    if (!P.length) box.innerHTML = '<div class="hint" style="margin:0">None yet: tap the drawing.</div>';
+    const use = new Map();
+    for (const c of own.values()) { if (!P.length) break; const i = nearest(c, P); use.set(i, (use.get(i) || 0) + 1); }
+    P.forEach((c, i) => {
+      const row = el('div', { class: 'col' });
+      row.style.cssText = 'display:flex;gap:7px;align-items:center;padding:3px 0';
+      const sw = el('input', { type: 'color', value: c, title: 'Change this thread colour' });
+      sw.style.cssText = 'flex:none;width:28px;height:24px;padding:0;border:1px solid rgba(0,0,0,.25);border-radius:4px;background:none;cursor:pointer';
+      sw.onchange = () => { const n = sw.value.toLowerCase(); const L = hist.get().slice(); if (!L.includes(n)) { L[i] = n; hist.push(L); } else paint(); };
+      const t = el('span', {}, `${esc(c)}<small style="display:block;color:var(--muted,#777)">${use.get(i) ? plural(use.get(i), 'shape', 'shapes') : 'no shape is nearest to it'}</small>`);
+      t.style.cssText = 'flex:1;line-height:1.2';
+      const x = btn('×', 'Remove this thread colour'); x.onclick = () => drop(c);
+      row.append(sw, t, x); box.appendChild(row);
+    });
+    const cbox = ui.side.querySelector('.cols');
+    for (const [c, n] of [...counts].sort((a, b) => b[1] - a[1]).slice(0, 80)) {
+      const on = P.includes(c);
+      const b = el('label', { class: 'col', title: on ? 'Picked (tap to remove)' : 'Add as a thread colour' },
+        `<i style="background:${c}"></i><span>${c}<small>${plural(n, 'shape', 'shapes')}${on ? ' · picked ✓' : ''}</small></span>`);
+      b.onclick = () => (on ? drop(c) : add(c));
+      cbox.appendChild(b);
+    }
+  }
+  paint();
+}
+
 // ================================================================== charts
 // data (from the server's inspect, chart_edit): {w, h, cells: base64 uint16 (palette index + 1,
 // 0 = empty), palette: [{hex, name}], lines: [[x1, y1, x2, y2, p]], knots: [[x, y, p]]}
@@ -946,5 +1148,5 @@ function svgShapes(text) {
 }
 const svgWriteStyles = (text, gone, style, threadOf) => svgWrite(text, gone, style, threadOf);
 
-window.Editor = { svg: openSvg, chart: openChart, chartSummary, eraseText, stateEmpty, applyErase, svgShapes, svgWrite: svgWriteStyles, STYLES, STYLE_GROUPS, moreStyles };
+window.Editor = { svg: openSvg, chart: openChart, picker: openPicker, chartSummary, eraseText, stateEmpty, applyErase, svgShapes, svgWrite: svgWriteStyles, STYLES, STYLE_GROUPS, moreStyles };
 })();

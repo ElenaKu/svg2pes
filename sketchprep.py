@@ -200,8 +200,12 @@ def clean(svg_path, size_mm, colors, close_mm=0.45, ink_area=1.5, ink_size=2.5, 
         # colour (a*, b*) counts twice as much as lightness: a small pink bud must not vanish
         # into the big grey leaves
         sc = np.array([1.0, 2.0, 2.0])
-        cen, grp = _kmeans_lab(lab[used] * sc, wts, max(1, int(colors)))
-        cen = cen / sc
+        if handfill.PICKED:                 # thread colours chosen by the user (--pick-colors)
+            grp = handfill.nearest_picked([cols[i] for i in used])
+            cen = common.rgb_to_lab(np.array(handfill.PICKED, float))
+        else:
+            cen, grp = _kmeans_lab(lab[used] * sc, wts, max(1, int(colors)))
+            cen = cen / sc
         remap = np.full(len(cols), -1, np.int32)
         for i, g in zip(used, grp):
             remap[i] = g

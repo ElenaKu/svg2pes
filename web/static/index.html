@@ -114,6 +114,11 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 #editRow { display: none; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 #editRow.on { display: flex; }
 #editRow .hint { margin: 0; }
+#pickRow { display: none; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+#pickRow.on { display: flex; }
+#pickRow .hint { margin: 0; }
+#pickSw { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+#pickSw i { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(0,0,0,.25); display: inline-block; }
 #thumbLayers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 #thumbLayers button[aria-pressed=true] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
 .field { margin: 12px 0 0; }
@@ -287,6 +292,12 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <button class="small" type="button" id="editBtn" title="Remove what should not be embroidered, or give chosen areas a stitch style of their own (appliqué, satin, tatami)">✂ Remove parts or set style…</button>
         <span class="hint" id="editNote"></span>
         <button class="small" type="button" id="editUndo" style="display:none" title="Go back to the file as it was uploaded">Use original</button>
+      </div>
+      <div id="pickRow">
+        <button class="small" type="button" id="pickBtn" title="Choose the thread colours yourself: tap the drawing with an eyedropper. Every part is sewn in the nearest picked thread">💧 Pick thread colours…</button>
+        <span id="pickSw" aria-label="Picked thread colours"></span>
+        <span class="hint" id="pickNote"></span>
+        <button class="small" type="button" id="pickAuto" style="display:none" title="Forget the picked colours: the converter chooses the thread colours by itself">Automatic colours</button>
       </div>
       <button class="primary" id="go" disabled>Convert</button>
       <div class="hint" id="loadState" style="display:none" role="status"></div>

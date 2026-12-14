@@ -1072,7 +1072,7 @@ def svg_shades(grid, palette, args):
     """a grid in more colours than --colors threads (see shade_count): keep --colors of them as
     threads, the others as blends of two (shades.py). Returns (grid, palette, blends)."""
     import shades
-    if getattr(args, 'shades', 'blend') != 'blend':
+    if getattr(args, 'shades', 'blend') != 'blend' or handfill.PICKED:   # picked threads: no blends
         return grid, palette, {}
     return shades.reduce_cells(grid, [tuple(int(v) for v in p) for p in palette], max(1, int(args.colors)))
 
