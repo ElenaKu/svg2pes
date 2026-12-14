@@ -29,7 +29,9 @@ SKETCH = dict(mode='both', clean_svg=True, colors=5, hand_style='hatch', spacing
               tie_len=1.0, drop_short=0.9, max_trims=20,
               # the lines as drawn in the SVG (no merged blobs, dark shades not turned into lines),
               # smooth curves through them; tiny ink bits under 0.6 mm2 / 1.5 mm still go
-              clean_ink='keep', clean_dark='drop', clean_ink_area=0.6, clean_ink_size=1.5, line_curve=True)
+              clean_ink='keep', clean_dark='drop', clean_ink_area=0.6, clean_ink_size=1.5, line_curve=True,
+              # three weights of line as in the drawing: fine details once, contours twice, shadows bean stitch
+              line_weights=True)
 
 # botanical sketch (botanical.py): her six rose threads, lines 0.6-2.5 mm by the curve, simplified 0.1 mm
 BOTANICAL = dict(mode='botanical', colors=6, stitch=2.5, min_stitch=0.6, min_drop=0.6, simplify=0.1, tol=0.05,
@@ -115,7 +117,8 @@ STYLES = [
     dict(id='sketch', kind='svg', name='Sketch (engraving and watercolour)',
          about='For engraving-like drawings with watercolour: the drawing is cleaned for a small hoop (no white, '
                'no tiny hatching or specks, a line round rose buds), the colours as light airy hatching, then all '
-               'the lines in one dark graphite running stitch. Few stitches, 5 threads plus the line.',
+               'the lines in one dark graphite running stitch, in three weights as drawn: fine details sewn once, '
+               'the main contours twice, the wide shadow strokes in bean stitch. Few stitches, 5 threads plus the line.',
          options=SKETCH),
     dict(id='sketch-tatami', kind='svg', name='Sketch, soft tatami',
          about='As "Sketch", with a soft tatami (rows 0.55 mm) under the hatching: the colours are solid and '

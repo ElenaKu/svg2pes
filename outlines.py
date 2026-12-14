@@ -50,6 +50,79 @@ def centerline(mask, ppmm, blob_w_mm, speck_mm, thread_mm=0.4):
 
 
 # ----------------------------------------------------------------------------
+# 2b. line weights (--line-weights): fine details, main contours, shadow lines
+# ----------------------------------------------------------------------------
+# An engraving-like drawing draws with three weights of line: hair lines for the details inside
+# (hatching, veins, the folds of a petal), a medium line for the main contours, and wide strokes
+# only where there is shadow. Sewn all alike, and with the route going back over many fine lines
+# (every short hatching stroke is a dead end: the needle comes back along it), the fine lines
+# come out as bold as the contours and dense hatching turns into a dark mass. With line weights
+# each line of the graph gets its weight from the drawing:
+#   thin   - drawn thinner than THIN x the typical line, or a short separate stroke (< DETAIL_PIECE
+#            mm long all together): sewn once; the route goes back over it only where it cannot
+#            do otherwise (a dead end) - doubling it costs WEIGHT_DUP_COST['thin'] x its length
+#   medium - the typical line: once, the route's extra passes go here first
+#   heavy  - drawn HEAVY x the typical line or wider (at least HEAVY_MIN mm), longer than
+#            HEAVY_LEN: bean stitch (3 passes in the same holes); solid ink spots count as heavy
+#            for the route but keep their outline in running stitch
+WEIGHT_THIN = 0.6
+WEIGHT_HEAVY = 1.85
+WEIGHT_HEAVY_MIN = 0.5
+WEIGHT_HEAVY_LEN = 1.5
+WEIGHT_DETAIL_PIECE = 8.0
+WEIGHT_SPUR = 6.0
+WEIGHT_DUP_COST = {'thin': 4.0, 'medium': 2.5, 'heavy': 0.3}
+WEIGHT_LINK = 1.5           # mm: longest straight link between two free line ends
+WEIGHT_LOOP_MIN = 6.0      # mm: a link may close a loop only this long or longer
+WEIGHT_LINK_COST = 3.0
+
+
+def line_width_mm(p, dtm, ppmm):
+    """drawn width (mm) of the line under polyline p (mm): median of 2 x the distance to the edge"""
+    r = np.clip(np.round(p[:, 1] * ppmm).astype(int), 0, dtm.shape[0] - 1)
+    c = np.clip(np.round(p[:, 0] * ppmm).astype(int), 0, dtm.shape[1] - 1)
+    return float(2 * np.median(dtm[r, c]))
+
+
+def assign_weights(G, mask, ppmm):
+    """d['lw'] = 'thin' / 'medium' / 'heavy' for every edge of G (mm graph of build_graph);
+    returns the typical line width, mm"""
+    dtm = ndi.maximum_filter(ndi.distance_transform_edt(mask) / ppmm, size=3)
+    ws, ls = [], []
+    for u, v, k, d in G.edges(keys=True, data=True):
+        d['_w'] = line_width_mm(d['pts'], dtm, ppmm)
+        d['_l'] = edge_len(d['pts'])
+        if d.get('blob') is None:
+            ws.append(d['_w']); ls.append(d['_l'])
+    if not ws:
+        return 0.0
+    o = np.argsort(ws)
+    cl = np.cumsum(np.asarray(ls)[o])
+    ref = float(np.asarray(ws)[o][np.searchsorted(cl, cl[-1] / 2)])     # length-weighted median
+    piece_len = {}
+    for pi, comp in enumerate(sorted(nx.connected_components(G), key=lambda c: min(c))):
+        L = sum(d['_l'] for _, _, d in G.subgraph(comp).edges(data=True))
+        for n in comp:
+            piece_len[n] = L
+        for _, _, d in G.subgraph(comp).edges(data=True):
+            d['piece'] = pi         # the separate line it belongs to (before any bridge)
+    for u, v, k, d in G.edges(keys=True, data=True):
+        w, L = d.pop('_w'), d.pop('_l')
+        if d.get('blob') is not None:
+            d['lw'] = 'heavy'
+        elif w >= max(WEIGHT_HEAVY * ref, WEIGHT_HEAVY_MIN) and L >= WEIGHT_HEAVY_LEN:
+            d['lw'] = 'heavy'
+        elif (w < WEIGHT_THIN * ref or piece_len[u] < WEIGHT_DETAIL_PIECE
+              or (L < WEIGHT_SPUR and min(G.degree(u), G.degree(v)) == 1)):
+            d['lw'] = 'thin'
+        else:
+            d['lw'] = 'medium'
+    G.graph['line_ref_mm'] = ref
+    G.graph['lw_mask'] = mask; G.graph['lw_ppmm'] = ppmm
+    return ref
+
+
+# ----------------------------------------------------------------------------
 # 3. skeleton -> graph
 # ----------------------------------------------------------------------------
 N8 = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
@@ -351,19 +424,22 @@ def split_edge_at(G, u, v, k, idx):
     # split node: a 3-tuple of numbers (the -1 tells it from pixel nodes (row, col)). No string
     # in the key: str hashes change with every Python start and would change set order -> route
     node = (-1.0, float(p[idx][0]), float(p[idx][1]))
-    blob = d.get('blob')
+    keep = dict(blob=d.get('blob'))
+    for a_ in ('lw', 'piece'):
+        if a_ in d:
+            keep[a_] = d[a_]        # --line-weights: both halves keep the line's weight
     if u == v:      # loop: becomes two edges u -> node -> u
         if not np.allclose(p[0], node_xy(u)):
             p = p[::-1]; idx = len(p) - 1 - idx
         G.remove_edge(u, v, k)
-        G.add_edge(u, node, pts=p[:idx + 1], blob=blob)
-        G.add_edge(node, u, pts=p[idx:], blob=blob)
+        G.add_edge(u, node, pts=p[:idx + 1], **keep)
+        G.add_edge(node, u, pts=p[idx:], **keep)
         return node
     if not np.allclose(p[0], node_xy(u)):
         p = p[::-1]; idx = len(p) - 1 - idx
     G.remove_edge(u, v, k)
-    G.add_edge(u, node, pts=p[:idx + 1], blob=blob)
-    G.add_edge(node, v, pts=p[idx:], blob=blob)
+    G.add_edge(u, node, pts=p[:idx + 1], **keep)
+    G.add_edge(node, v, pts=p[idx:], **keep)
     return node
 
 
@@ -523,12 +599,22 @@ def eulerize(G, comp, passes=1):
         # edge makes every node even -> no extra travel is needed.
         for u, v, d in list(H.edges(data=True)):
             H.add_edge(u, v, **dict(d))
+    elif 'lw_mask' in H.graph:
+        # --line-weights: a main contour is sewn there and back in the same holes (two threads),
+        # a fine detail line once: the contours stand out from the details
+        for u, v, d in list(H.edges(data=True)):
+            if d.get('lw') == 'medium' and not d.get('bridge'):
+                H.add_edge(u, v, **dict(d, dup=True))
     W = nx.Graph()
     for u, v, d in H.edges(data=True):
-        w = edge_len(d['pts'])
+        # --line-weights: the route goes back over a heavy (shadow) line or a main contour rather
+        # than over a fine detail line, which a second pass would make as bold as a contour
+        w = edge_len(d['pts']) * WEIGHT_DUP_COST.get(d.get('lw'), 1.0)
         if not W.has_edge(u, v) or W[u][v]['weight'] > w:
             W.add_edge(u, v, weight=w)
     odd = {n for n in H.nodes if H.degree(n) % 2}
+    if 'lw_mask' in H.graph:
+        _link_candidates(H, W, odd)
     pairs = match_odd(W, odd)
     # leave the most expensive pair open -> Euler path between its ends
     start_end = None
@@ -538,11 +624,62 @@ def eulerize(G, comp, passes=1):
         start_end = (path[0], path[-1])
     for _, path in pairs:
         for a, b in zip(path[:-1], path[1:]):
+            if W[a][b].get('link'):
+                # --line-weights: one short straight stitch instead of going back (_link_candidates)
+                pa, pb = node_xy(a), node_xy(b)
+                H.add_edge(a, b, pts=np.array([pa, pb]), spts=np.array([pa, pb]), bridge=True, link=True,
+                           eid=-1 - H.number_of_edges(), free=(False, False))
+                continue
             # duplicate the shortest parallel edge
-            ks = min(H[a][b], key=lambda kk: edge_len(H[a][b][kk]['pts']))
+            ks = min(H[a][b], key=lambda kk: edge_len(H[a][b][kk]['pts'])
+                     * WEIGHT_DUP_COST.get(H[a][b][kk].get('lw'), 1.0))
             d = dict(H[a][b][ks]); d['dup'] = True
             H.add_edge(a, b, **d)
     return H, start_end
+
+
+def _link_candidates(H, W, odd):
+    """--line-weights: two odd nodes (free ends of fine strokes, T joins) closer than WEIGHT_LINK
+    mm may be joined by one short straight stitch instead of the route going back along the lines
+    between them. The stitch shows, so it costs WEIGHT_LINK_COST x its length; it is only offered
+    off the ink (it crosses no drawn line) and where the lines between the two ends are at least
+    WEIGHT_LOOP_MIN mm long, so it never closes a small shape that is not in the drawing (two
+    strokes side by side joined at both ends, a V closed into a triangle)"""
+    mask, ppmm = H.graph['lw_mask'], H.graph['lw_ppmm']
+    nodes = sorted(odd, key=str)
+    if len(nodes) < 2:
+        return 0
+    L = nx.Graph()
+    for u, v, d in H.edges(data=True):
+        w = edge_len(d['pts'])
+        if not L.has_edge(u, v) or L[u][v]['weight'] > w:
+            L.add_edge(u, v, weight=w)
+    xy = np.array([node_xy(n) for n in nodes])
+    n_c = 0
+    for i, j in sorted(cKDTree(xy).query_pairs(WEIGHT_LINK)):
+        a, b = nodes[i], nodes[j]
+        dd = float(np.hypot(*(xy[i] - xy[j])))
+        if dd < 0.3:
+            continue
+        ts = np.linspace(0, 1, max(3, int(dd * ppmm)) + 1)[1:-1]
+        ts = ts[(ts * dd > 0.35) & ((1 - ts) * dd > 0.35)]       # away from the line ends
+        if len(ts):
+            q = xy[i] + ts[:, None] * (xy[j] - xy[i])
+            r = np.clip(np.round(q[:, 1] * ppmm).astype(int), 0, mask.shape[0] - 1)
+            c = np.clip(np.round(q[:, 0] * ppmm).astype(int), 0, mask.shape[1] - 1)
+            if mask[r, c].any():
+                continue
+        try:
+            gd = nx.shortest_path_length(L, a, b, weight='weight')
+        except nx.NetworkXNoPath:
+            gd = np.inf
+        if gd < WEIGHT_LOOP_MIN:
+            continue
+        w = dd * WEIGHT_LINK_COST
+        if not W.has_edge(a, b) or W[a][b]['weight'] > w:
+            W.add_edge(a, b, weight=w, link=True)
+            n_c += 1
+    return n_c
 
 
 def _dir_from(p, at_start, dist=0.8):
@@ -679,7 +816,7 @@ def route(G, comps, start_xy, passes=1):
             if rev:
                 f0, f1 = f1, f0
             segs.append(dict(p=p, dup=d.get('dup', False), bridge=d.get('bridge', False),
-                             blob=d.get('blob'), eid=d.get('eid'), free0=f0, free1=f1))
+                             blob=d.get('blob'), eid=d.get('eid'), free0=f0, free1=f1, lw=d.get('lw'), link=d.get('link', False)))
         runs.append(segs)
         last = segs[-1]['p'][-1]
         cur = last
@@ -779,6 +916,8 @@ def build_graph(args):
             q = catmull_rom(rdp(p, tol))
             q[0] = d['pts'][0]; q[-1] = d['pts'][-1]
             d['pts'] = q
+        if getattr(args, 'line_weights', False):
+            assign_weights(G, mask, ppmm)
         return dict(G=G, mask=mask, skel=skel, labels=labels, n_labels=n_labels, w_mm=w_mm, h_mm=h_mm, ppmm=ppmm)
     for u, v, k, d in G.edges(keys=True, data=True):
         p = smooth(d['pts'], args.smooth * ppmm / 10)
@@ -789,6 +928,8 @@ def build_graph(args):
             # a coarse Douglas-Peucker leaves long straight sides on big curves: round the corners off
             # again (Chaikin), the line moves less than the tolerance and stays free of tiny wiggles
             d['pts'] = chaikin(d['pts'], 2)
+    if getattr(args, 'line_weights', False):
+        assign_weights(G, mask, ppmm)
     return dict(G=G, mask=mask, skel=skel, labels=labels, n_labels=n_labels, w_mm=w_mm, h_mm=h_mm, ppmm=ppmm)
 
 
@@ -818,6 +959,8 @@ def sew_graph(args, g, G, thread=(0, 0, 0), name='Black', hide=None, start_xy=No
     pat.add_thread({'color': tcol, 'name': name})
     U = 10.0  # mm -> 0.1 mm units
     stats = dict(total_mm=0.0, double_mm=0.0, bridge_mm=0.0, jumps=0, trims=0)
+    if getattr(args, 'line_weights', False):
+        stats.update(weight_mm={}, weight_dup_mm={})
     stitch_pts = []   # for preview: (x, y, kind)
     prev_end = None; prev_pts = None
     line_style = getattr(args, 'line', 'run')
@@ -883,6 +1026,12 @@ def sew_graph(args, g, G, thread=(0, 0, 0), name='Black', hide=None, start_xy=No
             # outlines of solid spots keep running stitch (or bean stitch): a wide
             # decorative column around a 2 mm spot would bury it; use --fill for spots
             style = line_style if blob is None or line_style == 'triple' else 'run'
+            if sg.get('lw') == 'heavy' and line_style == 'run' and not br:
+                style = 'triple'     # --line-weights: shadow lines in bean stitch (3 passes)
+            if sg.get('lw') and not br:
+                stats['weight_mm'][sg['lw']] = stats['weight_mm'].get(sg['lw'], 0.0) + (0 if dup else edge_len(p))
+                if dup:
+                    stats['weight_dup_mm'][sg['lw']] = stats['weight_dup_mm'].get(sg['lw'], 0.0) + edge_len(p)
             if style != 'run' and not br and last_pass.get(sg['eid']) == si:
                 # decorate the last pass over this line; earlier passes are plain
                 # running stitch underneath it (they act as underlay)
@@ -935,6 +1084,9 @@ def sew_graph(args, g, G, thread=(0, 0, 0), name='Black', hide=None, start_xy=No
         pat.add_stitch_absolute(pe.STITCH, (q[0] - cx) * U, (q[1] - cy) * U)
     pat.add_command(pe.TRIM)
     pat.add_command(pe.END)
+    n_links = sum(1 for segs in runs for sg in segs if sg.get('link'))
+    if n_links:
+        stats['links'] = n_links
     stats.update(pieces_before_bridges=n_pieces0, bridges=nbr, runs=len(runs),
                  width_mm=w_mm, height_mm=h_mm)
     if 'forced_trims' in G.graph:

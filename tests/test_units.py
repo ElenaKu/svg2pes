@@ -885,3 +885,22 @@ def test_picked_thread_colours_replace_the_automatic_choice():
         handfill.configure_from({})
     a, pal = handfill.reduce_palette(rgbs, [1] * 5, 2)
     assert len(pal) == 2 and handfill.PICKED is None
+
+
+def test_line_weights_three_tiers():
+    """--line-weights: a long typical line is medium, a short stroke thin, a wide stroke heavy"""
+    import networkx as nx
+    import numpy as np
+    import outlines
+    ppmm = 10
+    mask = np.zeros((300, 300), bool)
+    mask[50:53, 20:280] = True          # long main line, 0.3 mm
+    mask[100:103, 20:50] = True         # short separate stroke, 3 mm
+    mask[150:157, 20:120] = True        # wide shadow stroke, 0.7 mm
+    G = nx.MultiGraph()
+    for y, x0, x1 in ((5.15, 2.0, 28.0), (10.15, 2.0, 5.0), (15.35, 2.0, 12.0)):
+        p = np.array([[x, y] for x in np.linspace(x0, x1, 20)])
+        G.add_edge(tuple(p[0]), tuple(p[-1]), pts=p)
+    outlines.assign_weights(G, mask, ppmm)
+    got = {round(float(d['pts'][0][1]), 2): d['lw'] for _, _, d in G.edges(data=True)}
+    assert got == {5.15: 'medium', 10.15: 'thin', 15.35: 'heavy'}

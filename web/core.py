@@ -202,6 +202,9 @@ LABELS = {
     'pearl': ('Pearls up to, mm', 'Small round dots up to this diameter are sewn as a star, not outlined. 0: off'),
     'passes': ('Passes per line', '1: once where possible, repeated only where the route needs it. '
                '2: like redwork, every line exactly twice in the same holes, all lines equally bold'),
+    'line_weights': ('Three line weights', 'Fine detail lines (hatching, veins, short strokes) sewn once where the '
+                     'route allows, main contours there and back (two threads), wide shadow strokes of the drawing in '
+                     'bean stitch (three threads)'),
     'line_width': ('Line width, mm', 'For satin, zigzag and decorative stitches'),
     'deco_step': ('Pattern step, mm', 'For zigzag, feather, blanket and wave'),
     'pattern_spacing': ('Pattern fill spacing, mm', 'Distance between lines of waves, grid, circles and light fill'),
