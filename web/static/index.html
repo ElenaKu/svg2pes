@@ -136,12 +136,13 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 #styles button.pic[aria-checked=true] { border-color: var(--accent); }
 #styles button.pic[aria-checked=true] span { background: var(--accent); color: var(--accent-ink); }
 #styles button[aria-checked=true] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
-#allGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 8px; }
-#allGrid button { padding: 0; overflow: hidden; text-align: center; background: #fff; color: #1d1b19; border-width: 2px; }
-#allGrid button img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--canvas); }
-#allGrid button b { display: block; padding: 4px 4px 0; font-size: 13px; }
-#allGrid button small { display: block; padding: 0 4px 6px; font-size: 11.5px; color: #6b665f; }
-#allGrid button.on { border-color: var(--accent); }
+#moreVar { margin-top: 8px; }
+#allGrid, #varGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 8px; }
+#allGrid button, #varGrid button { padding: 0; overflow: hidden; text-align: center; background: #fff; color: #1d1b19; border-width: 2px; }
+#allGrid button img, #varGrid button img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--canvas); }
+#allGrid button b, #varGrid button b { display: block; padding: 4px 4px 0; font-size: 13px; }
+#allGrid button small, #varGrid button small { display: block; padding: 0 4px 6px; font-size: 11.5px; color: #6b665f; }
+#allGrid button.on, #varGrid button.on { border-color: var(--accent); }
 #allGrid button.wait { opacity: .45; cursor: default; }
 #allGrid button.fail small { color: var(--err); }
 #styleAbout { margin-top: 8px; font-size: 13px; }
@@ -289,6 +290,8 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <button class="small" type="button" id="editUndo" style="display:none" title="Go back to the file as it was uploaded">Use original</button>
       </div>
       <button class="primary" id="go" disabled>Convert</button>
+      <button class="small" type="button" id="moreVar" hidden
+        title="Convert again with another choice of fillings for the colours: every press gives a new variant">↻ More variants</button>
       <div class="hint" id="loadState" style="display:none" role="status"></div>
       <div class="hint" id="keepNote" hidden><span id="keepText"></span>
         <button class="small" type="button" id="keepRestore" hidden>Bring it back</button>
@@ -369,6 +372,11 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <span class="num" id="progNum"></span>
       </div>
       <div class="legend" id="legend"></div>
+    </div>
+    <div class="panel" id="varPanel" hidden>
+      <h2>Variants</h2>
+      <div class="hint">Each variant gives the colours other fillings. Tap a picture to show it again.</div>
+      <div id="varGrid"></div>
     </div>
     <div class="panel" id="allPanel" hidden>
       <h2>Your drawing in every style</h2>
