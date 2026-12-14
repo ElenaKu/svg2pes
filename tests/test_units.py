@@ -843,3 +843,5 @@ def test_textured_style():
     T = np.zeros(cl.shape + (2,)); T[..., 1] = 1.0                 # field: across the part
     T2 = crewel.part_axes(T, cl, np.zeros(cl.shape, bool), 4)
     assert abs(T2[40, 20, 0]) > 0.9                                # now along it (vertical)
+    T3 = crewel.part_axes(np.stack([T[..., 1], T[..., 0]], -1), cl, np.zeros(cl.shape, bool), 4, across=True)
+    assert abs(T3[40, 20, 1]) > 0.9                                # across: turned back across it

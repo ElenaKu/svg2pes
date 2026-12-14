@@ -78,13 +78,14 @@ KNOT_R = 0.8            # mm radius of an imitation French knot (stitches 1.3-1.
 KNOT_SPACING = 2.0      # mm between knot centres
 KNOT_HOLE_GAP = 0.35    # mm: a knot's needle holes keep this far from other knots' holes
 MAX_VISIBLE_TRAVEL = 3.0  # mm of travel on top of sewn work / bare fabric before a trim
+ACROSS_MOST, ACROSS_RAMP = 0.9, 2.0   # --crewel-flow across: how far the rows turn across a part (share, over mm)
 
 PATTERN_CHOICES = ('auto', 'trellis', 'lattice', 'brick', 'seeding', 'none')
 LARGE_PATTERNS = ('trellis', 'lattice', 'brick')   # auto: large plain areas take these in turn
 
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('crewel_colors', 'crewel_outline', 'crewel_pattern', 'crewel_flow', 'crewel_knots', 'crewel_fuzz',
-                'crewel_outer', 'crewel_rows')
+                'crewel_outer', 'crewel_rows', 'crewel_stitch')
 # options of other modes that this mode uses too
 SHARED_DESTS = ('fills_layer', 'layer', 'seed', 'outline_color', 'outline_match', 'base', 'base_tone', 'base_spacing',
                 'base_inset')
@@ -102,10 +103,11 @@ def add_arguments(ap):
                         'none = long-and-short everywhere')
     g.add_argument('--no-crewel-outline', dest='crewel_outline', action='store_false',
                    help='crewel mode: do not sew the outlines layer in stem stitch on top')
-    g.add_argument('--crewel-flow', choices=['colours', 'lines'], default='colours',
+    g.add_argument('--crewel-flow', choices=['colours', 'lines', 'across'], default='colours',
                    help='what the stitch direction follows: colours = the borders of the colour areas (default); '
                         'lines = the lines of the drawing too, so the stitches run along the ribs of a pumpkin and '
-                        'the veins of a leaf (the "Textured fill" style)')
+                        'the veins of a leaf; across = every part between the lines is filled across its length, '
+                        'in gentle arcs, like the lobes of a machine-embroidered pumpkin (the "Textured fill" style)')
     g.add_argument('--no-crewel-knots', dest='crewel_knots', action='store_false',
                    help='crewel mode: small round areas get stitches along the form too, no French knots')
     g.add_argument('--no-crewel-outer', dest='crewel_outer', action='store_false',
@@ -114,6 +116,10 @@ def add_arguments(ap):
     g.add_argument('--crewel-rows', type=float, default=ROW_SPACING,
                    help=f'crewel mode: mm between the rows of long-and-short (default {ROW_SPACING}); '
                         'smaller = denser, more stitches')
+    g.add_argument('--crewel-stitch', type=float, default=STITCH_MAX,
+                   help=f'crewel mode: longest stitch, mm (default {STITCH_MAX}: stitches of {STITCH_MIN}-{STITCH_MAX} mm, '
+                        'long-and-short); another value gives even stitches of that length to 1 mm shorter, '
+                        'a regular texture like the lobes of a machine-embroidered pumpkin')
     g.add_argument('--crewel-fuzz', type=float, default=0.0,
                    help='crewel mode: the stitch rows may end up to this many mm outside the design, at random, '
                         'so the edge against the fabric is feathered (leaves); 0 = clean edge (default)')
@@ -147,11 +153,13 @@ def flow_field(cl, ppmm, s_small=2.0, s_large=7.0, lines=None):
     return np.stack([np.cos(theta), -np.sin(theta)], -1)   # along the borders
 
 
-def part_axes(T, cl, lines, ppmm, min_area=20.0, min_elong=1.4, edge=0.5, ramp=3.0, most=0.85, close=1.2):
+def part_axes(T, cl, lines, ppmm, min_area=20.0, min_elong=1.4, edge=0.5, ramp=3.0, most=0.85, close=1.2,
+              across=False):
     """--crewel-flow lines: inside a long part between the lines (a rib of a pumpkin, a stem) the
     stitches turn to the part's long axis away from its edges, so they run from end to end of the
-    part as in machine-embroidered pumpkins, not round in circles; near the edges they follow the
-    lines (the field T)"""
+    part, not round in circles; near the edges they follow the lines (the field T).
+    across (--crewel-flow across): the stitches turn across the part instead, as in the lobes of a
+    machine-embroidered pumpkin (rows across each lobe, bent into arcs by T near its ends)"""
     # lines grown by `close` mm so a rib that stops short of the outline still splits the shape
     near = ndi.distance_transform_edt(~lines) <= close * ppmm if lines.any() else lines
     parts = (cl >= 0) & ~near
@@ -167,7 +175,7 @@ def part_axes(T, cl, lines, ppmm, min_area=20.0, min_elong=1.4, edge=0.5, ramp=3
             ev, evec = np.linalg.eigh(np.cov(np.vstack([xs, ys])) + 1e-9)
             if math.sqrt(ev[1] / ev[0]) < min_elong:
                 continue
-            ax, ay = evec[:, 1]
+            ax, ay = evec[:, 0] if across else evec[:, 1]
             d = ndi.distance_transform_edt(np.pad(piece, 1))[1:-1, 1:-1] / ppmm
             w = np.clip((d - edge) / ramp, 0, 1) * most
             W[sl][piece] = w[piece]; Ax[sl][piece] = ax; Ay[sl][piece] = ay
@@ -765,14 +773,23 @@ def build(args):
     r = int(round(1.0 * ppmm))
     ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
     gap = (cv2.morphologyEx(np.pad((cl >= 0).astype(np.uint8), r), cv2.MORPH_CLOSE, ker)[r:-r, r:-r] > 0) & (cl < 0)
-    if getattr(args, 'crewel_flow', 'colours') == 'lines':
+    flow = getattr(args, 'crewel_flow', 'colours')
+    if flow == 'lines':
         T = part_axes(flow_field(cl, ppmm, lines=under), cl, under, ppmm)
+    elif flow == 'across' and under is not None:
+        # the colour borders bend the rows into arcs at the ends of a part; the lines only split
+        # the shape into parts, the rows cross them
+        T = part_axes(flow_field(cl, ppmm), cl, under, ppmm, edge=0.0, ramp=ACROSS_RAMP, most=ACROSS_MOST, across=True)
     else:
         T = flow_field(cl, ppmm)
     F = Field(T, ppmm)
     inside = cl >= 0
     fuzz = max(0.0, float(getattr(args, 'crewel_fuzz', 0.0) or 0.0))
     rows = float(getattr(args, 'crewel_rows', ROW_SPACING) or ROW_SPACING)
+    s_max = float(getattr(args, 'crewel_stitch', STITCH_MAX) or STITCH_MAX)
+    s_max = min(max(s_max, 1.5), 8.0)
+    # a set longest stitch evens the stitches out (1 mm shorter at most): a regular, tatami-like texture
+    s_min = STITCH_MIN if s_max == STITCH_MAX else max(1.0, s_max - 1.0)
     if rows < 0.25:
         raise SystemExit('--crewel-rows must be >= 0.25 mm')
     if fuzz > 0:
@@ -870,7 +887,7 @@ def build(args):
             mlines, mknots = split_compact(m & ~open_all, ppmm)
         else:
             mlines, mknots = m & ~open_all, np.zeros_like(m)
-        st = [[tuple(q) for q in cut(P, rng)]
+        st = [[tuple(q) for q in cut(P, rng, s_min, s_max)]
               for P in streamlines(mlines, end_ok & ~spots_done & ~open_all, F, ppmm, rng,
                                    d_sep=rows, overshoot=max(OVERSHOOT, fuzz))] if mlines.any() else []
         st += knots(mknots, ppmm, rng)
