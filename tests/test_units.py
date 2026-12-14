@@ -864,3 +864,24 @@ def test_textured_style():
     a, b = T6[40, 10], T6[40, 30]
     assert lab[40, 10] != lab[40, 30] and 0.5 < abs(a[0]) < 0.95 and a[1] * b[1] < 0
     assert np.allclose(T6[20:60, 8], T6[40, 8]) and np.allclose(T6[20:60, 32], T6[40, 32])
+
+
+def test_picked_thread_colours_replace_the_automatic_choice():
+    """--pick-colors: every colour takes the nearest picked thread; unused picked threads drop out,
+    and the automatic k-means is back once the option is empty"""
+    import numpy as np
+    import handfill
+    assert handfill.parse_picked('#FF0000; #00f, #ff0000') == [(255, 0, 0), (0, 0, 255)]
+    assert handfill.parse_picked('') is None
+    rgbs = [(250, 10, 10), (200, 0, 30), (10, 10, 240), (20, 40, 200), (240, 240, 0)]
+    try:
+        handfill.configure_from({'pick_colors': '#ff0000,#0000ff,#00ff00'})
+        a, pal = handfill.reduce_palette(rgbs, [1] * 5, 2)
+        assert [tuple(p) for p in pal] == [(255, 0, 0), (0, 0, 255), (0, 255, 0)]
+        assert list(a[:4]) == [0, 0, 1, 1]
+        a, pal = handfill.reduce_palette(rgbs[:4], [1] * 4, 9)
+        assert [tuple(p) for p in pal] == [(255, 0, 0), (0, 0, 255)]      # green: no area near it
+    finally:
+        handfill.configure_from({})
+    a, pal = handfill.reduce_palette(rgbs, [1] * 5, 2)
+    assert len(pal) == 2 and handfill.PICKED is None

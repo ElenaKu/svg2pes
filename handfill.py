@@ -73,6 +73,12 @@ def add_arguments(ap):
     g = ap.add_argument_group('hand-stitch fill mode (--mode handfill)')
     g.add_argument('--fills-layer', default='fills', help='SVG layer with the colour areas (default fills)')
     g.add_argument('--colors', type=int, default=4, help='number of thread colours (default 4)')
+    g.add_argument('--pick-colors', default='', metavar='HEX,HEX,...',
+                   help='colour modes: the thread colours to sew with, chosen by you, e.g. '
+                        '"#f4a03c,#6a4c9c,#1f1d3a,#fbe0d4". Every colour area of the drawing takes the nearest '
+                        'of them (in CIELAB) instead of the automatic choice; --colors (and the crewel / '
+                        'Jacobean colour counts) are then not used, and cross stitch makes no blends '
+                        '(default: empty = automatic)')
     g.add_argument('--hand-style', choices=list(STYLES), default='longshort',
                    help='stitch look: hatch (sparse rows), longshort, satin (default longshort)')
     g.add_argument('--angle', type=float, default=60.0,
@@ -204,8 +210,52 @@ def _fill_groups(svg_path, layer, tol):
 # ----------------------------------------------------------------------------
 # 2. colour reduction
 # ----------------------------------------------------------------------------
+# Thread colours chosen by the user (--pick-colors, the site's eyedropper): [(r, g, b)], or None
+# for the automatic choice. Set for one conversion by configure_from (svg2pes.convert / CLI);
+# every colour mode reduces its colours through reduce_palette, which then uses these.
+PICKED = None
+
+
+def parse_picked(text):
+    """'#rrggbb,#rrggbb' (commas, semicolons or spaces) -> [(r, g, b)] without repeats, or None"""
+    out = []
+    for part in re.split(r'[,;\s]+', str(text or '').strip()):
+        if part:
+            c = common.parse_hex(part)
+            if c not in out:
+                out.append(c)
+    return out or None
+
+
+def configure_from(opts):
+    """--pick-colors from an options dict or argparse namespace"""
+    get = opts.get if isinstance(opts, dict) else (lambda k, d=None: getattr(opts, k, d))
+    global PICKED
+    PICKED = parse_picked(get('pick_colors', ''))
+
+
+def picked_count(k):
+    """the number of thread colours: the picked ones, else k"""
+    return len(PICKED) if PICKED else k
+
+
+def nearest_picked(rgbs, picked=None):
+    """each colour -> index of the nearest picked thread colour (CIELAB distance)"""
+    picked = picked or PICKED
+    X = common.rgb_to_lab(np.asarray(rgbs, float))
+    P = common.rgb_to_lab(np.asarray(picked, float))
+    return np.argmin(((X[:, None] - P[None]) ** 2).sum(-1), 1)
+
+
 def reduce_palette(rgbs, weights, k, seed=1):
-    """weighted k-means in CIELAB. Returns (assignment per input colour, palette rgb (k,3))"""
+    """weighted k-means in CIELAB. Returns (assignment per input colour, palette rgb (k,3)).
+    With picked thread colours (PICKED) every colour takes the nearest of them instead; picked
+    colours no area is near are left out."""
+    if PICKED and len(rgbs):
+        a = nearest_picked(rgbs)
+        used = sorted(set(a.tolist()))
+        remap = {j: i for i, j in enumerate(used)}
+        return np.array([remap[j] for j in a]), np.array([PICKED[j] for j in used], int)
     distinct = sorted(set(tuple(int(v) for v in c) for c in rgbs))
     if len(distinct) <= max(1, k):
         # no more colours than threads: keep them exactly (k-means could merge two of them

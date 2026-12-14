@@ -253,6 +253,8 @@ def convert(svg_path, **options):
     opts.update(options)
     import randsatin
     randsatin.configure_from(opts)
+    import handfill
+    handfill.configure_from(opts)        # --pick-colors: the user's thread colours
     pesio.TIE_MM = float(opts.get('tie_len') or 0.7)
     pesio.DROP_SHORT = float(opts.get('drop_short') or 0.0)
     import crossstitch
@@ -379,6 +381,8 @@ def main():
 def _main(args):
     import randsatin
     randsatin.configure_from(args)
+    import handfill
+    handfill.configure_from(args)        # --pick-colors: the user's thread colours
     pesio.TIE_MM = float(getattr(args, 'tie_len', 0.7) or 0.7)
     pesio.DROP_SHORT = float(getattr(args, 'drop_short', 0) or 0.0)
     if (args.hoopings or args.tiles) and args.mode == 'jacobean':

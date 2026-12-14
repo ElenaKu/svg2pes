@@ -8,6 +8,7 @@ const BRIDGE_NONE = 1000;     // "no jumps" value of --bridge
 
 let schema = [], file = null, aspect = null, layers = [], result = null;
 let view = 'thread', sizeTouched = false;
+let pickedColours = [];       // thread colours picked with the eyedropper ['#rrggbb']; [] = automatic
 
 // ------------------------------------------------------------------ backend
 // 'server': FastAPI (web/app.py). 'browser': the same Python converter in Pyodide,
@@ -201,6 +202,8 @@ function applyMode() {
   if (chartColors && $('opt_chart_colors')) $('opt_chart_colors').closest('.field').style.display = 'none';
   if ($('opt_chart_erase')) $('opt_chart_erase').closest('.field').style.display = 'none';   // set by the chart editor
   if ($('opt_cross_as')) $('opt_cross_as').closest('.field').style.display = 'none';         // set under the result
+  if ($('opt_pick_colors')) $('opt_pick_colors').closest('.field').style.display = 'none';   // set by the eyedropper
+  pickFields();
   chartStyleFields();
   styleNote();
   if ($('moreVar')) moreButton();
@@ -235,6 +238,7 @@ function collect() {
     out.hoopings = chartBig() && chartFitValue() === 'hoop';
     out.tiles = chartBig() && chartFitValue() === 'tiles';
   } else { out.hoopings = boxOn('opt_hoopings'); out.tiles = boxOn('opt_tiles'); }
+  out.pick_colors = !chart && pickedColours.length ? pickedColours.join(',') : '';   // the eyedropper's threads
   if (chart && chartColors) {                 // chart colours: merge only when fewer are asked for
     const n = Math.round(Number(out.colors) || 0);
     out.chart_colors = n >= 1 && n < chartColors ? n : 0;
@@ -298,7 +302,7 @@ function applyStyle(id) {
 function styleChanges() {
   if (!styleOf(styleId)) return [];
   const v = styleValues(styleId), norm = x => (x === null || x === undefined ? '' : String(x));
-  return schema.filter(o => !styleKeep.has(o.name) && !o.primary && !COLOUR_FIELDS.has(o.name) && o.name !== 'chart_erase' && o.name !== 'cross_as'
+  return schema.filter(o => !styleKeep.has(o.name) && !o.primary && !COLOUR_FIELDS.has(o.name) && o.name !== 'chart_erase' && o.name !== 'cross_as' && o.name !== 'pick_colors'
     && (() => { const el = o.name === 'bridge' ? document.querySelector('input[name=bridgeMode]') : $('opt_' + o.name);
                 const f = el && el.closest('.field'); return f && f.style.display !== 'none'; })()
     && norm(getValue(o)) !== norm(v[o.name]));
@@ -544,6 +548,7 @@ async function inspect(fresh) {
 // and colour count are worked out again from what is left.
 let origFile = null, svgText = null, svgGone = null, svgStyle = null, chartData = null, chartState = null, chartErase = '';
 function editReset(f) {
+  pickedColours = [];
   origFile = f; colourSwaps = {}; colourOrder = null; orderEdit = null; svgText = null; svgGone = null; svgStyle = null; tapEnd(); if (tapShapes) tapShapes.host.remove(); tapShapes = null; tapText = null; tapImg = null; chartData = null; chartState = null; chartErase = '';
   editShown(false);
 }
@@ -557,6 +562,7 @@ function editShown(on) {
   if (styled) notes.push(styled);
   $('editNote').textContent = notes.length ? notes.join(', ') : chartState ? 'Parts of the chart erased' : '';
   $('editUndo').style.display = edited ? '' : 'none';
+  pickShown();
 }
 function chartView(j) {          // inspect's chart answer, with the erased parts left out
   if (!chartState || !chartData || !window.Editor) return j;
@@ -594,6 +600,42 @@ $('editUndo').onclick = () => {
   if (chart && chartData) chartEdited({ state: null, text: '' });
   else svgEdited({ gone: new Set(), text: svgText });
 };
+
+// ------------------------------------------------------------------ thread colours by eyedropper
+// The user picks the thread colours on the drawing (editor.js Editor.picker): sent as pick_colors,
+// every colour area is then sewn in the nearest picked thread instead of the automatic choice.
+function pickShown() {
+  const on = $('editRow').classList.contains('on') && !!origFile && !isChart(origFile) && !(file && file._pes);
+  $('pickRow').classList.toggle('on', on);
+  const n = pickedColours.length;
+  $('pickSw').innerHTML = pickedColours.map(c => `<i style="background:${esc(c)}" title="${esc(c)}"></i>`).join('');
+  $('pickNote').textContent = n ? `${n} thread ${colWord(n)} picked: each part is sewn in the nearest one` : '';
+  $('pickBtn').textContent = n ? '💧 Change picked colours…' : '💧 Pick thread colours…';
+  $('pickAuto').style.display = n ? '' : 'none';
+  pickFields();
+}
+// while colours are picked the colour counts are not used: their fields say so
+function pickFields() {
+  for (const name of ['colors', 'crewel_colors', 'jacobean_colors']) {
+    const el = $('opt_' + name);
+    if (!el) continue;
+    const f = el.closest('.field'), on = pickedColours.length > 0 && !chart;
+    el.disabled = on;
+    f.title = on ? 'Your picked thread colours are used (💧 under the picture)' : '';
+    f.style.opacity = on ? '.55' : '';
+  }
+}
+function pickSet(list) {
+  pickedColours = list; result = null; varReset(); pickShown(); workChanged();
+  setMsgs([['ok', list.length ? `${list.length} thread ${colWord(list.length)} picked. Press Convert to sew with them.`
+                              : 'The converter chooses the thread colours again. Press Convert.']]);
+}
+$('pickBtn').onclick = async () => {
+  if (!file || !window.Editor || !Editor.picker) return;
+  try { Editor.picker({ text: await file.text(), picked: pickedColours, done: pickSet }); }
+  catch (e) { setMsgs([['err', 'Could not open the colour picker: ' + esc(e.message)]]); }
+};
+$('pickAuto').onclick = () => pickSet([]);
 
 // ------------------------------------------------------------------ chart bigger than the hoop
 // A frame the size of the hoop is dragged over the chart picture; only the cells inside it are
@@ -779,7 +821,7 @@ async function convertNow(what = 'Converting…') {
   const opts = collect();
   opts.chart_erase = chart ? chartErase : '';
   opts.cross_as = crossAsText();
-  store('opts', Object.assign({}, opts, { chart_region: '', chart_erase: '', cross_as: '', _style: styleId }, chart && svgColors !== null ? { colors: Number(svgColors) || null, chart_colors: 0 } : {}));
+  store('opts', Object.assign({}, opts, { chart_region: '', chart_erase: '', cross_as: '', pick_colors: '', _style: styleId }, chart && svgColors !== null ? { colors: Number(svgColors) || null, chart_colors: 0 } : {}));
   if (chart && partMode()) opts.cross = partCross();   // the part fills the hoop with the frame's cross size
   $('busy').classList.add('on');
   const t0 = Date.now();
@@ -2055,7 +2097,7 @@ async function workSave() {
       style: styleId, opts, sizeTouched,
       svgGone: svgGone || null, chartState: chartState || null, chartErase,
       frame: chart ? { fx: chart.fx, fy: chart.fy, c: chart.c } : null, chartFit: fit ? fit.value : null,
-      colourSwaps, colourOrder, crossAs,
+      colourSwaps, colourOrder, crossAs, pickedColours,
       result: result || null,
     };
     await keepDo('put', 'work', w);
@@ -2174,6 +2216,7 @@ async function workRestore(asked) {
       chartLayout();
     }
     colourSwaps = w.colourSwaps || {}; colourOrder = w.colourOrder || null; crossAs = w.crossAs || {};
+    pickedColours = Array.isArray(w.pickedColours) ? w.pickedColours : []; pickShown();
     if (w.result) showResult(w.result, true);
     try { const a = await keepDo('get', 'all'); if (a && origFile === of) allRestore(a); } catch (e) {}
     const when = new Date(w.t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });

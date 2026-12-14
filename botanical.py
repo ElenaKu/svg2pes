@@ -568,6 +568,8 @@ def build(args):
 
     # threads
     thr_rgb = parse_threads(getattr(args, 'bs_threads', ROSE_THREADS))
+    if handfill.PICKED:                  # the user's own thread colours (--pick-colors) win
+        thr_rgb = list(handfill.PICKED)
     if thr_rgb is None:
         keep = ~paper
         areas = np.bincount(obj[obj >= 0], minlength=len(groups)).astype(float)

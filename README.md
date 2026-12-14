@@ -84,6 +84,7 @@ py handfill.py flower.svg                                # the same, directly
 | Option | Default | What it does |
 |---|---|---|
 | `--colors` | 4 | Number of thread colours. Similar shades of the fills layer are merged (area-weighted k-means in CIELAB) |
+| `--pick-colors` | (empty) | Your own thread colours instead of the automatic choice, e.g. `"#f4a03c,#6a4c9c,#1f1d3a"`: every colour area takes the nearest of them (CIELAB). Works in every colour mode (hand fill, cross, crewel, à la Jacobean, lace, sketch styles); `--colors` is then not used and cross stitch makes no blends. On the site: **💧 Pick thread colours** under the picture (eyedropper) |
 | `--hand-style` | `longshort` | `longshort`: long-and-short, 0.6 mm rows, stitch about 4.5 mm with uneven ends. `hatch`: hatching, 1 mm rows, 3 mm stitch, the lightest. `satin`: hand satin, 0.45 mm rows, stitch up to 6 mm |
 | `--angle` | 60 | Stitch angle from horizontal. Plus: right to left, the top end of the stitch on the left (like `\`). Minus: the other way (`/`) |
 | `--spacing`, `--hand-stitch`, `--jitter` | by style | Row spacing, stitch length, random length irregularity (0–0.6) |
