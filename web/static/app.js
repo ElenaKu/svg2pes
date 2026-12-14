@@ -860,7 +860,6 @@ $('moreVar').onclick = async () => {
     varMark(seed);
   } catch (e) { setMsgs([['err', e.message]]); }
   finally { $('go').disabled = false; moreButton(); }
-  $('varPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 };
 function varReset() { variants = []; $('varGrid').innerHTML = ''; moreButton(); }
 
