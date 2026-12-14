@@ -78,9 +78,9 @@
   "stdout": "b0a1e8a1af932a7e"
  },
  "cli-cross": {
-  "flower_layers_cross.pes": "d4396c87385184a3",
-  "flower_layers_cross_preview.png": "c77d86f372852401",
-  "stdout": "e41a6bfa4ddda0bd"
+  "flower_layers_cross.pes": "499390cdd7cc408a",
+  "flower_layers_cross_preview.png": "48895f0dbc8be4bb",
+  "stdout": "9c75053e25d21bc0"
  },
  "cli-dst": {
   "flower_layers.dst": "afd398d8a1849e46",
@@ -113,13 +113,13 @@
   "stdout": "8078eb13ef7f7fb0"
  },
  "cli-tiles": {
-  "flower_layers_tileA1.pes": "f2857ac694915e04",
-  "flower_layers_tileA2.pes": "05f8fd4aef66ae55",
-  "flower_layers_tileB1.pes": "2de7a04f1d86da05",
-  "flower_layers_tileB2.pes": "cfbb7073cdbe6915",
-  "flower_layers_tiles.png": "532dc0fc00158c20",
-  "flower_layers_tiles.txt": "4b7ebe15fb3b91e2",
-  "stdout": "f69e6cb062934a44"
+  "flower_layers_tileA1.pes": "495319d62d5a0ddc",
+  "flower_layers_tileA2.pes": "028437bb62a5144f",
+  "flower_layers_tileB1.pes": "fc98722eae62b30b",
+  "flower_layers_tileB2.pes": "b87e0e06b8977078",
+  "flower_layers_tiles.png": "9129eb33c86b4768",
+  "flower_layers_tiles.txt": "6959aedc740eea93",
+  "stdout": "e3558ee4ac36bd26"
  },
  "crewel": {
   "dst": "815c76e91eb46994",
@@ -139,55 +139,55 @@
   "xxx": "f28e3e1197d82f1a"
  },
  "cross": {
-  "dst": "492b7b363023068d",
-  "exp": "42338f506d79e1d8",
-  "jef": "993d3e16a2760d6d",
-  "json": "4d973695a6f2b380",
-  "pec": "a51990de4197e0bd",
-  "pes": "d4396c87385184a3",
+  "dst": "3e3c1f344753e14e",
+  "exp": "a0168cf30ba980c7",
+  "jef": "f4e108cb24db8886",
+  "json": "d93e95e963714370",
+  "pec": "77cbfe67be516730",
+  "pes": "499390cdd7cc408a",
   "summary": {
    "colors": 4,
    "jumps": 1,
-   "stitches": 9145,
+   "stitches": 8769,
    "trims": 1
   },
-  "view": "111557a5a809ee87",
-  "vp3": "b69d1ed02c47145b",
-  "xxx": "f842e08da5009a78"
+  "view": "4df5f111515d4b54",
+  "vp3": "d85cf8f00debb3d1",
+  "xxx": "8c9c5b0fc05a6cde"
  },
  "cross-lines": {
-  "dst": "ba0b59dbd5f55319",
-  "exp": "ede85c62f732a5e6",
-  "jef": "73719412bd11cdc9",
-  "json": "a12434925bb33e2d",
-  "pec": "58430aaf5811a4b0",
-  "pes": "4ff2e39ed58d3e8a",
+  "dst": "b39a80b20daa0a4c",
+  "exp": "51d6a5a8f9f7dede",
+  "jef": "6324c38c12cc0ef0",
+  "json": "7c4e04172d272f03",
+  "pec": "51516460d714b321",
+  "pes": "ebe241385e69653c",
   "summary": {
    "colors": 1,
    "jumps": 5,
-   "stitches": 3147,
+   "stitches": 3052,
    "trims": 5
   },
-  "view": "a8c2071b107935ff",
-  "vp3": "04dba63fc673d762",
-  "xxx": "05008156c4227470"
+  "view": "53abb40295502fa3",
+  "vp3": "2805b80ee72be72b",
+  "xxx": "8f5ab806df6c178c"
  },
  "cross-outline": {
-  "dst": "0bf6a0de0ab2621c",
-  "exp": "185353b8d99fdf9a",
-  "jef": "d0a36234638476b6",
-  "json": "0c39999704de4d91",
-  "pec": "a52faafb9a4a0166",
-  "pes": "fced27714d9ac84e",
+  "dst": "90c03d68a8a49b9b",
+  "exp": "0b8c13726da4fd69",
+  "jef": "3019ef4b99a3969c",
+  "json": "4b6048cc2414f5c8",
+  "pec": "c54b6776d23a1b7f",
+  "pes": "c195832cbeb8d799",
   "summary": {
    "colors": 5,
    "jumps": 10,
-   "stitches": 7091,
+   "stitches": 6931,
    "trims": 10
   },
-  "view": "4d4430a690582ec1",
-  "vp3": "79fbce8312877d04",
-  "xxx": "36c43eb31272992d"
+  "view": "0259963daf27239a",
+  "vp3": "f0a272450d211663",
+  "xxx": "d8cec82903f6fb8f"
  },
  "fill-applique": {
   "dst": "c5f06f996be65817",
@@ -316,15 +316,15 @@
   "zip_dst": "b8fc17744b8336f1"
  },
  "hoopings-cross": {
-  "json": "ede26147cdc88ebf",
+  "json": "fd80a8e1050bd83c",
   "parts": [
-   "49d4f0d054a949ae",
-   "6346837fe3c57fb1",
-   "084a3f46ec94438d",
-   "73a0293fcb48d86c"
+   "f3e766662fcf5f91",
+   "c2665071c1f8aac2",
+   "4104124af309ecee",
+   "d4d5822724f1e749"
   ],
   "summary": {},
-  "zip_dst": "078fa68c88904e3e"
+  "zip_dst": "a4c715f7097f1c42"
  },
  "inspect-flower_layers.svg": {
   "json": "f2706fbc9fe55d25"
@@ -496,21 +496,21 @@
   "xxx": "b8aa4e3f476b62b7"
  },
  "plain-cross": {
-  "dst": "c4adc00d2bee26d6",
-  "exp": "c83077465b61da92",
-  "jef": "7d136ddaff2743a1",
-  "json": "898c2060af029004",
-  "pec": "f41dcb756c3ee733",
-  "pes": "4e3a7d6f05dc7fcc",
+  "dst": "66f69b91723611b7",
+  "exp": "db29d91f49edaa3e",
+  "jef": "56b5db5df791e5e3",
+  "json": "0cbe9c4101807e74",
+  "pec": "61a72eb9162b4439",
+  "pes": "efa56fc69af01375",
   "summary": {
    "colors": 4,
-   "jumps": 1,
-   "stitches": 8500,
-   "trims": 1
+   "jumps": 2,
+   "stitches": 8100,
+   "trims": 2
   },
-  "view": "2f8113aeb16b5a37",
-  "vp3": "18ec93a1ee32f407",
-  "xxx": "4205f01c18ec74c6"
+  "view": "1e251c1b5f0ae240",
+  "vp3": "78c4da3dbcce711a",
+  "xxx": "611ea40214762cba"
  },
  "plain-outlines": {
   "dst": "e54a5357244beb16",
@@ -529,14 +529,14 @@
   "xxx": "57df02e143259425"
  },
  "tiles-cross": {
-  "json": "3f796b5f8af9c451",
+  "json": "f459edd50518d0a3",
   "parts": [
-   "f2857ac694915e04",
-   "05f8fd4aef66ae55",
-   "2de7a04f1d86da05",
-   "cfbb7073cdbe6915"
+   "495319d62d5a0ddc",
+   "028437bb62a5144f",
+   "fc98722eae62b30b",
+   "b87e0e06b8977078"
   ],
   "summary": {},
-  "zip_dst": "06aaa005059e3740"
+  "zip_dst": "3dddfc4e01b00f05"
  }
 }

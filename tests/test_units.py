@@ -885,3 +885,27 @@ def test_picked_thread_colours_replace_the_automatic_choice():
         handfill.configure_from({})
     a, pal = handfill.reduce_palette(rgbs, [1] * 5, 2)
     assert len(pal) == 2 and handfill.PICKED is None
+
+
+def test_cross_rows_cover_every_half_arm_and_end_on_top():
+    """--cross-order rows: a row of crosses gets every half-arm legs + 1 times (the first
+    cross's left half-arms legs times), "/" before "\\", and stays on the arms"""
+    import collections
+    import crossstitch as cs
+    for turned in (False, True):
+        seq = cs.run_sequence(3, 2, 6, 3, turned)
+        cnt = collections.Counter()
+        last = {}
+        for t, (a, b) in enumerate(zip(seq, seq[1:])):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            assert abs(dx) == abs(dy) and abs(dx) in (1, 2)
+            n = abs(dx)
+            for k in range(n):
+                p = (a[0] + k * dx // n, a[1] + k * dy // n)
+                q = (p[0] + dx // n, p[1] + dy // n)
+                cnt[tuple(sorted([p, q]))] += 1
+                centre = p if p[0] % 2 else q
+                last[centre] = '/' if dx * dy < 0 else '\\'
+        assert len(cnt) == 5 * 4
+        assert sorted(collections.Counter(cnt.values()).items()) == [(3, 2), (4, 18)]
+        assert set(last.values()) == {'\\'}
