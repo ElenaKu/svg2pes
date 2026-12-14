@@ -819,8 +819,35 @@ def sew_blocks(cl, order, ppmm, max_area=400.0, min_cover=0.9):
     return blocks
 
 
+def _chord_off(pts, a, b):
+    """largest distance of the points pts (N,2) from the segment a-b"""
+    if not len(pts):
+        return 0.0
+    d = b - a
+    L2 = float(d @ d)
+    t = np.clip(((pts - a) @ d) / L2, 0, 1) if L2 > 0 else np.zeros(len(pts))
+    return float(np.hypot(*(pts - a - t[:, None] * d).T).max())
+
+
+def _travel_points(cur, pos, path, end, step, tol, min_len=0.4):
+    """travel stitches along path (cells, mm) from pos to end: about `step` long, shorter
+    where the path bends, so that no stitch strays more than tol from the path"""
+    last = np.asarray(pos, float)
+    pts = np.vstack([path, end[None, :]])
+    k0 = 0                   # path points since the last needle point
+    for k in range(len(pts)):
+        q = pts[k]
+        if k > k0 and _chord_off(pts[k0:k], last, q) > tol:
+            p = pts[k - 1]
+            if np.hypot(*(p - last)) >= min_len:
+                cur.append((p[0], p[1], 'travel')); last = p; k0 = k
+        if k < len(pts) - 1 and np.hypot(*(q - last)) >= step:
+            cur.append((q[0], q[1], 'travel')); last = q; k0 = k + 1
+
+
 def route(lines, cost, ppmm_c, start, max_hop=1.0, step=2.0, own=None, sewn_cost=3.0,
-          visible=None, max_visible=MAX_VISIBLE_TRAVEL, join=False, sewn_vis=0.2, covered=None):
+          visible=None, max_visible=MAX_VISIBLE_TRAVEL, join=False, sewn_vis=0.2, covered=None,
+          chord_tol=None):
     """chain the stitch lines of one block into runs (a trim between runs).
     Greedy nearest free end; a longer hop follows the cheapest path through `cost`
     (inf = never) and is taken when at most max_visible mm of it shows.
@@ -828,7 +855,9 @@ def route(lines, cost, ppmm_c, start, max_hop=1.0, step=2.0, own=None, sewn_cost
     run then starts with travel from there when possible, and route() returns
     (runs, pos, joined) where joined says whether runs[0] continues that run.
     sewn_vis: how much of travel over own stitches sewn already shows (1.0: all of it);
-    covered: cells where travel stays hidden even over own stitches (under the lines sewn on top)"""
+    covered: cells where travel stays hidden even over own stitches (under the lines sewn on top);
+    chord_tol (mm): a travel stitch never strays more than this from the path it follows
+    (shorter stitches on curves), so travel under a thin line stays under it."""
     from skimage.graph import MCP_Geometric
     if not lines:
         return ([], start, False) if join else ([], start)
@@ -884,10 +913,13 @@ def route(lines, cost, ppmm_c, start, max_hop=1.0, step=2.0, own=None, sewn_cost
         if joined is None:
             joined = join
         if path is not None:
-            last = pos
-            for q in path[1:]:
-                if np.hypot(*(q - last)) >= step:
-                    cur.append((q[0], q[1], 'travel')); last = q
+            if chord_tol:
+                _travel_points(cur, pos, path[1:], np.asarray(l[0][:2], float), step, chord_tol)
+            else:
+                last = pos
+                for q in path[1:]:
+                    if np.hypot(*(q - last)) >= step:
+                        cur.append((q[0], q[1], 'travel')); last = q
         cur.append((l[0][0], l[0][1], 'stitch'))
         for q in l[1:]:
             cur.append((q[0], q[1], 'stitch'))
