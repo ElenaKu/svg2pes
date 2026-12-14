@@ -68,6 +68,7 @@ header .accepts span { font-weight: 400; color: var(--muted); font-size: 15px; }
 main { display: grid; grid-template-columns: 340px 1fr; gap: 18px; padding: 12px 24px 32px; align-items: start; }
 header .build { position: absolute; top: 6px; right: 10px; font: 11px ui-monospace, Menlo, Consolas, monospace; color: var(--muted); opacity: .45; text-decoration: none; }
 header .build:hover { opacity: 1; }
+header .legend { font-size: 14px; color: var(--accent); white-space: nowrap; }
 @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px 16px 24px; } header { padding: 16px 16px 4px; } }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .panel + .panel { margin-top: 14px; }
@@ -243,6 +244,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
 <header>
   <h1>SVG → PES embroidery converter</h1>
   <p>Free and online: SVG line art to a Brother PES file in running stitch, with no jumps</p>
+  <a class="legend" href="legend.html" title="Every stitch the converter can sew, with a sewn sample of each">Stitch legend</a>
   <div class="accepts">Accepts <b>SVG</b> drawings and <b>XSD</b> cross-stitch charts <span>(Pattern Maker)</span>, opens <b>PES</b> to view</div>
   <!--BUILD-->
 </header>

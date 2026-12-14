@@ -885,3 +885,30 @@ def test_picked_thread_colours_replace_the_automatic_choice():
         handfill.configure_from({})
     a, pal = handfill.reduce_palette(rgbs, [1] * 5, 2)
     assert len(pal) == 2 and handfill.PICKED is None
+
+
+def test_legend_has_every_stitch():
+    """the stitch legend (legend.py) shows every line style, black-area fill and area stitch:
+    a new stitch must get a legend entry"""
+    import legend
+    import styles
+    import fills
+    import areas
+    ids = {e['id'] for e in legend.entries()}
+    assert len(ids) == len(legend.entries())
+    assert {'line-' + s for s in styles.LINE_STYLES} <= ids
+    assert {'fill-' + s for s in fills.FILL_MODES if s not in ('none', 'auto')} <= ids
+    assert {'area-' + s for s in areas.AREA_STYLES} <= ids
+    groups = {g for g, _, _ in legend.GROUPS}
+    assert all(e['group'] in groups and e['shape'] in legend.SHAPES for e in legend.entries())
+
+
+def test_legend_page_sews_samples(tmp_path, monkeypatch):
+    import legend
+    few = [e for e in legend.entries() if e['id'] in ('line-chain', 'fill-tatami', 'area-trellis')]
+    monkeypatch.setattr(legend, 'entries', lambda: few)
+    items = legend.write(str(tmp_path), size_px=120)
+    assert [i['id'] for i in items] == [e['id'] for e in few]
+    page = (tmp_path / 'legend.html').read_text(encoding='utf-8')
+    for i in items:
+        assert (tmp_path / i['img']).is_file() and i['img'] in page
