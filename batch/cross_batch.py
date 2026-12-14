@@ -20,6 +20,10 @@ every cross is one thread, files for sale), are kept as blends of two threads se
 same crosses (blend), or both versions are made (both: file names end in _blend / _nearest).
 --threads: every colour becomes the nearest thread of this brand, with its number and name in
 the file (default madeira-polyneon; design = the exact design colours, no thread numbers).
+--overwrite: what to do with designs whose files are already there from an earlier run
+(in drawing/<FORMAT>/, ready/, review/ or _deleted/ of the results viewer): ask (the default:
+asks once, before the work starts), yes (make them again and overwrite the files) or
+no (skip them, only the missing designs are made).
 """
 import argparse
 import concurrent.futures as cf
@@ -132,6 +136,31 @@ def run(job, formats, check=False, limits=None, fabric='light', brand=DEFAULT_TH
     return tag, None, row
 
 
+DONE_PLACES = ('', 'ready', 'review')    # where a design's files may be: drawing/<FMT>, ready/<FMT>, review/<FMT>
+DELETED = '_deleted'                     # the results viewer (view_results.py) moves deleted variants here
+
+
+def already_made(job, formats):
+    """True when every format of this design is already there (also moved to _deleted by the viewer)"""
+    _, out, tag, *_ = job
+    for fmt in formats:
+        name = f'{tag}.{fmt}'
+        if not any(os.path.exists(os.path.join(out, top, place, fmt.upper(), name))
+                   for top in ('', DELETED) for place in DONE_PLACES):
+            return False
+    return True
+
+
+def ask_overwrite(n, total):
+    """ask once whether the n designs already made are made again; no answer (Enter) = no"""
+    print(f'{n} of {total} designs are already there from an earlier run.')
+    try:
+        ans = input('Make them again and overwrite the files? y = overwrite, n = skip them [n]: ')
+    except EOFError:
+        ans = ''
+    return ans.strip().lower() in ('y', 'yes')
+
+
 QC_COLUMNS = ['design', 'file', 'result', 'stitches', 'colors', 'trims', 'min_stitch', 'short', 'why']
 
 
@@ -192,6 +221,9 @@ def main():
     ap.add_argument('--jobs', '--workers', dest='jobs', type=int, default=0,
                     help='conversions run at the same time, each in its own process '
                          '(default 0 = one per processor core)')
+    ap.add_argument('--overwrite', choices=['ask', 'yes', 'no'], default='ask',
+                    help='designs already made by an earlier run: ask (default), yes = make them again '
+                         'and overwrite the files, no = skip them')
     a = ap.parse_args()
     a.colors = a.colors or ([5] if a.sale else [4])
     a.hoops = a.hoops or (['4x4'] if a.sale else ['4x4', '5x7'])
@@ -209,6 +241,18 @@ def main():
     print(f'{len(svgs)} SVG file(s), {len(todo)} designs, styles: {", ".join(a.styles or cross_styles(a.sale))}, '
           f'colours: {" ".join(map(str, a.colors))}' + ('' if a.sale else f' ({a.shades})') + f', hoops: {" ".join(a.hoops)}, '
           f'formats: {" ".join(f.upper() for f in a.formats)}, threads: {a.threads}')
+    done = [j for j in todo if already_made(j, a.formats)]
+    if done:
+        again = a.overwrite == 'yes' or (a.overwrite == 'ask' and ask_overwrite(len(done), len(todo)))
+        if again:
+            print(f'{len(done)} designs already there will be made again (files overwritten).')
+        else:
+            skip = set(id(j) for j in done)
+            todo = [j for j in todo if id(j) not in skip]
+            print(f'{len(done)} designs already there are skipped; {len(todo)} to make.')
+            if not todo:
+                print('Nothing to make.')
+                sys.exit(0)
     jobs_n = a.jobs if a.jobs > 0 else (os.cpu_count() or 2)
     print(f'{jobs_n} conversions at the same time (--jobs); each line appears when its design is ready')
     failed, rows = [], []
