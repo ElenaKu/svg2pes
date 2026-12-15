@@ -34,6 +34,9 @@ import hooping  # noqa: E402
 import tiles  # noqa: E402
 import presets  # noqa: E402
 import cfpack  # noqa: E402
+import parts  # noqa: E402
+import cleanup  # noqa: E402
+import threads as threadlib  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'size_mm_hoopings': 600.0, 'ppmm': 30.0}
 
@@ -669,6 +672,52 @@ def inspect(path, layer='', fills_layer='', mode='outlines'):
         notes = [e.message]
     return {'layers': layers, 'layer': chosen, 'fills_layer': chosen_fills, 'aspect': aspect,
             'notes': notes}
+
+
+def group_parts(path):
+    """the SVG regrouped by parts of the drawing (petals, leaves...) instead of by colour
+    (parts.py): {svg (text), parts (count), notes}"""
+    if chart.is_chart(path):
+        raise UserError(422, 'Only SVG drawings can be grouped into parts')
+    out = path + '.parts.svg'
+    try:
+        notes = run(parts.regroup, path, out)
+        with open(out, encoding='utf-8') as f:
+            text = f.read()
+    finally:
+        if os.path.exists(out):
+            os.remove(out)
+    n = len(re.findall(r'<g id="part-\d+"', text))
+    if n == 0:
+        raise UserError(422, 'No parts found in this drawing')
+    return {'svg': text, 'parts': n, 'notes': notes}
+
+
+def clean_svg(path, req):
+    """the SVG tidied for embroidery (cleanup.py): req {size (mm), threads, min_area, min_width};
+    returns {svg (text), notes}"""
+    if chart.is_chart(path):
+        raise UserError(422, 'Only SVG drawings can be cleaned up')
+    try:
+        size = float(req.get('size') or cleanup.SIZE_MM)
+        min_area = float(req.get('min_area') or cleanup.MIN_AREA)
+        min_width = float(req.get('min_width') or cleanup.MIN_WIDTH)
+    except (TypeError, ValueError):
+        raise UserError(422, 'size, min_area and min_width must be numbers')
+    if not (5 <= size <= LIMITS.get('size_mm', 300) and 0 < min_area <= 50 and 0 < min_width <= 10):
+        raise UserError(422, 'size, min_area or min_width out of range')
+    brand = req.get('threads') or 'madeira-polyneon'
+    if brand not in threadlib.CHOICES:
+        raise UserError(422, f'unknown thread brand {brand}')
+    out = path + '.clean.svg'
+    try:
+        notes = run(cleanup.cleanup, path, out, size, min_area, min_width, brand)
+        with open(out, encoding='utf-8') as f:
+            text = f.read()
+    finally:
+        if os.path.exists(out):
+            os.remove(out)
+    return {'svg': text, 'notes': notes}
 
 
 def convert_hoopings(path, opts):

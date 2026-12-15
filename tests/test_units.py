@@ -989,6 +989,72 @@ def test_results_viewer_shows_colours_and_trims_and_makes_several_packs(tmp_path
     assert all(v['cf'] for v in store.listing()['designs'][0]['variants'])
 
 
+def test_parts_groups_every_petal_and_keeps_the_picture(tmp_path):
+    """parts.py: one group per closed area of the line art, every colour patch kept"""
+    import xml.etree.ElementTree as ET
+    import parts
+    for name, n in (('flower_plain.svg', 10), ('flower_layers.svg', 10)):
+        out = str(tmp_path / name)
+        notes = parts.regroup(os.path.join(ROOT, 'tests', 'fixtures', name), out)
+        root = ET.parse(out).getroot()
+        groups = [g for g in root.iter('{http://www.w3.org/2000/svg}g') if (g.get('id') or '').startswith('part-')]
+        assert len(groups) == n, notes
+        pink = [g for g in groups if any(p.get('fill') == '#f06292' for p in g)]
+        assert len(pink) == 6                       # six petals, each its own part
+        assert all(len({p.get('fill') for p in g}) == 1 for g in pink)
+    ids = {g.get('id') for g in root.iter('{http://www.w3.org/2000/svg}g')}
+    assert 'outlines' in ids and 'background' in ids
+
+
+def test_site_groups_an_svg_into_parts():
+    """web/core.group_parts (the site's "Group into parts" button) answers the regrouped SVG"""
+    import core
+    j = core.group_parts(os.path.join(ROOT, 'tests', 'fixtures', 'flower_plain.svg'))
+    assert j['parts'] == 10 and '<g id="part-01"' in j['svg'] and j['notes']
+    for name in ('app.js', 'worker.js', 'index.html', 'editor.js'):
+        js = open(os.path.join(ROOT, 'web', 'static', name), encoding='utf-8').read()
+        assert 'part' in js
+    assert "'parts'" in open(os.path.join(ROOT, 'web', 'static', 'worker.js'), encoding='utf-8').read()
+
+
+def test_cleanup_joins_specks_and_slivers_and_moves_colours_to_threads(tmp_path):
+    """cleanup.py: a speck island disappears into its neighbour, a sliver takes its neighbour's
+    colour, a strip between black lines stays, colours become Madeira threads; core.clean_svg too"""
+    import xml.etree.ElementTree as ET
+    import cleanup
+    import core
+    src = tmp_path / 'in.svg'
+    src.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+        '<path fill="#e03030" d="M0,0 H60 V60 H0 Z M30,30 V31 H31 V30 Z"/>'     # red with a hole for the speck
+        '<path fill="#3050e0" d="M30,30 H31 V31 H30 Z"/>'                         # speck: 1x1 units = ~0.9 mm2
+        '<path fill="#d04848" d="M60,0 H60.6 V60 H60 Z"/>'                        # sliver 0.6 units wide
+        '<path fill="#30e050" d="M60.6,0 H100 V60 H60.6 Z"/>'
+        '<path fill="#000000" d="M0,70 H100 V72 H0 Z"/>'                          # black line
+        '<path fill="#f8f0d0" d="M0,72 H100 V72.6 H0 Z"/>'                        # strip between lines
+        '<path fill="#000000" d="M0,72.6 H100 V75 H0 Z"/>'
+        '<path fill="#e03030" d="M0,75 H100 V100 H0 Z"/>'
+        '</svg>')
+    out = tmp_path / 'out.svg'
+    notes = cleanup.cleanup(str(src), str(out), size_mm=95)
+    root = ET.parse(out).getroot()
+    paths = list(root.iter('{http://www.w3.org/2000/svg}path'))
+    fills = {p.get('fill') for p in paths}
+    blue = threads_hex('#3050e0')
+    assert blue not in fills and '#3050e0' not in fills, notes         # the speck is gone
+    assert any(n.startswith('1 sliver') for n in notes), notes          # the sliver joined
+    assert threads_hex('#f8f0d0') in fills                              # the strip between lines stays
+    assert '#000000' in fills                                           # the line art keeps its colour
+    assert all(p.get('data-thread', '').startswith('Madeira') for p in paths if p.get('fill') != '#000000')
+    j = core.clean_svg(str(src), {'size': 95})
+    assert '<svg' in j['svg'] and j['notes']
+
+
+def threads_hex(h):
+    import common
+    import threads
+    return common.hex_color(threads.nearest('madeira-polyneon', common.parse_hex(h))[2])
+
 def test_cf_set_pack_holds_several_variants_and_viewer_lights_good_files(tmp_path):
     """view_results.py: ticked variants go into ONE Creative Fabrica pack (cfpack.build_set), every
     variant in every hoop and format; cards say which files look good (qc limits, at most 10 trims)"""

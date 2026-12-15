@@ -298,6 +298,11 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <button class="small" type="button" id="editBtn" title="Remove what should not be embroidered, or give chosen areas a stitch style of their own (appliqué, satin, tatami)">✂ Remove parts or set style…</button>
         <span class="hint" id="editNote"></span>
         <button class="small" type="button" id="editUndo" style="display:none" title="Go back to the file as it was uploaded">Use original</button>
+        <button class="small" type="button" id="partsBtn" title="Regroup the drawing: every part (a petal, a leaf, a stem) becomes one group of all its colour patches, instead of one group per colour. The picture does not change">🧩 Group into parts</button>
+        <button class="small" type="button" id="cleanBtn" title="Tidy the drawing for embroidery at the chosen size: colour specks under 1.5 mm² and slivers under 1 mm wide take the colour of their neighbour, every colour becomes its nearest real thread. Details drawn between the black lines are kept">🧹 Clean up for embroidery</button>
+        <span class="hint" id="partsNote"></span>
+        <button class="small" type="button" id="partsDl" style="display:none" title="Save the changed SVG, to open it in Inkscape">⬇ SVG</button>
+        <button class="small" type="button" id="partsUndo" style="display:none" title="Go back one step, to the drawing as it was before">Undo</button>
       </div>
       <div id="pickRow">
         <button class="small" type="button" id="pickBtn" title="Choose the thread colours yourself: tap the drawing with an eyedropper. Every part is sewn in the nearest picked thread">💧 Pick thread colours…</button>

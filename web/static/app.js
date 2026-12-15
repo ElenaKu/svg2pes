@@ -68,6 +68,8 @@ const api = BROWSER ? {
     return wcall('convert', { svg: await fileData(f), options });
   },
   async view(f) { return wcall('view', { pes: new Uint8Array(await f.arrayBuffer()) }); },
+  async parts(f) { return wcall('parts', { svg: await f.text() }); },
+  async cleanup(f, req) { return wcall('cleanup', { svg: await f.text(), req }); },
   async export(req) { return wcall('export', { req }); },
   async recolour(req) { return wcall('recolour', { req }); },
   async reorder(req) { return wcall('reorder', { req }); },
@@ -84,6 +86,11 @@ const api = BROWSER ? {
     return post('api/convert', fd);
   },
   async view(f) { const fd = new FormData(); fd.append('file', f); return post('api/view', fd); },
+  async parts(f) { const fd = new FormData(); fd.append('file', f); return post('api/parts', fd); },
+  async cleanup(f, req) {
+    const fd = new FormData(); fd.append('file', f); fd.append('req', JSON.stringify(req));
+    return post('api/cleanup', fd);
+  },
   async export(req) { return postJson('api/export', req); },
   async recolour(req) { return postJson('api/recolour', req); },
   async reorder(req) { return postJson('api/reorder', req); },
@@ -567,6 +574,7 @@ function editShown(on) {
   $('editUndo').style.display = edited ? '' : 'none';
   pickShown();
   densityShown();
+  partsShown();
 }
 function chartView(j) {          // inspect's chart answer, with the erased parts left out
   if (!chartState || !chartData || !window.Editor) return j;
@@ -600,6 +608,52 @@ $('editBtn').onclick = async () => {
     }
   } catch (e) { setMsgs([['err', 'Could not open the editor: ' + esc(e.message)]]); }
 };
+// SVG tools next to "Remove parts": "Group into parts" (parts.py) regroups the drawing by parts
+// (petal, leaf...), "Clean up for embroidery" (cleanup.py) joins specks and slivers to their
+// neighbours and moves the colours to real threads. The result becomes the file (a new pick);
+// it remembers the file it was made from (_prev) and what was done (_done), so "Undo" steps back
+// and "⬇ SVG" saves it. The editor's "Select same part" then picks a whole part.
+const SVG_TOOLS = {
+  parts: { btn: 'partsBtn', busy: '🧩 Grouping…', suffix: '_parts', label: 'Parts',
+           call: f => api.parts(f), note: j => `grouped into ${j.parts} parts` },
+  clean: { btn: 'cleanBtn', busy: '🧹 Cleaning up…', suffix: '_clean', label: 'Clean-up',
+           call: f => api.cleanup(f, { size: Number($('opt_size') && $('opt_size').value) || 95,
+                                       threads: ($('opt_threads') && $('opt_threads').value !== 'design') ? $('opt_threads').value : 'madeira-polyneon' }),
+           note: () => 'cleaned up for embroidery' },
+};
+function svgDone(o) { const d = []; for (let f = o; f && f._done; f = f._prev) d.unshift(f._done); return d; }
+function partsShown() {
+  const o = origFile, svg = !!(o && !isChart(o) && !o._pes), made = !!(o && o._prev);
+  const done = o ? svgDone(o) : [];
+  for (const [k, t] of Object.entries(SVG_TOOLS)) $(t.btn).style.display = svg && !done.some(d => d.tool === k) ? '' : 'none';
+  $('partsUndo').style.display = made ? '' : 'none';
+  $('partsNote').textContent = made ? done.map(d => d.note).join(', ').replace(/^./, c => c.toUpperCase()) : '';
+  $('partsDl').style.display = made ? '' : 'none';
+}
+for (const [k, t] of Object.entries(SVG_TOOLS)) $(t.btn).onclick = async () => {
+  if (!origFile || isChart(origFile)) return;
+  const b = $(t.btn), was = b.textContent;
+  b.disabled = true; b.textContent = t.busy;
+  try {
+    const src = origFile;
+    const j = await t.call(src);
+    const name = src.name.replace(/\.svg$/i, '') + t.suffix + '.svg';
+    const f = new File([j.svg], name, { type: 'image/svg+xml' });
+    f._prev = src; f._done = { tool: k, note: t.note(j) };
+    await pick(f);
+    setMsgs((j.notes || []).map(n => ['ok', t.label + ': ' + esc(n)]));
+  } catch (e) { setMsgs([['err', `${t.label}: ` + esc(e.message)]]); }
+  finally { b.disabled = false; b.textContent = was; partsShown(); }
+};
+$('partsDl').onclick = () => {
+  const o = origFile;
+  if (!o || !o._prev) return;
+  const a = document.createElement('a'), u = URL.createObjectURL(o);
+  a.href = u; a.download = o.name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 10000);
+};
+$('partsUndo').onclick = () => { if (origFile && origFile._prev) pick(origFile._prev); };
+
 $('editUndo').onclick = () => {
   if (chart && chartData) chartEdited({ state: null, text: '' });
   else svgEdited({ gone: new Set(), text: svgText });

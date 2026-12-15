@@ -62,6 +62,10 @@ def _call(fn, *a):
         return json.dumps({'ok': False, 'error': e.message})
 
 _inspect = core.inspect
+_parts = core.group_parts
+
+def _cleanup(path, raw):
+    return core.clean_svg(path, json.loads(raw))
 _view = core.view_pes
 
 def _export(raw):
@@ -140,6 +144,10 @@ onmessage = async ({ data: m }) => {
         if (String.fromCharCode(...pes.slice(0, 4)) !== '#PES') throw new Error('This does not look like a PES embroidery file');
         py.FS.writeFile('/tmp/in.pes', pes);
         result = call('_view', '/tmp/in.pes');
+      } else if (m.cmd === 'cleanup') {
+        result = call('_cleanup', writeSvg(m.svg), JSON.stringify(m.req || {}));
+      } else if (m.cmd === 'parts') {
+        result = call('_parts', writeSvg(m.svg));
       } else if (m.cmd === 'convert') {
         result = call('_clean_and_convert', writeSvg(m.svg), JSON.stringify(m.options || {}));
       } else if (m.cmd === 'recolour') {
