@@ -762,3 +762,135 @@ def _build(path, options, hoops, formats, name, title, style_name, convert, prog
                     h_in=round(inches(s['info']['h']), 2), stitches=s['info']['stitches'],
                     colours=s['info']['colours'], file=s['file']) for s in sizes]
     return dict(zip=buf.getvalue(), name=root, sizes=summary, listing=listing, title=title)
+
+
+# ----------------------------------------------------------------------------
+# one pack holding several stitch variants of one design
+# ----------------------------------------------------------------------------
+def variants_image(entries, title):
+    """01 of a set: every variant side by side (its biggest size), with its name"""
+    n = len(entries)
+    cols = min(n, 4 if n > 6 else 3 if n > 4 else n)
+    rows = -(-n // cols)
+    top, gap, lab = 90, 20, 34
+    cw = (IMG_W - 40 - gap * (cols - 1)) / cols
+    ch = (IMG_H - top - 20 - gap * (rows - 1)) / rows - lab
+    k = min(min(cw / e['big']['info']['w'], ch / e['big']['info']['h']) for e in entries)
+    img = _fabric(IMG_W, IMG_H, ppmm=k).convert('RGBA')
+    d = ImageDraw.Draw(img)
+    _text_c(d, (IMG_W / 2, 28), title, _font(40, True), INK)
+    f = _font(20, True)
+    for i, e in enumerate(entries):
+        r, c = divmod(i, cols)
+        in_row = min(cols, n - r * cols)               # the last row is centred
+        x = 20 + (IMG_W - 40 - in_row * cw - (in_row - 1) * gap) / 2 + c * (cw + gap)
+        y = top + r * (ch + lab + gap)
+        _paste_centre(img, draw_design(e['big']['info'], k, e['big']['pes']), (int(x), int(y), int(x + cw), int(y + ch)))
+        _text_c(d, (x + cw / 2, y + ch + 6), e['label'], f, ACCENT)
+    return img.convert('RGB')
+
+
+def variant_label(name):
+    """'cross-big_6col' -> 'Big crosses, 6 colours' style words for pictures and texts"""
+    words = []
+    for part in name.split('_'):
+        m = re.fullmatch(r'(\d+)col', part)
+        words.append(f'{m.group(1)} colours' if m else part.replace('-', ' '))
+    return ', '.join(words)
+
+
+def build_set(variants, hoops=None, formats=None, name=None, title=None, convert=None, progress=None,
+              look='realistic'):
+    """one pack with several stitch variants of one design, each in every hoop and format.
+    variants: [dict(path, options, key, label=None, style_name=None)]; key goes into the file names
+    (<name>_<key>_<hoop>.<ext>), label into the pictures and texts.
+    Returns dict(zip, name, variants=[dict(key, label, sizes)], listing, title)."""
+    if look not in LOOKS:
+        raise ValueError(f'unknown picture look {look}: use {", ".join(LOOKS)}')
+    if not variants:
+        raise ValueError('Choose at least one variant')
+    _look.value = look
+    try:
+        return _build_set(variants, hoops, formats, name, title, convert, progress)
+    finally:
+        _look.value = 'realistic'
+
+
+def _build_set(variants, hoops, formats, name, title, convert, progress):
+    if convert is None:
+        import svg2pes
+        convert = svg2pes.convert
+    hoops = [h for h in (hoops or DEFAULT_HOOPS) if str(h).strip()]
+    formats = [f.lower() for f in (formats or DEFAULT_FORMATS)]
+    bad = [f for f in formats if f not in pesio.FORMATS]
+    if bad:
+        raise ValueError(f'unknown format(s) {", ".join(bad)}: use {", ".join(pesio.FORMATS)}')
+    if not hoops or not formats:
+        raise ValueError('Choose at least one hoop size and one file format')
+    for h in hoops:
+        hooping.parse_hoop(h)
+    keys = [re.sub(r'[^\w.-]+', '_', v['key']).strip('_') for v in variants]
+    if len(set(keys)) != len(keys):
+        raise ValueError('two variants have the same name')
+    base = re.sub(r'[^\w.-]+', '_', name or os.path.splitext(os.path.basename(variants[0]['path']))[0])[:60].strip('_') or 'design'
+    title = (title or '').strip() or nice_title(base)
+    total = len(variants) * len(hoops)
+    entries = []
+    for vi, (v, key) in enumerate(zip(variants, keys)):
+        label = v.get('label') or variant_label(key)
+
+        def step(what, i, n, vi=vi, label=label):
+            if progress:
+                progress(f'{label}: {what}', vi * len(hoops) + i, total)
+        sizes = convert_for_hoops(v['path'], v['options'], hoops, convert, step)
+        sizes.sort(key=lambda s: s['info']['w'] * s['info']['h'])
+        for s in sizes:
+            s['file'] = f'{base}_{key}_{hoop_tag(s["hoop"])}'
+        entries.append(dict(key=key, label=label, sizes=sizes, big=sizes[-1],
+                            mode=v['options'].get('mode', 'outlines'), style_name=v.get('style_name')))
+    if progress:
+        progress('pictures and PDF', total, total)
+    root = f'{base}_creative_fabrica'
+    pdf_name = f'{base}_sewing_info.pdf'
+    all_sizes = [s for e in entries for s in e['sizes']]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+        for s in all_sizes:
+            for f in formats:
+                z.writestr(f'{root}/embroidery_files/{s["file"]}.{f}', pesio.export(s['pes'], f))
+        z.writestr(f'{root}/{pdf_name}', sewing_pdf(title, all_sizes, formats))
+        z.writestr(f'{root}/previews/01_cover.jpg', jpeg(variants_image(entries, title)))
+        n = 2
+        for e in entries:
+            z.writestr(f'{root}/previews/{n:02d}_{e["key"]}.jpg', jpeg(cover_image(e['big']['info'], e['big']['pes'], title)))
+            z.writestr(f'{root}/previews/{n + 1:02d}_{e["key"]}_colours.jpg',
+                       jpeg(colours_image(e['big']['info'], e['big']['pes'], title)))
+            n += 2
+        z.writestr(f'{root}/previews/{n:02d}_sizes.jpg', jpeg(sizes_image(entries[0]['sizes'], title)))
+        listing = set_listing_text(title, entries, formats)
+        z.writestr(f'{root}/listing.txt', listing)
+        z.writestr(f'{root}/README.txt', README.format(
+            title=title, rule='=' * (32 + len(title)), pdf=pdf_name,
+            sizes='; '.join(f'{hoop_label(s["hoop"])} {size_text(s["info"]["w"], s["info"]["h"])}'
+                            for s in entries[0]['sizes']),
+            formats=', '.join(f.upper() for f in formats)).replace('\n', '\r\n')
+            + f'Variants: {"; ".join(e["label"] for e in entries)}\r\n')
+    out = [dict(key=e['key'], label=e['label'], sizes=[dict(
+        hoop=s['hoop'], label=hoop_label(s['hoop']), w_mm=round(s['info']['w'], 1), h_mm=round(s['info']['h'], 1),
+        stitches=s['info']['stitches'], colours=s['info']['colours'], trims=s['info']['trims'], file=s['file'])
+        for s in e['sizes']]) for e in entries]
+    return dict(zip=buf.getvalue(), name=root, variants=out, listing=listing, title=title)
+
+
+def set_listing_text(title, entries, formats):
+    """listing.txt of a set: the one-variant text of the first, with every variant listed"""
+    text = listing_text(title, entries[0]['sizes'], formats, entries[0]['mode'], None)
+    lines = [f'Included: {len(entries)} stitch variant{"s" if len(entries) > 1 else ""} of the design, each in '
+             f'{len(entries[0]["sizes"])} size{"s" if len(entries[0]["sizes"]) > 1 else ""} and '
+             f'{len(formats)} format{"s" if len(formats) > 1 else ""}, and a sewing information PDF '
+             'with the colour order for every file.', '', 'Variants:']
+    for e in entries:
+        s = e['sizes'][-1]['info']
+        lines.append(f'- {e["label"]}{" (" + e["style_name"] + ")" if e["style_name"] else ""}: '
+                     f'{s["colours"]} colours, {s["stitches"]:,} stitches in the biggest size')
+    return re.sub(r'Included: [^\r]*', lambda m: '\r\n'.join(lines), text, count=1)
