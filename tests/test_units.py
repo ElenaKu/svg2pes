@@ -1054,3 +1054,46 @@ def threads_hex(h):
     import common
     import threads
     return common.hex_color(threads.nearest('madeira-polyneon', common.parse_hex(h))[2])
+
+def test_cf_set_pack_holds_several_variants_and_viewer_lights_good_files(tmp_path):
+    """view_results.py: ticked variants go into ONE Creative Fabrica pack (cfpack.build_set), every
+    variant in every hoop and format; cards say which files look good (qc limits, at most 10 trims)"""
+    import json
+    import shutil
+    import time
+    import zipfile
+    sys.path.insert(0, os.path.join(ROOT, 'batch'))
+    import cross_batch
+    import view_results
+    svg = str(tmp_path / 'flower.svg')
+    shutil.copy(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), svg)
+    tags = []
+    for job in cross_batch.jobs(svg, [4], ['4x4', '5x7'], styles=['cross-sale', 'cross-big']):
+        tag, err, _ = cross_batch.run(job, ['pes'])
+        assert err is None
+        tags.append(tag)
+    store = view_results.Store(str(tmp_path))
+    st = store.stats('flower')
+    for t in tags:
+        assert st[t]['good'] == (not st[t]['why']) and st[t]['jumps'] >= st[t]['loose_jumps']
+    bad = dict(st[tags[0]], trims=11, loose_jumps=0)
+    assert view_results.verdict(bad, '4x4') == ['11 trims (most 10)']
+    assert view_results.good_limits('5x7')['stitches'] > view_results.good_limits('4x4')['stitches']
+    jobs = view_results.CFJobs(store)
+    jid = jobs.start(dict(design='flower', tags=tags, hoops=['4x4', '5x7'], formats=['pes', 'dst'], name='flower'))
+    for _ in range(900):
+        if jobs.status(jid)['state'] not in ('working', 'waiting'):
+            break
+        time.sleep(0.3)
+    s = jobs.status(jid)
+    assert s['state'] == 'done', s
+    out = os.path.join(str(tmp_path), 'flower', 'creative_fabrica', 'flower')
+    with open(os.path.join(out, 'pack.json')) as f:
+        pack = json.load(f)
+    assert [v['key'] for v in pack['contents']] == ['cross-sale_4col', 'cross-big_4col']   # 5x7 twins in once
+    with zipfile.ZipFile(os.path.join(out, 'flower_creative_fabrica.zip')) as z:
+        emb = sorted(n.rsplit('/', 1)[1] for n in z.namelist() if '/embroidery_files/' in n)
+        pics = [n for n in z.namelist() if '/previews/' in n]
+    assert len(emb) == 2 * 2 * 2 and 'flower_cross-big_4col_4x4.pes' in emb and 'flower_cross-sale_4col_5x7.dst' in emb
+    assert any(p.endswith('01_cover.jpg') for p in pics) and len(pics) == 1 + 2 * 2 + 1
+    assert all(v['cf'] for v in store.listing()['designs'][0]['variants'])

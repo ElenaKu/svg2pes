@@ -13,9 +13,13 @@ lost: "Undo" puts the last deleted variant back, and you can empty _deleted by h
 drawing is converted again in the same style and colours for every chosen hoop and format,
 with the preview picture, sewing PDF and listing text. The pack is saved in
 drawing/creative_fabrica/<variant>/ and the page shows where (with a button to open the folder).
-Tick the box on several variants and "Make CF packs" makes a pack of each in one go.
+Tick the box on several variants and "Make CF packs" puts them all into ONE pack (cfpack.build_set:
+every variant in every chosen hoop and format, drawing/creative_fabrica/<name>/ with pack.json),
+or, if chosen, makes a separate pack of each.
 
-Every card shows what its PES file holds: thread colours, trims (red over MAX_TRIMS), stitches and size.
+Every card shows what its PES file holds: stitches, jumps, trims (red over MAX_TRIMS), thread colours
+and size. The automatic check lights likely-good files green (good_limits: qc.py's sale limits with at
+most MAX_TRIMS trims, no uncut jumps) and says what is wrong with the others; "Only good ones" filters.
 
 Only this computer can open the page (it listens on 127.0.0.1). Close the window to stop.
 """
@@ -40,6 +44,7 @@ ROOT = os.path.dirname(HERE)
 DELETED = '_deleted'
 CF_DIR = 'creative_fabrica'      # <drawing>/creative_fabrica/<variant>/: Creative Fabrica packs
 CF_HOOPS = ['4x4', '5x7', '6x10', '8x8']
+PACK_JSON = 'pack.json'          # in a pack of several variants: which variants it holds
 CF_PARALLEL = max(1, (os.cpu_count() or 2) // 2)   # packs made at the same time; the rest wait
 MAX_TRIMS = 10                   # her rule: at most 10 trims per design
 CF_DEFAULT_HOOPS = ['4x4', '5x7']
@@ -80,6 +85,7 @@ class Store:
             if entry.startswith(DELETED) or not os.path.isdir(prev):
                 continue
             variants = []
+            in_sets = packed_tags(os.path.join(self.root, entry, CF_DIR))
             for f in sorted(os.listdir(prev), key=str.lower):
                 stem, ext = os.path.splitext(f)
                 if ext.lower() != '.png':
@@ -90,13 +96,13 @@ class Store:
                                      colors=int(m.group('colors')) if m and m.group('colors') else None,
                                      shades=(m.group('shades') or '') if m else '',
                                      hoop=m.group('hoop') if m else '',
-                                     cf=os.path.isdir(os.path.join(self.root, entry, CF_DIR, stem))))
+                                     cf=stem in in_sets or os.path.isdir(os.path.join(self.root, entry, CF_DIR, stem))))
             svg = entry + '.svg'
             deleted = os.path.join(self.root, entry, DELETED, 'preview')
             designs.append(dict(name=entry, variants=variants,
                                 svg=svg if os.path.exists(os.path.join(self.root, svg)) else None,
                                 deleted=len(os.listdir(deleted)) if os.path.isdir(deleted) else 0))
-        return dict(root=self.root, designs=designs, styles=STYLE_NAMES, can_undo=bool(self.undo), id=self.id, max_trims=MAX_TRIMS,
+        return dict(root=self.root, designs=designs, styles=STYLE_NAMES, can_undo=bool(self.undo), id=self.id, max_trims=MAX_TRIMS, limits=good_limits('4x4'),
                     cf=cf_choices())
 
     def files_of(self, d, tag):
@@ -157,7 +163,12 @@ class Store:
                 continue
             pes = next((os.path.join(d, sub, g) for sub, g in self.files_of(d, tag) if g.lower().endswith('.pes')), None)
             if pes:
-                out[tag] = pes_stats(pes)
+                st = pes_stats(pes)
+                if st:
+                    m = TAG_RE.match(tag)
+                    st = dict(st, why=verdict(st, m.group('hoop') if m else '4x4'))
+                    st['good'] = not st['why']
+                out[tag] = st
         return out
 
     # ------------------------------------------------------------------ Creative Fabrica
@@ -211,7 +222,7 @@ def pes_stats(path):
     try:
         import pyembroidery as pe
         pat = pe.read(path)
-        trims = changes = stitches = jumps = 0
+        trims = changes = stitches = jumps = travels = 0
         cut = True                      # the thread is cut (start, colour change or trim)
         trimmed = in_jump = started = False
         for _, _, c in pat.stitches:
@@ -224,8 +235,10 @@ def pes_stats(path):
             elif cmd == pe.END:
                 break
             elif cmd == pe.JUMP:
-                if started and not in_jump and not cut:
-                    jumps += 1          # thread left lying across: to cut by hand
+                if started and not in_jump:
+                    travels += 1        # a move without stitching (a jump), cut or not
+                    if not cut:
+                        jumps += 1      # thread left lying across: to cut by hand
                 in_jump = True
             elif cmd == pe.STITCH:
                 stitches += 1
@@ -233,12 +246,60 @@ def pes_stats(path):
                 started, in_jump, cut, trimmed = True, False, False, False
         x0, y0, x1, y1 = pat.bounds()
         threads = [t.hex_color() for t in pat.threadlist][:changes + 1]
-        res = dict(colors=len(set(threads)) or 1, blocks=changes + 1, trims=trims, loose_jumps=jumps,
-                   stitches=stitches, w_mm=round((x1 - x0) / 10, 1), h_mm=round((y1 - y0) / 10, 1))
+        sys.path.insert(0, ROOT)
+        import qc
+        q = qc.measure(pat)
+        res = dict(colors=len(set(threads)) or 1, blocks=changes + 1, trims=trims, jumps=travels, loose_jumps=jumps,
+                   stitches=stitches, min_stitch=q['min_stitch'], short=q['short'],
+                   w_mm=round((x1 - x0) / 10, 1), h_mm=round((y1 - y0) / 10, 1))
     except Exception:
         res = None
     _STATS[key] = res
     return res
+
+
+def good_limits(hoop):
+    """what a likely-good file keeps: qc.py's sale limits with at most MAX_TRIMS trims; the stitch
+    limit (13000 for a 4x4 hoop) grows with the hoop's area"""
+    sys.path.insert(0, ROOT)
+    import qc
+    lim = dict(qc.LIMITS, trims=MAX_TRIMS)
+    try:
+        w, h = (float(x) for x in hoop.split('x'))
+        lim['stitches'] = int(round(lim['stitches'] * max(1.0, w * h / 16.0), -2))
+    except (ValueError, AttributeError):
+        pass
+    return lim
+
+
+def verdict(st, hoop):
+    """[why the file is not likely good], empty = likely good (lit green)"""
+    lim = good_limits(hoop)
+    why = []
+    if st['trims'] > lim['trims']:
+        why.append(f"{st['trims']} trims (most {lim['trims']})")
+    if st['loose_jumps']:
+        why.append(f"{st['loose_jumps']} jumps without a trim")
+    if st['blocks'] > lim['colors']:
+        why.append(f"{st['blocks']} colour blocks (most {lim['colors']})")
+    if st['stitches'] > lim['stitches']:
+        why.append(f"{st['stitches']:,} stitches (most {lim['stitches']:,})")
+    if st['short'] and st['min_stitch'] < lim['min_stitch'] - 1e-6:
+        why.append(f"{st['short']} stitches shorter than {lim['min_stitch']:g} mm")
+    return why
+
+
+def packed_tags(cf_dir):
+    """variants that are in a Creative Fabrica pack of several variants (its pack.json)"""
+    out = set()
+    if os.path.isdir(cf_dir):
+        for sub in os.listdir(cf_dir):
+            try:
+                with open(os.path.join(cf_dir, sub, PACK_JSON), encoding='utf-8') as f:
+                    out.update(json.load(f).get('variants') or [])
+            except (OSError, ValueError):
+                pass
+    return out
 
 
 def thread_brand(pes):
@@ -282,7 +343,9 @@ class CFJobs:
         self.turn = threading.Semaphore(parallel or CF_PARALLEL)
 
     def start(self, body):
-        design, tag = body.get('design', ''), body.get('tag', '')
+        design = body.get('design', '')
+        tags = body.get('tags') or []
+        tag = body.get('tag', '') or (tags[0] if tags else '')
         v = self.store.variant_info(design, tag)
         hoops = [h for h in body.get('hoops') or [] if re.fullmatch(r'\d+(?:\.\d+)?x\d+(?:\.\d+)?', str(h))]
         formats = [f for f in body.get('formats') or [] if re.fullmatch(r'[a-z0-9]+', str(f))]
@@ -299,6 +362,21 @@ class CFJobs:
                     fabric=fabric, look=look, hoops=hoops, formats=formats, out=v['out'],
                     name=str(body.get('name') or '').strip() or None,
                     title=str(body.get('title') or '').strip() or None)
+        if tags:                        # one pack holding several variants
+            variants = []
+            for t in tags:
+                vi = self.store.variant_info(design, t)
+                key = t[len(design) + 1:] if t.startswith(design + '_') else t
+                key = re.sub(r'_\d+x\d+$', '', key)
+                if any(x['key'] == key for x in variants):
+                    continue            # differs only by hoop: the pack makes every hoop anyway
+                label = STYLE_NAMES.get(vi['style'], vi['style']) + (f", {vi['colors']} colours" if vi['colors'] else '') \
+                    + (f", {vi['shades']}" if vi['shades'] else '')
+                variants.append(dict(tag=t, key=key, label=label, style=vi['style'], colors=vi['colors'],
+                                     shades=vi['shades'], threads=threads_ if body.get('threads') else vi['threads']))
+            folder = re.sub(r'[^\w.-]+', '_', spec['name'] or design + '_set').strip('_') or 'set'
+            spec.update(variants=variants, tags=list(tags), out=os.path.join(os.path.dirname(v['out']), folder))
+            v = dict(v, out=spec['out'])
         with self.lock:
             for j in self.jobs.values():
                 if j['out'] == v['out'] and j['state'] in ('working', 'waiting'):
@@ -343,11 +421,9 @@ class CFJobs:
         return job
 
 
-def make_cf_pack(spec):
-    """(child process) build one Creative Fabrica pack with cfpack.build and write its files into spec['out']"""
+def variant_options(spec):
+    """converter options of a batch variant: its style, colours, lost colours, thread brand, fabric"""
     sys.path.insert(0, ROOT)
-    import cfpack
-    import presets
     import svg2pes
     argv = [spec['svg'], '--style', spec['style'], '--fabric', spec['fabric'], '--threads', spec['threads']]
     if spec.get('colors'):
@@ -356,7 +432,40 @@ def make_cf_pack(spec):
                                                         'cross-sale-outline', 'cross-sale-half'):
             argv += ['--shades', spec['shades']]
     args = svg2pes.parse_args(argv)
-    options = {k: getattr(args, k) for k in svg2pes.default_options()}
+    return {k: getattr(args, k) for k in svg2pes.default_options()}
+
+
+def make_cf_set(spec):
+    """(child process) one pack holding several variants (cfpack.build_set), into spec['out']"""
+    import cfpack
+    import presets
+    import svg2pes
+    variants = [dict(path=spec['svg'], options=variant_options(dict(spec, **v)), key=v['key'], label=v['label'],
+                     style_name=next((s['name'] for s in presets.STYLES if s['id'] == v['style']), None))
+                for v in spec['variants']]
+    res = cfpack.build_set(variants, hoops=spec['hoops'], formats=spec['formats'], name=spec.get('name'),
+                           title=spec.get('title'), convert=svg2pes.convert, look=spec.get('look') or 'preview',
+                           progress=lambda what, i, n: print(f'Creative Fabrica pack: {what} ({i + 1}/{n + 1})', flush=True))
+    os.makedirs(spec['out'], exist_ok=True)
+    files = {res['name'] + '.zip': res['zip'], res['name'] + '_listing.txt': res['listing'].encode('utf-8')}
+    for fname, data in files.items():
+        with open(os.path.join(spec['out'], fname), 'wb') as f:
+            f.write(data)
+    with open(os.path.join(spec['out'], PACK_JSON), 'w', encoding='utf-8') as f:
+        json.dump(dict(variants=spec.get('tags') or [v['tag'] for v in spec['variants']], hoops=spec['hoops'], formats=spec['formats'],
+                       contents=res['variants']), f, indent=1)
+    print('CF-DONE ' + json.dumps(list(files) + [PACK_JSON]), flush=True)
+
+
+def make_cf_pack(spec):
+    """(child process) build one Creative Fabrica pack with cfpack.build and write its files into spec['out']"""
+    sys.path.insert(0, ROOT)
+    if spec.get('variants'):
+        return make_cf_set(spec)
+    import cfpack
+    import presets
+    import svg2pes
+    options = variant_options(spec)
     style_name = next((s['name'] for s in presets.STYLES if s['id'] == spec['style']), None)
     kw = {}
     if 'look' in cfpack.build.__code__.co_varnames:     # pictures like the previews here (cfpack look=)
@@ -414,6 +523,13 @@ button:disabled { opacity:.45; cursor:default; }
 .card .info span { white-space:nowrap; }
 .card .info .bad { color:var(--acc); font-weight:700; }
 .card .info .m { color:var(--mute); }
+.card .info b { font-size:13px; }
+.card.good { border-color:#4f9a62; box-shadow:0 0 0 2px #4f9a62; background:#f1f8f2; }
+.card.good .lab { background:#e3f1e6; }
+.card .why { padding:0 9px 7px; font-size:11.5px; color:#a0621a; }
+.card .ok { padding:0 9px 7px; font-size:11.5px; color:#2f7a45; font-weight:700; }
+.card.sel.good { box-shadow:0 0 0 2px #4f9a62, 0 0 0 5px #3d6b4f; }
+#cfd .mode { background:#f3f7f4; border:1px solid #cfe0d4; border-radius:8px; padding:8px 10px; }
 #selbar { display:flex; gap:6px; align-items:center; }
 #selbar .go { background:#3d6b4f; color:#fff; border-color:#3d6b4f; }
 #cfmsg table { border-collapse:collapse; width:100%; font-size:12.5px; margin-top:6px; }
@@ -458,6 +574,8 @@ button:disabled { opacity:.45; cursor:default; }
 <button id="lbnext">Next &rarr;</button><button id="lbcf">Creative Fabrica pack</button><button id="lbclose">Close (Esc)</button></div></div>
 <div id="cfd"><div class="box">
 <h3 id="cfh">Export for Creative Fabrica</h3><div class="sub" id="cfsub"></div>
+<div class="f mode" id="cfmode"><b>Several variants</b><label><input type="radio" name="cfset" value="one" checked> One pack with all of them</label>
+<label><input type="radio" name="cfset" value="each"> A separate pack for each</label></div>
 <div class="f"><b>Hoop sizes (the design is made again to fill each hoop)</b><div id="cfhoops"></div></div>
 <div class="f"><b>File formats</b><div id="cfformats"></div></div>
 <div class="f two"><div><b>Thread brand</b><select id="cfthreads"></select></div>
@@ -474,6 +592,7 @@ button:disabled { opacity:.45; cursor:default; }
 let data = null, cur = null, shown = [], lbi = -1, stats = {}, statsFor = null;
 const sel = new Set();                   // variants ticked for "Make CF packs"
 const F = { style: new Set(), colors: new Set(), shades: new Set(), hoop: new Set() };
+let goodOnly = false;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const img = (d, t) => '/img/' + encodeURIComponent(d) + '/' + encodeURIComponent(t) + '.png';
@@ -497,18 +616,35 @@ function infoHtml(t) {
   const s = stats[t];
   if (!s) return statsFor === cur && Object.keys(stats).length ? '<span class="m">no PES file</span>' : '<span class="m">reading the PES…</span>';
   const many = s.trims > data.max_trims;
-  return `<span title="Different thread colours${s.blocks !== s.colors ? ' (' + s.blocks + ' colour blocks: some colours are sewn twice)' : ''}"><b>${s.colors}</b> colour${s.colors === 1 ? '' : 's'}${s.blocks !== s.colors ? ' <span class="m">(' + s.blocks + ' blocks)</span>' : ''}</span>` +
+  return `<span title="Stitches"><b>${num(s.stitches)}</b> stitches</span>` +
+    `<span title="Jumps: moves without stitching (trimmed or not)"><b>${s.jumps}</b> jump${s.jumps === 1 ? '' : 's'}</span>` +
     `<span class="${many ? 'bad' : ''}" title="Trims (cuts besides colour changes)${many ? ': more than ' + data.max_trims : ''}"><b>${s.trims}</b> trim${s.trims === 1 ? '' : 's'}</span>` +
+    `<span title="Different thread colours${s.blocks !== s.colors ? ' (' + s.blocks + ' colour blocks: some colours are sewn twice)' : ''}"><b>${s.colors}</b> colour${s.colors === 1 ? '' : 's'}${s.blocks !== s.colors ? ' <span class="m">(' + s.blocks + ' blocks)</span>' : ''}</span>` +
     (s.loose_jumps ? `<span class="bad" title="Jumps without a trim: threads to cut by hand">${s.loose_jumps} uncut jump${s.loose_jumps === 1 ? '' : 's'}</span>` : '') +
-    `<span class="m">${num(s.stitches)} st</span><span class="m">${s.w_mm} × ${s.h_mm} mm</span>`;
+    `<span class="m">${s.w_mm} × ${s.h_mm} mm</span>`;
+}
+function verdictHtml(t) {
+  const s = stats[t]; if (!s) return '';
+  return s.good ? '<div class="ok">&check; Looks good</div>' : `<div class="why" title="${esc(s.why.join('; '))}">&#9888; ${esc(s.why.join(' · '))}</div>`;
 }
 function infoText(t) {
   const s = stats[t]; if (!s) return '';
-  return `${s.colors} colours${s.blocks !== s.colors ? ' (' + s.blocks + ' blocks)' : ''} · ${s.trims} trims · ${num(s.stitches)} stitches · ${s.w_mm} × ${s.h_mm} mm`;
+  return `${num(s.stitches)} stitches · ${s.jumps} jumps · ${s.trims} trims · ${s.colors} colours${s.blocks !== s.colors ? ' (' + s.blocks + ' blocks)' : ''} · ${s.w_mm} × ${s.h_mm} mm · ${s.good ? 'looks good' : s.why.join(', ')}`;
 }
 function fillStats() {
-  document.querySelectorAll('#grid .info').forEach(e => e.innerHTML = infoHtml(e.dataset.t));
+  if (goodOnly) return show();
+  document.querySelectorAll('#grid .info').forEach(e => {
+    e.innerHTML = infoHtml(e.dataset.t);
+    e.nextElementSibling.outerHTML = `<div class="vd">${verdictHtml(e.dataset.t)}</div>`;
+    e.closest('.card').classList.toggle('good', !!(stats[e.dataset.t] || {}).good);
+  });
+  goodCount();
   if (lbi >= 0) lbShow(lbi);
+}
+function goodCount() {
+  const d = design(), e = $('goodn'); if (!d || !e) return;
+  const n = d.variants.filter(v => (stats[v.tag] || {}).good).length;
+  e.textContent = Object.keys(stats).length ? `${n} look${n === 1 ? 's' : ''} good` : 'checking…';
 }
 function side() {
   const q = $('q').value.toLowerCase();
@@ -528,20 +664,23 @@ function show() {
   const uniq = k => [...new Set(d.variants.map(v => v[k]).filter(v => v !== null && v !== ''))].sort((a, b) => a > b ? 1 : -1);
   shown = d.variants.filter(v => (!F.style.size || F.style.has(v.style)) &&
     (!F.colors.size || F.colors.has(String(v.colors)) || v.colors === null) &&
-    (!F.shades.size || F.shades.has(v.shades) || !v.shades) && (!F.hoop.size || F.hoop.has(v.hoop)));
+    (!F.shades.size || F.shades.has(v.shades) || !v.shades) && (!F.hoop.size || F.hoop.has(v.hoop)) &&
+    (!goodOnly || (stats[v.tag] || {}).good));
   $('bar').innerHTML = `<h2>${d.svg ? `<img src="/svg/${encodeURIComponent(d.svg)}" alt="">` : ''}${esc(d.name)}
     <span style="font-weight:400;color:var(--mute);font-size:13px">${shown.length} of ${d.variants.length} shown${d.deleted ? ', ' + d.deleted + ' deleted' : ''}</span></h2>
     <div class="row">${chips('style', uniq('style'), 'Style')}${chips('colors', uniq('colors'), 'Colours')}${chips('shades', uniq('shades'), 'Lost colours')}${chips('hoop', uniq('hoop'), 'Hoop')}
     <div class="grp"><b>Size</b><input type="range" id="sz" min="140" max="520" value="${parseInt(getComputedStyle($('grid')).getPropertyValue('--w')) || 240}"></div>
     <button id="undo"${data.can_undo ? '' : ' disabled'}>Undo delete</button>
+    <div class="grp"><b>Check</b><span class="chip${goodOnly ? ' on' : ''}" id="goodonly" title="Likely good: at most ${data.max_trims} trims, no uncut jumps, at most ${data.limits.colors} colour blocks, at most ${num(data.limits.stitches)} stitches in a 4x4 hoop (more in bigger hoops), no stitches under ${data.limits.min_stitch} mm">Only good ones</span><span id="goodn" style="color:#2f7a45;font-size:12.5px;font-weight:600"></span></div>
     <div class="grp" id="selbar"><b>Creative Fabrica</b><button id="selall">Tick all shown</button><button id="selnone"${sel.size ? '' : ' disabled'}>Untick</button>
     <button class="go" id="selcf"${sel.size ? '' : ' disabled'}>Make CF packs (${sel.size})</button></div></div>`;
-  $('grid').innerHTML = shown.map((v, i) => `<div class="card${sel.has(v.tag) ? ' sel' : ''}"><img loading="lazy" src="${img(d.name, v.tag)}" data-i="${i}" alt="">
+  $('grid').innerHTML = shown.map((v, i) => `<div class="card${sel.has(v.tag) ? ' sel' : ''}${(stats[v.tag] || {}).good ? ' good' : ''}"><img loading="lazy" src="${img(d.name, v.tag)}" data-i="${i}" alt="">
     <button class="del" data-t="${esc(v.tag)}" title="Delete this variant in every format">&times;</button>
     <button class="cf${v.cf ? ' made' : ''}" data-t="${esc(v.tag)}" title="${v.cf ? 'Creative Fabrica pack made: open it or make it again' : 'Export for Creative Fabrica'}">CF${v.cf ? ' &check;' : ''}</button>
     <div class="lab"><label title="Tick to make Creative Fabrica packs of several variants at once"><input type="checkbox" class="pick" data-t="${esc(v.tag)}"${sel.has(v.tag) ? ' checked' : ''}>${esc(data.styles[v.style] || v.style || v.tag)}</label><span>${v.colors ? v.colors + ' col · ' : ''}${v.shades ? esc(v.shades) + ' · ' : ''}${esc(v.hoop)}</span></div>
-    <div class="info" data-t="${esc(v.tag)}">${infoHtml(v.tag)}</div></div>`).join('')
+    <div class="info" data-t="${esc(v.tag)}">${infoHtml(v.tag)}</div><div class="vd">${verdictHtml(v.tag)}</div></div>`).join('')
     || '<div class="empty">No variants match the filters.</div>';
+  goodCount();
 }
 function toast(t) { const e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 2500); }
 async function post(url, body) {
@@ -564,7 +703,8 @@ $('list').onclick = e => { const n = e.target.closest('.d'); if (n && n.dataset.
 $('q').oninput = side;
 $('bar').onclick = async e => {
   const c = e.target.closest('.chip');
-  if (c) { const s = F[c.dataset.k]; s.has(c.dataset.v) ? s.delete(c.dataset.v) : s.add(c.dataset.v); show(); }
+  if (c && c.dataset.k) { const s = F[c.dataset.k]; s.has(c.dataset.v) ? s.delete(c.dataset.v) : s.add(c.dataset.v); show(); }
+  if (e.target.id === 'goodonly') { goodOnly = !goodOnly; show(); }
   if (e.target.id === 'selall') { shown.forEach(v => sel.add(v.tag)); show(); }
   if (e.target.id === 'selnone') { sel.clear(); show(); }
   if (e.target.id === 'selcf') cfOpen([...sel]);
@@ -606,11 +746,9 @@ async function cfOpen(tags) {
   if (!tags.length) return;
   cfTags = tags; clearInterval(cfTimer);
   const many = tags.length > 1;
-  $('cfh').textContent = many ? `Export ${tags.length} variants for Creative Fabrica` : 'Export for Creative Fabrica';
-  $('cfsub').innerHTML = many ? 'One pack for each variant, saved in its own folder:<br>' + tags.map(esc).join('<br>') : esc(tags[0]);
-  $('cfnamelab').textContent = many ? `File names start with (empty: ${cur}); the style and colours are added` : "File name (empty: made from the drawing's file name)";
+  $('cfmode').style.display = many ? '' : 'none';
+  cfTexts();
   $('cfmsg').innerHTML = ''; $('cfopen').style.display = 'none'; $('cfgo').disabled = false;
-  $('cfgo').textContent = many ? `Make ${tags.length} packs` : 'Make pack';
   boxes('cfhoops', c.hoops, c.default_hoops); boxes('cfformats', c.formats, c.default_formats);
   $('cfthreads').innerHTML = c.threads.map(t => `<option>${esc(t)}</option>`).join('');
   $('cfd').classList.add('on');
@@ -626,16 +764,35 @@ async function cfOpen(tags) {
     else if (old.length) { $('cfmsg').innerHTML = `${old.length} of these already have a pack (${old.map(([t]) => esc(t)).join(', ')}): it will be replaced.`; $('cfopen').style.display = ''; }
   } catch (e) { $('cfmsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
+const cfSet = () => cfTags.length > 1 && document.querySelector('input[name=cfset]:checked').value === 'one';
+function cfTexts() {
+  const many = cfTags.length > 1, one = cfSet();
+  const keys = [...new Set(cfTags.map(t => packName('', t).slice(cur.length + 1)))];
+  $('cfh').textContent = many ? `Export ${cfTags.length} variants for Creative Fabrica` : 'Export for Creative Fabrica';
+  $('cfsub').innerHTML = !many ? esc(cfTags[0]) : one
+    ? `One pack with ${keys.length} variant${keys.length === 1 ? '' : 's'}, each in every hoop size and format below:<br>` + keys.map(esc).join('<br>')
+      + (keys.length < cfTags.length ? '<br><i>Variants that differ only by hoop are in once: every hoop is made for each.</i>' : '')
+    : 'One pack for each variant, saved in its own folder:<br>' + cfTags.map(esc).join('<br>');
+  $('cfnamelab').textContent = !many ? "File name (empty: made from the drawing's file name)" : one
+    ? `Pack and file names start with (empty: ${cur}); files are <name>_<style>_<colours>_<hoop>`
+    : `File names start with (empty: ${cur}); the style and colours are added`;
+  $('cfgo').textContent = !many ? 'Make pack' : one ? 'Make one pack' : `Make ${cfTags.length} packs`;
+}
+$('cfmode').onchange = cfTexts;
 function cfClose() { $('cfd').classList.remove('on'); clearInterval(cfTimer); }
 $('cfclose').onclick = cfClose;
 $('cfd').onclick = e => { if (e.target.id === 'cfd') cfClose(); };
 $('cfopen').onclick = () => post('/api/open', { path: cfOut }).catch(e => toast('Error: ' + e.message));
 $('cfgo').onclick = async () => {
-  const many = cfTags.length > 1, start = $('cfname').value.trim();
+  const one = cfSet(), many = cfTags.length > 1 && !one, start = $('cfname').value.trim();
   const common = { design: cur, hoops: checked('cfhoops'), formats: checked('cfformats'), threads: $('cfthreads').value,
     look: document.querySelector('input[name=cflook]:checked').value, fabric: $('cffabric').value, title: $('cftitle').value };
   const jobs = [], skipped = [], names = new Set();
-  for (const tag of cfTags) {
+  if (one) {
+    try { jobs.push({ tag: cfTags[0], name: start || cur, id: (await post('/api/cfpack', { ...common, tags: cfTags, name: start })).id, state: 'waiting', line: 'waiting its turn' }); }
+    catch (e) { $('cfmsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  }
+  for (const tag of one ? [] : cfTags) {
     const name = many ? packName(start, tag) : $('cfname').value;
     if (many && names.has(name)) { skipped.push(tag); continue; }
     names.add(name);
