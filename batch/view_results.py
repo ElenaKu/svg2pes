@@ -13,6 +13,9 @@ lost: "Undo" puts the last deleted variant back, and you can empty _deleted by h
 drawing is converted again in the same style and colours for every chosen hoop and format,
 with the preview picture, sewing PDF and listing text. The pack is saved in
 drawing/creative_fabrica/<variant>/ and the page shows where (with a button to open the folder).
+Tick the box on several variants and "Make CF packs" makes a pack of each in one go.
+
+Every card shows what its PES file holds: thread colours, trims (red over MAX_TRIMS), stitches and size.
 
 Only this computer can open the page (it listens on 127.0.0.1). Close the window to stop.
 """
@@ -37,6 +40,8 @@ ROOT = os.path.dirname(HERE)
 DELETED = '_deleted'
 CF_DIR = 'creative_fabrica'      # <drawing>/creative_fabrica/<variant>/: Creative Fabrica packs
 CF_HOOPS = ['4x4', '5x7', '6x10', '8x8']
+CF_PARALLEL = max(1, (os.cpu_count() or 2) // 2)   # packs made at the same time; the rest wait
+MAX_TRIMS = 10                   # her rule: at most 10 trims per design
 CF_DEFAULT_HOOPS = ['4x4', '5x7']
 FABRICS = ['light', 'dark']
 QC_PLACES = ('ready', 'review')
@@ -91,7 +96,7 @@ class Store:
             designs.append(dict(name=entry, variants=variants,
                                 svg=svg if os.path.exists(os.path.join(self.root, svg)) else None,
                                 deleted=len(os.listdir(deleted)) if os.path.isdir(deleted) else 0))
-        return dict(root=self.root, designs=designs, styles=STYLE_NAMES, can_undo=bool(self.undo), id=self.id,
+        return dict(root=self.root, designs=designs, styles=STYLE_NAMES, can_undo=bool(self.undo), id=self.id, max_trims=MAX_TRIMS,
                     cf=cf_choices())
 
     def files_of(self, d, tag):
@@ -141,6 +146,20 @@ class Store:
                     shutil.move(dst, src)
             return design, os.path.splitext(os.path.basename(moves[0][0]))[0]
 
+    def stats(self, design):
+        """{variant: what its PES holds} for the cards: colours, colour changes, trims, stitches, size"""
+        d = self.design_dir(design)
+        prev = os.path.join(d, 'preview')
+        out = {}
+        for f in os.listdir(prev):
+            tag, ext = os.path.splitext(f)
+            if ext.lower() != '.png':
+                continue
+            pes = next((os.path.join(d, sub, g) for sub, g in self.files_of(d, tag) if g.lower().endswith('.pes')), None)
+            if pes:
+                out[tag] = pes_stats(pes)
+        return out
+
     # ------------------------------------------------------------------ Creative Fabrica
     def variant_info(self, design, tag):
         """what the batch made the variant from: svg, style, colours, shades, threads"""
@@ -175,6 +194,53 @@ class Store:
             subprocess.Popen(['open' if sys.platform == 'darwin' else 'xdg-open', path])
 
 
+_STATS = {}                     # (path, mtime, size) -> pes_stats
+
+
+def pes_stats(path):
+    """what one PES file holds: thread colours (different threads), colour blocks, trims (as qc.py
+    counts them: cuts inside a colour, not the cut at a colour change or the end), jumps left uncut,
+    stitches, size in mm. None when the file cannot be read"""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    key = (path, st.st_mtime, st.st_size)
+    if key in _STATS:
+        return _STATS[key]
+    try:
+        import pyembroidery as pe
+        pat = pe.read(path)
+        trims = changes = stitches = jumps = 0
+        cut = True                      # the thread is cut (start, colour change or trim)
+        trimmed = in_jump = started = False
+        for _, _, c in pat.stitches:
+            cmd = c & pe.COMMAND_MASK
+            if cmd == pe.COLOR_CHANGE:
+                changes += 1
+                cut, trimmed = True, False
+            elif cmd == pe.TRIM:
+                cut = trimmed = True
+            elif cmd == pe.END:
+                break
+            elif cmd == pe.JUMP:
+                if started and not in_jump and not cut:
+                    jumps += 1          # thread left lying across: to cut by hand
+                in_jump = True
+            elif cmd == pe.STITCH:
+                stitches += 1
+                trims += trimmed        # a trim the same thread sews on after
+                started, in_jump, cut, trimmed = True, False, False, False
+        x0, y0, x1, y1 = pat.bounds()
+        threads = [t.hex_color() for t in pat.threadlist][:changes + 1]
+        res = dict(colors=len(set(threads)) or 1, blocks=changes + 1, trims=trims, loose_jumps=jumps,
+                   stitches=stitches, w_mm=round((x1 - x0) / 10, 1), h_mm=round((y1 - y0) / 10, 1))
+    except Exception:
+        res = None
+    _STATS[key] = res
+    return res
+
+
 def thread_brand(pes):
     """the --threads brand the batch wrote into a PES (its thread list); Madeira Polyneon when none
     (a pack for sale names real threads)"""
@@ -207,11 +273,13 @@ def cf_choices():
 
 
 class CFJobs:
-    """Creative Fabrica packs being made, each in its own python process (make_cf_pack below)"""
-    def __init__(self, store):
+    """Creative Fabrica packs being made, each in its own python process (make_cf_pack below);
+    CF_PARALLEL at a time, the others wait their turn"""
+    def __init__(self, store, parallel=None):
         self.store = store
         self.jobs = {}
         self.lock = threading.Lock()
+        self.turn = threading.Semaphore(parallel or CF_PARALLEL)
 
     def start(self, body):
         design, tag = body.get('design', ''), body.get('tag', '')
@@ -233,15 +301,20 @@ class CFJobs:
                     title=str(body.get('title') or '').strip() or None)
         with self.lock:
             for j in self.jobs.values():
-                if j['out'] == v['out'] and j['state'] == 'working':
+                if j['out'] == v['out'] and j['state'] in ('working', 'waiting'):
                     raise ValueError('this pack is being made already')
             jid = secrets.token_hex(6)
-            job = dict(id=jid, design=design, tag=tag, out=v['out'], state='working', line='starting', files=[], error='')
+            job = dict(id=jid, design=design, tag=tag, out=v['out'], state='waiting', line='waiting its turn', files=[], error='')
             self.jobs[jid] = job
         threading.Thread(target=self._run, args=(job, spec), daemon=True).start()
         return jid
 
     def _run(self, job, spec):
+        with self.turn:
+            job['state'], job['line'] = 'working', 'starting'
+            self._make(job, spec)
+
+    def _make(self, job, spec):
         try:
             p = subprocess.Popen([sys.executable, os.path.abspath(__file__), '--make-cf-pack', json.dumps(spec)],
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8',
@@ -334,6 +407,19 @@ button:disabled { opacity:.45; cursor:default; }
 .card img { width:100%; aspect-ratio:1; object-fit:contain; display:block; background:#fff; cursor:zoom-in; }
 .card .lab { padding:6px 9px; font-size:12.5px; display:flex; justify-content:space-between; gap:6px; border-top:1px solid var(--line); }
 .card .lab span { color:var(--mute); }
+.card .lab label { display:flex; gap:6px; align-items:center; cursor:pointer; min-width:0; }
+.card .lab input { margin:0; width:15px; height:15px; accent-color:#3d6b4f; flex:none; }
+.card.sel { border-color:#3d6b4f; box-shadow:0 0 0 2px #3d6b4f; }
+.card .info { padding:0 9px 7px; font-size:12px; color:var(--ink); display:flex; flex-wrap:wrap; gap:2px 10px; min-height:18px; }
+.card .info span { white-space:nowrap; }
+.card .info .bad { color:var(--acc); font-weight:700; }
+.card .info .m { color:var(--mute); }
+#selbar { display:flex; gap:6px; align-items:center; }
+#selbar .go { background:#3d6b4f; color:#fff; border-color:#3d6b4f; }
+#cfmsg table { border-collapse:collapse; width:100%; font-size:12.5px; margin-top:6px; }
+#cfmsg td { padding:3px 6px; border-top:1px solid var(--line); vertical-align:top; word-break:break-all; }
+#cfmsg td.ok { color:#3d6b4f; font-weight:600; white-space:nowrap; }
+#cfmsg td.st { color:var(--mute); white-space:nowrap; }
 .card .del { position:absolute; top:6px; right:6px; background:rgba(255,255,255,.92); color:var(--acc); border-color:#e6c9c8; font-weight:700; padding:2px 9px; }
 .card .del:hover { background:var(--acc); color:#fff; }
 .card .cf { position:absolute; top:6px; left:6px; background:rgba(255,255,255,.92); color:#3d6b4f; border-color:#cfe0d4; font-weight:700; font-size:12px; padding:2px 7px; }
@@ -371,7 +457,7 @@ button:disabled { opacity:.45; cursor:default; }
 <div class="btns"><button id="lbprev">&larr; Previous</button><button class="d2" id="lbdel">Delete (Del)</button>
 <button id="lbnext">Next &rarr;</button><button id="lbcf">Creative Fabrica pack</button><button id="lbclose">Close (Esc)</button></div></div>
 <div id="cfd"><div class="box">
-<h3>Export for Creative Fabrica</h3><div class="sub" id="cfsub"></div>
+<h3 id="cfh">Export for Creative Fabrica</h3><div class="sub" id="cfsub"></div>
 <div class="f"><b>Hoop sizes (the design is made again to fill each hoop)</b><div id="cfhoops"></div></div>
 <div class="f"><b>File formats</b><div id="cfformats"></div></div>
 <div class="f two"><div><b>Thread brand</b><select id="cfthreads"></select></div>
@@ -379,13 +465,14 @@ button:disabled { opacity:.45; cursor:default; }
 <div class="f"><b>Pictures</b><label><input type="radio" name="cflook" value="preview" checked> Like the previews here</label>
 <label><input type="radio" name="cflook" value="realistic"> Realistic (thread on woven fabric)</label></div>
 <div class="f"><b>Product title (empty: made from the file name)</b><input type="text" id="cftitle"></div>
-<div class="f"><b>File name (empty: made from the drawing's file name)</b><input type="text" id="cfname"></div>
+<div class="f"><b id="cfnamelab">File name (empty: made from the drawing's file name)</b><input type="text" id="cfname"></div>
 <div id="cfmsg"></div>
 <div class="acts"><button id="cfopen" style="display:none">Open folder</button><button id="cfclose">Close</button><button class="go" id="cfgo">Make pack</button></div>
 </div></div>
 <div id="toast"></div>
 <script>
-let data = null, cur = null, shown = [], lbi = -1;
+let data = null, cur = null, shown = [], lbi = -1, stats = {}, statsFor = null;
+const sel = new Set();                   // variants ticked for "Make CF packs"
 const F = { style: new Set(), colors: new Set(), shades: new Set(), hoop: new Set() };
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -395,7 +482,33 @@ async function load(keep) {
   data = await (await fetch('/api/list')).json();
   $('root').textContent = data.root;
   if (!keep || !data.designs.find(d => d.name === cur)) cur = data.designs.length ? data.designs[0].name : null;
-  side(); show();
+  side(); show(); loadStats(keep);
+}
+async function loadStats(keep) {
+  // what each variant's PES holds (colours, trims, ...): read after the cards are on screen
+  const d = cur; if (!d) return;
+  if (statsFor !== d || !keep) stats = {};
+  statsFor = d;
+  try { const j = await (await fetch('/api/stats?design=' + encodeURIComponent(d))).json(); if (cur === d && !j.error) { stats = j; fillStats(); } }
+  catch (e) {}
+}
+const num = n => Number(n).toLocaleString('en-US');
+function infoHtml(t) {
+  const s = stats[t];
+  if (!s) return statsFor === cur && Object.keys(stats).length ? '<span class="m">no PES file</span>' : '<span class="m">reading the PES…</span>';
+  const many = s.trims > data.max_trims;
+  return `<span title="Different thread colours${s.blocks !== s.colors ? ' (' + s.blocks + ' colour blocks: some colours are sewn twice)' : ''}"><b>${s.colors}</b> colour${s.colors === 1 ? '' : 's'}${s.blocks !== s.colors ? ' <span class="m">(' + s.blocks + ' blocks)</span>' : ''}</span>` +
+    `<span class="${many ? 'bad' : ''}" title="Trims (cuts besides colour changes)${many ? ': more than ' + data.max_trims : ''}"><b>${s.trims}</b> trim${s.trims === 1 ? '' : 's'}</span>` +
+    (s.loose_jumps ? `<span class="bad" title="Jumps without a trim: threads to cut by hand">${s.loose_jumps} uncut jump${s.loose_jumps === 1 ? '' : 's'}</span>` : '') +
+    `<span class="m">${num(s.stitches)} st</span><span class="m">${s.w_mm} × ${s.h_mm} mm</span>`;
+}
+function infoText(t) {
+  const s = stats[t]; if (!s) return '';
+  return `${s.colors} colours${s.blocks !== s.colors ? ' (' + s.blocks + ' blocks)' : ''} · ${s.trims} trims · ${num(s.stitches)} stitches · ${s.w_mm} × ${s.h_mm} mm`;
+}
+function fillStats() {
+  document.querySelectorAll('#grid .info').forEach(e => e.innerHTML = infoHtml(e.dataset.t));
+  if (lbi >= 0) lbShow(lbi);
 }
 function side() {
   const q = $('q').value.toLowerCase();
@@ -420,11 +533,14 @@ function show() {
     <span style="font-weight:400;color:var(--mute);font-size:13px">${shown.length} of ${d.variants.length} shown${d.deleted ? ', ' + d.deleted + ' deleted' : ''}</span></h2>
     <div class="row">${chips('style', uniq('style'), 'Style')}${chips('colors', uniq('colors'), 'Colours')}${chips('shades', uniq('shades'), 'Lost colours')}${chips('hoop', uniq('hoop'), 'Hoop')}
     <div class="grp"><b>Size</b><input type="range" id="sz" min="140" max="520" value="${parseInt(getComputedStyle($('grid')).getPropertyValue('--w')) || 240}"></div>
-    <button id="undo"${data.can_undo ? '' : ' disabled'}>Undo delete</button></div>`;
-  $('grid').innerHTML = shown.map((v, i) => `<div class="card"><img loading="lazy" src="${img(d.name, v.tag)}" data-i="${i}" alt="">
+    <button id="undo"${data.can_undo ? '' : ' disabled'}>Undo delete</button>
+    <div class="grp" id="selbar"><b>Creative Fabrica</b><button id="selall">Tick all shown</button><button id="selnone"${sel.size ? '' : ' disabled'}>Untick</button>
+    <button class="go" id="selcf"${sel.size ? '' : ' disabled'}>Make CF packs (${sel.size})</button></div></div>`;
+  $('grid').innerHTML = shown.map((v, i) => `<div class="card${sel.has(v.tag) ? ' sel' : ''}"><img loading="lazy" src="${img(d.name, v.tag)}" data-i="${i}" alt="">
     <button class="del" data-t="${esc(v.tag)}" title="Delete this variant in every format">&times;</button>
     <button class="cf${v.cf ? ' made' : ''}" data-t="${esc(v.tag)}" title="${v.cf ? 'Creative Fabrica pack made: open it or make it again' : 'Export for Creative Fabrica'}">CF${v.cf ? ' &check;' : ''}</button>
-    <div class="lab">${esc(data.styles[v.style] || v.style || v.tag)}<span>${v.colors ? v.colors + ' col · ' : ''}${v.shades ? esc(v.shades) + ' · ' : ''}${esc(v.hoop)}</span></div></div>`).join('')
+    <div class="lab"><label title="Tick to make Creative Fabrica packs of several variants at once"><input type="checkbox" class="pick" data-t="${esc(v.tag)}"${sel.has(v.tag) ? ' checked' : ''}>${esc(data.styles[v.style] || v.style || v.tag)}</label><span>${v.colors ? v.colors + ' col · ' : ''}${v.shades ? esc(v.shades) + ' · ' : ''}${esc(v.hoop)}</span></div>
+    <div class="info" data-t="${esc(v.tag)}">${infoHtml(v.tag)}</div></div>`).join('')
     || '<div class="empty">No variants match the filters.</div>';
 }
 function toast(t) { const e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 2500); }
@@ -433,55 +549,81 @@ async function post(url, body) {
   const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j;
 }
 async function del(tag) {
-  try { const j = await post('/api/delete', { design: cur, tag }); toast(`Deleted ${tag} (${j.files} files moved to _deleted)`); }
+  try { const j = await post('/api/delete', { design: cur, tag }); sel.delete(tag); toast(`Deleted ${tag} (${j.files} files moved to _deleted)`); }
   catch (e) { toast('Error: ' + e.message); }
   await load(true);
 }
 function lbShow(i) {
   if (!shown.length) { lbClose(); return; }
   lbi = Math.max(0, Math.min(i, shown.length - 1)); const v = shown[lbi];
-  $('lbimg').src = img(cur, v.tag); $('lbcap').textContent = `${lbi + 1} / ${shown.length}   ${v.tag}`; $('lb').classList.add('on');
+  $('lbimg').src = img(cur, v.tag); $('lbcap').textContent = `${lbi + 1} / ${shown.length}   ${v.tag}   ${infoText(v.tag)}`; $('lb').classList.add('on');
 }
 function lbClose() { $('lb').classList.remove('on'); lbi = -1; }
 
-$('list').onclick = e => { const n = e.target.closest('.d'); if (n && n.dataset.n) { cur = n.dataset.n; side(); show(); $('main').scrollTop = 0; } };
+$('list').onclick = e => { const n = e.target.closest('.d'); if (n && n.dataset.n && n.dataset.n !== cur) { cur = n.dataset.n; sel.clear(); side(); show(); loadStats(); $('main').scrollTop = 0; } };
 $('q').oninput = side;
 $('bar').onclick = async e => {
   const c = e.target.closest('.chip');
   if (c) { const s = F[c.dataset.k]; s.has(c.dataset.v) ? s.delete(c.dataset.v) : s.add(c.dataset.v); show(); }
+  if (e.target.id === 'selall') { shown.forEach(v => sel.add(v.tag)); show(); }
+  if (e.target.id === 'selnone') { sel.clear(); show(); }
+  if (e.target.id === 'selcf') cfOpen([...sel]);
   if (e.target.id === 'undo') { try { const j = await post('/api/undo'); toast('Restored ' + j.tag); cur = j.design; } catch (er) { toast('Error: ' + er.message); } load(true); }
 };
 $('bar').oninput = e => { if (e.target.id === 'sz') $('grid').style.setProperty('--w', e.target.value + 'px'); };
+$('grid').onchange = e => {
+  const p = e.target.closest('.pick'); if (!p) return;
+  p.checked ? sel.add(p.dataset.t) : sel.delete(p.dataset.t);
+  p.closest('.card').classList.toggle('sel', p.checked);
+  $('selnone').disabled = $('selcf').disabled = !sel.size; $('selcf').textContent = `Make CF packs (${sel.size})`;
+};
 $('grid').onclick = e => {
   const b = e.target.closest('.del'); if (b) return del(b.dataset.t);
-  const c = e.target.closest('.cf'); if (c) return cfOpen(c.dataset.t);
+  const c = e.target.closest('.cf'); if (c) return cfOpen([c.dataset.t]);
   const i = e.target.closest('img'); if (i) lbShow(+i.dataset.i);
 };
 $('lbprev').onclick = () => lbShow(lbi - 1); $('lbnext').onclick = () => lbShow(lbi + 1); $('lbclose').onclick = lbClose;
 $('lbdel').onclick = async () => { const i = lbi; await del(shown[i].tag); lbShow(i); };
 $('lb').onclick = e => { if (e.target.id === 'lb') lbClose(); };
-$('lbcf').onclick = () => cfOpen(shown[lbi].tag);
+$('lbcf').onclick = () => cfOpen([shown[lbi].tag]);
 
-let cfTag = null, cfOut = null, cfTimer = null;
+let cfTags = [], cfOut = null, cfTimer = null;
 const boxes = (id, all, on) => $(id).innerHTML = all.map(v =>
   `<label><input type="checkbox" value="${esc(v)}"${on.includes(v) ? ' checked' : ''}> ${esc(id === 'cfformats' ? v.toUpperCase() : v)}</label>`).join('');
 const checked = id => [...$(id).querySelectorAll('input:checked')].map(i => i.value);
 function cfFiles(out, files) {
   return `Saved in:<div class="path">${esc(out)}</div><ul>${files.map(f => `<li>${esc(f)}</li>`).join('')}</ul>`;
 }
-async function cfOpen(tag) {
+// several packs of one drawing: each its own file names, <name>_<style>_<N>col (the hoop is left out:
+// every pack is made again for each chosen hoop, so variants that differ only by hoop give one pack)
+function packName(start, tag) {
+  const rest = tag.startsWith(cur + '_') ? tag.slice(cur.length + 1) : tag;
+  return (start || cur) + '_' + rest.replace(/_\d+x\d+$/, '');
+}
+async function cfOpen(tags) {
   const c = data.cf || {};
   if (c.error) return toast(c.error);
-  cfTag = tag; clearInterval(cfTimer);
-  $('cfsub').textContent = tag; $('cfmsg').innerHTML = ''; $('cfopen').style.display = 'none'; $('cfgo').disabled = false;
+  if (!tags.length) return;
+  cfTags = tags; clearInterval(cfTimer);
+  const many = tags.length > 1;
+  $('cfh').textContent = many ? `Export ${tags.length} variants for Creative Fabrica` : 'Export for Creative Fabrica';
+  $('cfsub').innerHTML = many ? 'One pack for each variant, saved in its own folder:<br>' + tags.map(esc).join('<br>') : esc(tags[0]);
+  $('cfnamelab').textContent = many ? `File names start with (empty: ${cur}); the style and colours are added` : "File name (empty: made from the drawing's file name)";
+  $('cfmsg').innerHTML = ''; $('cfopen').style.display = 'none'; $('cfgo').disabled = false;
+  $('cfgo').textContent = many ? `Make ${tags.length} packs` : 'Make pack';
   boxes('cfhoops', c.hoops, c.default_hoops); boxes('cfformats', c.formats, c.default_formats);
   $('cfthreads').innerHTML = c.threads.map(t => `<option>${esc(t)}</option>`).join('');
   $('cfd').classList.add('on');
   try {
-    const j = await (await fetch('/api/cfinfo?design=' + encodeURIComponent(cur) + '&tag=' + encodeURIComponent(tag))).json();
-    if (j.error) { $('cfmsg').innerHTML = `<span class="err">${esc(j.error)}</span>`; $('cfgo').disabled = true; return; }
-    $('cfthreads').value = j.threads; cfOut = j.out;
-    if (j.existing && j.existing.length) { $('cfmsg').innerHTML = 'A pack was made before. ' + cfFiles(j.out, j.existing) + 'Make pack again to replace it.'; $('cfopen').style.display = ''; }
+    const infos = await Promise.all(tags.map(async t =>
+      [t, await (await fetch('/api/cfinfo?design=' + encodeURIComponent(cur) + '&tag=' + encodeURIComponent(t))).json()]));
+    const bad = infos.filter(([, j]) => j.error);
+    if (bad.length) { $('cfmsg').innerHTML = bad.map(([t, j]) => `<div class="err">${esc(many ? t + ': ' : '')}${esc(j.error)}</div>`).join(''); $('cfgo').disabled = true; return; }
+    $('cfthreads').value = infos[0][1].threads;
+    cfOut = many ? infos[0][1].out.replace(/[\\/][^\\/]*$/, '') : infos[0][1].out;
+    const old = infos.filter(([, j]) => j.existing && j.existing.length);
+    if (!many && old.length) { $('cfmsg').innerHTML = 'A pack was made before. ' + cfFiles(old[0][1].out, old[0][1].existing) + 'Make pack again to replace it.'; $('cfopen').style.display = ''; }
+    else if (old.length) { $('cfmsg').innerHTML = `${old.length} of these already have a pack (${old.map(([t]) => esc(t)).join(', ')}): it will be replaced.`; $('cfopen').style.display = ''; }
   } catch (e) { $('cfmsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
 function cfClose() { $('cfd').classList.remove('on'); clearInterval(cfTimer); }
@@ -489,22 +631,46 @@ $('cfclose').onclick = cfClose;
 $('cfd').onclick = e => { if (e.target.id === 'cfd') cfClose(); };
 $('cfopen').onclick = () => post('/api/open', { path: cfOut }).catch(e => toast('Error: ' + e.message));
 $('cfgo').onclick = async () => {
-  const body = { design: cur, tag: cfTag, hoops: checked('cfhoops'), formats: checked('cfformats'),
-    threads: $('cfthreads').value, look: document.querySelector('input[name=cflook]:checked').value, fabric: $('cffabric').value, title: $('cftitle').value, name: $('cfname').value };
-  let id;
-  try { id = (await post('/api/cfpack', body)).id; } catch (e) { $('cfmsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  const many = cfTags.length > 1, start = $('cfname').value.trim();
+  const common = { design: cur, hoops: checked('cfhoops'), formats: checked('cfformats'), threads: $('cfthreads').value,
+    look: document.querySelector('input[name=cflook]:checked').value, fabric: $('cffabric').value, title: $('cftitle').value };
+  const jobs = [], skipped = [], names = new Set();
+  for (const tag of cfTags) {
+    const name = many ? packName(start, tag) : $('cfname').value;
+    if (many && names.has(name)) { skipped.push(tag); continue; }
+    names.add(name);
+    try { jobs.push({ tag, name, id: (await post('/api/cfpack', { ...common, tag, name })).id, state: 'waiting', line: 'waiting its turn' }); }
+    catch (e) { jobs.push({ tag, name, state: 'failed', error: e.message }); }
+  }
+  if (!many && jobs[0].state === 'failed') { $('cfmsg').innerHTML = `<span class="err">${esc(jobs[0].error)}</span>`; return; }
   $('cfgo').disabled = true; $('cfopen').style.display = 'none';
   const t0 = Date.now();
-  $('cfmsg').textContent = 'Making the pack…';
+  const note = skipped.length ? `<div class="m" style="color:var(--mute)">Skipped (same pack as a variant that differs only by hoop): ${skipped.map(esc).join(', ')}</div>` : '';
+  const draw = () => {
+    const sec = Math.round((Date.now() - t0) / 1000);
+    if (!many) {
+      const j = jobs[0];
+      if (j.state === 'done') $('cfmsg').innerHTML = cfFiles(j.out, j.files);
+      else if (j.state === 'failed') $('cfmsg').innerHTML = `<span class="err">Failed: ${esc(j.error)}</span>`;
+      else $('cfmsg').textContent = `Making the pack: ${j.line} (${sec} s)`;
+      return;
+    }
+    const n = jobs.filter(j => j.state === 'done').length;
+    $('cfmsg').innerHTML = `${n} of ${jobs.length} packs ready (${sec} s)` + note + '<table>' + jobs.map(j => `<tr><td>${esc(j.name)}</td>` +
+      (j.state === 'done' ? `<td class="ok">&check; ${j.files.length} files</td>` : j.state === 'failed' ? `<td class="err">Failed: ${esc(j.error)}</td>` : `<td class="st">${esc(j.line)}</td>`) + '</tr>').join('') + '</table>' +
+      (jobs.every(j => j.state === 'done' || j.state === 'failed') ? `Saved in:<div class="path">${esc(cfOut)}</div>` : '');
+  };
+  draw();
   clearInterval(cfTimer);
   cfTimer = setInterval(async () => {
-    let j; try { j = await (await fetch('/api/cfstatus?id=' + id)).json(); } catch (e) { return; }
-    const sec = Math.round((Date.now() - t0) / 1000);
-    if (j.state === 'working') $('cfmsg').textContent = `Making the pack: ${j.line} (${sec} s)`;
-    else {
-      clearInterval(cfTimer); $('cfgo').disabled = false; cfOut = j.out;
-      if (j.state === 'done') { $('cfmsg').innerHTML = cfFiles(j.out, j.files); $('cfopen').style.display = ''; toast('Creative Fabrica pack ready'); load(true); }
-      else $('cfmsg').innerHTML = `<span class="err">Failed: ${esc(j.error)}</span>`;
+    await Promise.all(jobs.filter(j => j.id && (j.state === 'working' || j.state === 'waiting')).map(async j => {
+      try { Object.assign(j, await (await fetch('/api/cfstatus?id=' + j.id)).json()); } catch (e) {}
+    }));
+    draw();
+    if (jobs.every(j => j.state === 'done' || j.state === 'failed')) {
+      clearInterval(cfTimer); $('cfgo').disabled = false;
+      if (!many) cfOut = jobs[0].out || cfOut;
+      if (jobs.some(j => j.state === 'done')) { $('cfopen').style.display = ''; toast(many ? 'Creative Fabrica packs ready' : 'Creative Fabrica pack ready'); load(true); }
     }
   }, 1000);
 };
@@ -555,6 +721,8 @@ def make_handler(store, cfjobs=None):
                         return self.json(store.cf_defaults(q.get('design', ''), q.get('tag', '')))
                     except ValueError as e:
                         return self.json({'error': str(e)})
+                if path == '/api/stats':
+                    return self.json(store.stats(q.get('design', '')))
                 if path == '/api/cfstatus':
                     return self.json(cfjobs.status(q.get('id', '')))
                 if path.startswith('/img/'):

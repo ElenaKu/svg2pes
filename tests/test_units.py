@@ -772,7 +772,7 @@ def test_results_viewer_makes_a_creative_fabrica_pack(tmp_path):
     jobs = view_results.CFJobs(store)
     jid = jobs.start(dict(design='flower', tag=tag, hoops=['4x4'], formats=['pes', 'dst']))
     for _ in range(600):
-        if jobs.status(jid)['state'] != 'working':
+        if jobs.status(jid)['state'] not in ('working', 'waiting'):
             break
         time.sleep(0.5)
     st = jobs.status(jid)
@@ -947,3 +947,43 @@ def test_hoopings_on_the_site_with_a_base_layer():
         assert o.get('base') == 'light'
         r = core.convert(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), o)
         assert len(r['hoopings']['parts']) > 1 and r['hoopings']['parts'][0]['file'].startswith('flw_')
+
+
+def test_results_viewer_shows_colours_and_trims_and_makes_several_packs(tmp_path):
+    """view_results.py: every card gets the PES numbers (colours, trims as qc.py counts them, stitches,
+    size), and ticked variants each get their own Creative Fabrica pack, CF_PARALLEL at a time"""
+    import shutil
+    import time
+    sys.path.insert(0, os.path.join(ROOT, 'batch'))
+    import cross_batch
+    import qc
+    import view_results
+    svg = str(tmp_path / 'flower.svg')
+    shutil.copy(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), svg)
+    tags = []
+    for job in cross_batch.jobs(svg, [4], ['4x4'], styles=['cross-sale', 'cross-small']):
+        tag, err, _ = cross_batch.run(job, ['pes'])
+        assert err is None
+        tags.append(tag)
+    store = view_results.Store(str(tmp_path))
+    st = store.stats('flower')
+    assert sorted(st) == sorted(tags)
+    for tag in tags:
+        pes = os.path.join(str(tmp_path), 'flower', 'PES', tag + '.pes')
+        m = qc.measure(pes)
+        assert (st[tag]['trims'], st[tag]['blocks'], st[tag]['stitches']) == (m['trims'], m['colors'], m['stitches'])
+        assert 1 <= st[tag]['colors'] <= st[tag]['blocks'] and st[tag]['w_mm'] > 0
+    assert store.listing()['max_trims'] == 10
+    jobs = view_results.CFJobs(store, parallel=1)
+    ids = [jobs.start(dict(design='flower', tag=t, hoops=['4x4'], formats=['pes'], name='flower_' + t[7:])) for t in tags]
+    assert jobs.status(ids[1])['state'] in ('waiting', 'working')
+    for _ in range(600):
+        if all(jobs.status(i)['state'] not in ('working', 'waiting') for i in ids):
+            break
+        assert sum(jobs.status(i)['state'] == 'working' for i in ids) <= 1
+        time.sleep(0.2)
+    for i, t in zip(ids, tags):
+        s = jobs.status(i)
+        assert s['state'] == 'done', s
+        assert any(f.startswith('flower_' + t[7:]) for f in s['files'])
+    assert all(v['cf'] for v in store.listing()['designs'][0]['variants'])
