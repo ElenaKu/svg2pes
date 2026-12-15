@@ -1097,3 +1097,35 @@ def test_cf_set_pack_holds_several_variants_and_viewer_lights_good_files(tmp_pat
     assert len(emb) == 2 * 2 * 2 and 'flower_cross-big_4col_4x4.pes' in emb and 'flower_cross-sale_4col_5x7.dst' in emb
     assert any(p.endswith('01_cover.jpg') for p in pics) and len(pics) == 1 + 2 * 2 + 1
     assert all(v['cf'] for v in store.listing()['designs'][0]['variants'])
+
+
+def _picture_on_background(tmp_path, bg):
+    """a full-bleed picture: the background layer is one rect, the colours are cut out on top,
+    a dark silhouette (the background colour) shows in the middle"""
+    ink = 'xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"'
+    p = tmp_path / f'bg_{bg[1:]}.svg'
+    p.write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" {ink} viewBox="0 0 100 120">'
+        f'<g id="background" inkscape:groupmode="layer"><rect width="100" height="120" fill="{bg}"/></g>'
+        '<g id="fills" inkscape:groupmode="layer">'
+        '<path d="M0,0 H100 V60 H0 Z M35,20 H65 V60 H35 Z" fill="#eca546" fill-rule="evenodd"/>'
+        '<path d="M0,60 H35 V120 H0 Z" fill="#db474d"/><path d="M65,60 H100 V120 H65 Z" fill="#89545e"/>'
+        '</g></svg>', encoding='utf-8')
+    return str(p)
+
+
+def test_coloured_background_of_a_full_picture_is_sewn(tmp_path):
+    """a traced picture without an outlines layer had its dark silhouette in the background
+    layer: it was never sewn (cross-stitch also dropped it as the fabric colour)"""
+    import handfill
+    import svg2pes
+    dark = _picture_on_background(tmp_path, '#2e0613')
+    assert handfill.background_sewn(dark)
+    assert handfill.fill_groups(dark)[0][0] == (46, 6, 19)
+    res = svg2pes.convert(dark, mode='cross', colors=6)
+    assert '#2e0613' in [h.lower() for h in res['palette']]
+    # white or cream paper stays the fabric
+    for paper in ('#ffffff', '#f6ecdd'):
+        f = _picture_on_background(tmp_path, paper)
+        assert not handfill.background_sewn(f)
+        assert len(handfill.fill_groups(f)) == 3

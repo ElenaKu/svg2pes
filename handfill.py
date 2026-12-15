@@ -161,11 +161,34 @@ def _color(el):
 
 def fill_groups(svg_path, layer='fills', tol=0.5):
     """[(rgb, [polygon (N,2) array, ...]), ...] in painting order, one entry per
-    path inside <g id=layer>, coloured by the nearest fill attribute/style."""
+    path inside <g id=layer>, coloured by the nearest fill attribute/style. A background
+    that is a colour of the picture comes first (see sewn_background)."""
     return raster.cached_read('fill_groups', svg_path, (layer, tol), _fill_groups)
 
 
+def background_sewn(svg_path, layer='fills', tol=0.5):
+    """True when the drawing's background layer is sewn as a colour (sewn_background)"""
+    return raster.cached_read('background_sewn', svg_path, (layer, tol), _background_sewn)
+
+
+def _background_sewn(svg_path, layer, tol):
+    if layer == 'background':
+        return False
+    try:
+        groups = raster.cached_read('layer_groups', svg_path, (layer, tol), _layer_groups)
+    except SystemExit:
+        return False
+    return bool(sewn_background(ET.parse(svg_path).getroot(), groups, tol))
+
+
 def _fill_groups(svg_path, layer, tol):
+    out = raster.cached_read('layer_groups', svg_path, (layer, tol), _layer_groups)
+    if layer != 'background':
+        out = sewn_background(ET.parse(svg_path).getroot(), out, tol) + out
+    return out
+
+
+def _layer_groups(svg_path, layer, tol):
     from svgelements import Path, Matrix
     root = ET.parse(svg_path).getroot()
     out = []
@@ -204,6 +227,99 @@ def _fill_groups(svg_path, layer, tol):
     walk(root, Matrix(), False, None, True)
     if not out:
         raise SystemExit(f'layer "{layer}" not found or empty')
+    return out
+
+
+# The "background" layer is normally the paper: it is not sewn. But a traced picture that fills
+# its whole rectangle often has one of its real colours there (a dark silhouette, the ground),
+# with the other colours cut out on top of it. That colour is sewn like a fill when it is not
+# paper-like (pale and grey), shows in more than BG_MIN_VISIBLE of the picture, and the fills
+# reach the edge of the picture along at least BG_MIN_EDGE of it (the picture is full-bleed, so
+# the background is not a margin around a motif).
+BG_PAPER_L, BG_PAPER_CHROMA = 88.0, 12.0
+BG_MIN_VISIBLE = 0.02
+BG_MIN_EDGE = 0.5
+
+
+def _background_shapes(root, tol):
+    """[(rgb, [polygon, ...]), ...] of the paths and rects in <g id="background">"""
+    from svgelements import Path, Matrix
+    out = []
+
+    def walk(el, m, inside, col):
+        t = el.get('transform')
+        if t:
+            m = Matrix(t) * m
+        c = _color(el)
+        if c is not None:
+            col = c
+        tag = common.local_tag(el.tag)
+        if tag == 'g' and el.get('id') == 'background':
+            inside = True
+        d = None
+        if inside and col not in (None, 'none'):
+            if tag == 'path':
+                d = el.get('d')
+            elif tag == 'rect':
+                try:
+                    x, y = float(el.get('x') or 0), float(el.get('y') or 0)
+                    w, h = float(el.get('width') or 0), float(el.get('height') or 0)
+                except ValueError:
+                    w = h = 0
+                if w > 0 and h > 0:
+                    d = f'M {x},{y} h {w} v {h} h {-w} Z'
+        if d:
+            p = Path(d) * m
+            p.reify()
+            polys = []
+            for sp in p.as_subpaths():
+                sp = Path(sp)
+                L = sp.length(error=1e-3)
+                if L and L > 1e-6:
+                    n = max(4, int(L / tol))
+                    polys.append(np.asarray(sp.npoint(np.linspace(0, 1, n)), float).reshape(-1, 2))
+            if polys:
+                out.append((col, polys))
+        for ch in el:
+            walk(ch, m, inside, col)
+
+    walk(root, Matrix(), False, None)
+    return out
+
+
+def sewn_background(root, groups, tol=0.5):
+    """the background shapes to sew as fills (see BG_MIN_EDGE), or []"""
+    try:
+        bg = _background_shapes(root, tol)
+    except Exception:  # noqa: BLE001 - an odd background is simply not sewn, as before
+        return []
+    if not bg:
+        return []
+    keep = []
+    for col, _ in bg:
+        L, a, b = common.rgb_to_lab(col)[0]
+        keep.append(not (L > BG_PAPER_L and math.hypot(a, b) < BG_PAPER_CHROMA))
+    if not any(keep):
+        return []
+    allp = np.vstack([p for _, ps in bg for p in ps])
+    x0, y0 = allp.min(0); x1, y1 = allp.max(0)
+    if x1 - x0 <= 0 or y1 - y0 <= 0:
+        return []
+    s = 300.0 / max(x1 - x0, y1 - y0)
+    w, h = max(2, int(round((x1 - x0) * s))), max(2, int(round((y1 - y0) * s)))
+    lab = np.full((h, w), -1, np.int32)          # painting order: which background shows where
+    for i, (_, ps) in enumerate(bg):
+        lab[raster.fill_nonzero(ps, x0, y0, s, w, h)] = i
+    covered = np.zeros((h, w), bool)
+    for _, ps in groups:
+        covered |= raster.fill_nonzero(ps, x0, y0, s, w, h)
+    edge = np.zeros((h, w), bool)
+    edge[[0, -1], :] = True; edge[:, [0, -1]] = True
+    edge &= lab >= 0
+    if not edge.any() or covered[edge].mean() < BG_MIN_EDGE:
+        return []
+    shown = (lab >= 0) & ~covered
+    out = [g for i, g in enumerate(bg) if keep[i] and (shown & (lab == i)).sum() >= BG_MIN_VISIBLE * w * h]
     return out
 
 

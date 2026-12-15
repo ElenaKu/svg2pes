@@ -1057,7 +1057,9 @@ def build(args):
     grid, gx, gy = cell_grid(cl, len(palette), ppmm, cell, w_mm, h_mm, cover)
     grid = fill_small_holes(grid)
     if getattr(args, 'cross_background', 'sew') == 'auto' and not common.fabric_dark(getattr(args, 'fabric', 'light')):
-        grid = drop_background(grid, palette, background_colour(args.input))
+        # a background that is a colour of the picture (sewn as a fill) is not the fabric
+        bg = None if handfill.background_sewn(args.input, args.fills_layer) else background_colour(args.input)
+        grid = drop_background(grid, palette, bg)
     grid, palette = clean_grid(grid, palette, args)
     if not (grid >= 0).any():
         raise SystemExit('nothing to embroider in the fills layer (try a smaller --cross)')
