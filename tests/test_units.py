@@ -936,3 +936,14 @@ def test_legend_page_sews_samples(tmp_path, monkeypatch):
     page = (tmp_path / 'legend.html').read_text(encoding='utf-8')
     for i in items:
         assert (tmp_path / i['img']).is_file() and i['img'] in page
+
+
+def test_hoopings_on_the_site_with_a_base_layer():
+    """the site's 'base' option (layer under hand stitches) must not clash with the file name
+    hooping.convert / tiles.convert take as their second argument"""
+    import core
+    for key in ('hoopings', 'tiles'):
+        o = core.clean_options({key: True, 'size': 150, 'mode': 'handfill', 'base': 'light', 'name': 'flw'})
+        assert o.get('base') == 'light'
+        r = core.convert(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), o)
+        assert len(r['hoopings']['parts']) > 1 and r['hoopings']['parts'][0]['file'].startswith('flw_')

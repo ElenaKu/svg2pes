@@ -682,7 +682,7 @@ def convert_hoopings(path, opts):
         opts['hoopings'] = False
     import handfill
     handfill.configure_from(opts)        # the thread colours picked with the eyedropper
-    out = run(mod.convert, path, base=base, **opts)
+    out = run(mod.convert, path, base, **opts)   # positional: opts may hold 'base' (--base)
     res = out['result']
     kinds = ['stitch', 'jump', 'start']
     xs, ys, ks, cs, palette, pal_idx = [], [], [], [], [], {}
