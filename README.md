@@ -274,9 +274,39 @@ the `outlines` layer. Colours and shapes do not change: the picture looks the sa
 Parts that touch without a black line between them (a bird's head and body) stay one part.
 
 On the website the same is the **🧩 Group into parts** button under the drawing (next to
-"Remove parts"): the grouped drawing becomes the file that is converted, **⬇ Grouped SVG** saves
-it, **Ungroup** goes back. In the editor, **Select same part** then adds the whole part (all
+"Remove parts"): the grouped drawing becomes the file that is converted, **⬇ SVG** saves
+it, **Undo** goes back. In the editor, **Select same part** then adds the whole part (all
 colour patches of a petal) to the selection, e.g. to give it a stitch style of its own.
+
+## Tidying a traced SVG for embroidery (`cleanup.py`)
+
+`cleanup.py` fixes, at the size the design will be sewn, what sews badly in a traced picture:
+
+- **specks**: colour patches smaller than `--min-area` mm² (default 1.5) take the colour of the
+  neighbour they share the longest border with (an island inside one neighbour disappears into
+  it); a lone speck is removed. A small patch that stands out strongly from everything around it
+  (an eye highlight) is kept unless it is under 0.5 mm².
+- **slivers**: patches narrower than `--min-width` mm everywhere (default 1.0) are joined to their
+  neighbour the same way. A strip lying mostly between black lines (the rolled edge of a petal), or
+  one that stands out from its neighbour, is a drawn detail and is kept.
+- **threads**: every colour becomes its nearest real thread (`--threads`, Madeira Polyneon by
+  default); shades that would be the same thread merge, and each path carries the thread number
+  and name (`data-thread`, Inkscape label). The black line art keeps its colour.
+
+Shapes are not redrawn (a patch only changes colour or disappears) and groups are kept, so a
+drawing grouped with `parts.py` stays grouped.
+
+```
+py cleanup.py rose.svg --size 95       -> rose_clean.svg
+py cleanup.py "D:\my svgs"             -> every SVG in the folder
+batch\cleanup_folder.bat              (drag a folder or one SVG onto it)
+```
+
+On the website: **🧹 Clean up for embroidery** next to "Group into parts" (it uses the Size and
+Thread brand fields). The converter itself already joins pieces under 30 mm² of a thread colour
+to keep within the trim limit, so the stitch count changes little (on the test rose and birds:
+3-7 % fewer stitches, trims ±3); the tidy SVG is mainly a cleaner, honest picture of what will be
+sewn, and a better start for other digitizing programs.
 
 ## Machine cross-stitch from the fills layer (`--mode cross`)
 
@@ -647,7 +677,7 @@ Plain Python modules in the repository root, loaded the same way by the command 
 | `chart.py`, `xsdpattern.py`, `chartstyles.py` | Pattern Maker charts: reading, region / erase / colours, other styles |
 | `hooping.py`, `tiles.py` | designs bigger than the hoop |
 | `areas.py`, `layers.py`, `threads.py` | per-area stitch styles, missing SVG layers, thread brands |
-| `parts.py` | regroups a traced SVG by parts of the drawing (petals, leaves...) instead of by colour |
+| `parts.py`, `cleanup.py` | regroup a traced SVG by parts of the drawing (petals, leaves...) instead of by colour; tidy it for embroidery (specks, slivers, thread colours) |
 | `cfpack.py` | Creative Fabrica listing pack: every hoop size x format, pictures, sewing PDF, listing text (`--cf-pack`) |
 | `web/core.py` | what the website calls (server and browser alike); `web/build_pages.py` builds the GitHub Pages site and lists the Python files it loads |
 

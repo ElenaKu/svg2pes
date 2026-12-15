@@ -1015,3 +1015,42 @@ def test_site_groups_an_svg_into_parts():
         js = open(os.path.join(ROOT, 'web', 'static', name), encoding='utf-8').read()
         assert 'part' in js
     assert "'parts'" in open(os.path.join(ROOT, 'web', 'static', 'worker.js'), encoding='utf-8').read()
+
+
+def test_cleanup_joins_specks_and_slivers_and_moves_colours_to_threads(tmp_path):
+    """cleanup.py: a speck island disappears into its neighbour, a sliver takes its neighbour's
+    colour, a strip between black lines stays, colours become Madeira threads; core.clean_svg too"""
+    import xml.etree.ElementTree as ET
+    import cleanup
+    import core
+    src = tmp_path / 'in.svg'
+    src.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+        '<path fill="#e03030" d="M0,0 H60 V60 H0 Z M30,30 V31 H31 V30 Z"/>'     # red with a hole for the speck
+        '<path fill="#3050e0" d="M30,30 H31 V31 H30 Z"/>'                         # speck: 1x1 units = ~0.9 mm2
+        '<path fill="#d04848" d="M60,0 H60.6 V60 H60 Z"/>'                        # sliver 0.6 units wide
+        '<path fill="#30e050" d="M60.6,0 H100 V60 H60.6 Z"/>'
+        '<path fill="#000000" d="M0,70 H100 V72 H0 Z"/>'                          # black line
+        '<path fill="#f8f0d0" d="M0,72 H100 V72.6 H0 Z"/>'                        # strip between lines
+        '<path fill="#000000" d="M0,72.6 H100 V75 H0 Z"/>'
+        '<path fill="#e03030" d="M0,75 H100 V100 H0 Z"/>'
+        '</svg>')
+    out = tmp_path / 'out.svg'
+    notes = cleanup.cleanup(str(src), str(out), size_mm=95)
+    root = ET.parse(out).getroot()
+    paths = list(root.iter('{http://www.w3.org/2000/svg}path'))
+    fills = {p.get('fill') for p in paths}
+    blue = threads_hex('#3050e0')
+    assert blue not in fills and '#3050e0' not in fills, notes         # the speck is gone
+    assert any(n.startswith('1 sliver') for n in notes), notes          # the sliver joined
+    assert threads_hex('#f8f0d0') in fills                              # the strip between lines stays
+    assert '#000000' in fills                                           # the line art keeps its colour
+    assert all(p.get('data-thread', '').startswith('Madeira') for p in paths if p.get('fill') != '#000000')
+    j = core.clean_svg(str(src), {'size': 95})
+    assert '<svg' in j['svg'] and j['notes']
+
+
+def threads_hex(h):
+    import common
+    import threads
+    return common.hex_color(threads.nearest('madeira-polyneon', common.parse_hex(h))[2])

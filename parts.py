@@ -41,7 +41,6 @@ MIN_PART = 0.0015         # areas smaller than this share of the drawing join a 
 
 class Piece:
     """one colour patch: an outer sub-path with its holes"""
-    __slots__ = ('item', 'ds', 'rings', 'area', 'part')
 
     def __init__(self, item, d, ring, area):
         self.item, self.ds, self.rings, self.area, self.part = item, [d], [ring], area, 0

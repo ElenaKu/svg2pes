@@ -136,6 +136,22 @@ async def api_parts(file: UploadFile = File(...)):
         os.unlink(path)
 
 
+@app.post('/api/cleanup')
+async def api_cleanup(file: UploadFile = File(...), req: str = Form('{}')):
+    """the SVG tidied for embroidery: req JSON {size, threads, min_area, min_width}; {svg, notes}"""
+    try:
+        body = json.loads(req)
+        assert isinstance(body, dict)
+    except (ValueError, AssertionError):
+        raise HTTPException(400, 'req must be a JSON object')
+    path = await _save_upload(file)
+    try:
+        async with _jobs:
+            return JSONResponse(await _call(core.clean_svg, path, body))
+    finally:
+        os.unlink(path)
+
+
 @app.post('/api/view')
 async def api_view(file: UploadFile = File(...)):
     path = await _save_upload(file)
