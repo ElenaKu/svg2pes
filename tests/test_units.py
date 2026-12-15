@@ -987,3 +987,20 @@ def test_results_viewer_shows_colours_and_trims_and_makes_several_packs(tmp_path
         assert s['state'] == 'done', s
         assert any(f.startswith('flower_' + t[7:]) for f in s['files'])
     assert all(v['cf'] for v in store.listing()['designs'][0]['variants'])
+
+
+def test_parts_groups_every_petal_and_keeps_the_picture(tmp_path):
+    """parts.py: one group per closed area of the line art, every colour patch kept"""
+    import xml.etree.ElementTree as ET
+    import parts
+    for name, n in (('flower_plain.svg', 10), ('flower_layers.svg', 10)):
+        out = str(tmp_path / name)
+        notes = parts.regroup(os.path.join(ROOT, 'tests', 'fixtures', name), out)
+        root = ET.parse(out).getroot()
+        groups = [g for g in root.iter('{http://www.w3.org/2000/svg}g') if (g.get('id') or '').startswith('part-')]
+        assert len(groups) == n, notes
+        pink = [g for g in groups if any(p.get('fill') == '#f06292' for p in g)]
+        assert len(pink) == 6                       # six petals, each its own part
+        assert all(len({p.get('fill') for p in g}) == 1 for g in pink)
+    ids = {g.get('id') for g in root.iter('{http://www.w3.org/2000/svg}g')}
+    assert 'outlines' in ids and 'background' in ids
