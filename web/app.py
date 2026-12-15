@@ -125,6 +125,17 @@ async def api_convert(file: UploadFile = File(...), options: str = Form('{}')):
         os.unlink(path)
 
 
+@app.post('/api/parts')
+async def api_parts(file: UploadFile = File(...)):
+    """the SVG regrouped by parts of the drawing: {svg, parts, notes}"""
+    path = await _save_upload(file)
+    try:
+        async with _jobs:
+            return JSONResponse(await _call(core.group_parts, path))
+    finally:
+        os.unlink(path)
+
+
 @app.post('/api/view')
 async def api_view(file: UploadFile = File(...)):
     path = await _save_upload(file)

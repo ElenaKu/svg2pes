@@ -68,6 +68,7 @@ const api = BROWSER ? {
     return wcall('convert', { svg: await fileData(f), options });
   },
   async view(f) { return wcall('view', { pes: new Uint8Array(await f.arrayBuffer()) }); },
+  async parts(f) { return wcall('parts', { svg: await f.text() }); },
   async export(req) { return wcall('export', { req }); },
   async recolour(req) { return wcall('recolour', { req }); },
   async reorder(req) { return wcall('reorder', { req }); },
@@ -84,6 +85,7 @@ const api = BROWSER ? {
     return post('api/convert', fd);
   },
   async view(f) { const fd = new FormData(); fd.append('file', f); return post('api/view', fd); },
+  async parts(f) { const fd = new FormData(); fd.append('file', f); return post('api/parts', fd); },
   async export(req) { return postJson('api/export', req); },
   async recolour(req) { return postJson('api/recolour', req); },
   async reorder(req) { return postJson('api/reorder', req); },
@@ -567,6 +569,7 @@ function editShown(on) {
   $('editUndo').style.display = edited ? '' : 'none';
   pickShown();
   densityShown();
+  partsShown();
 }
 function chartView(j) {          // inspect's chart answer, with the erased parts left out
   if (!chartState || !chartData || !window.Editor) return j;
@@ -600,6 +603,39 @@ $('editBtn').onclick = async () => {
     }
   } catch (e) { setMsgs([['err', 'Could not open the editor: ' + esc(e.message)]]); }
 };
+// "Group into parts" (parts.py): the drawing regrouped by parts (petal, leaf...) becomes the file;
+// the editor's "Select same part" then picks a whole part. Ungroup goes back to the file before.
+function partsShown() {
+  const o = origFile, g = !!(o && o._parts), svg = !!(o && !isChart(o) && !o._pes);
+  $('partsBtn').style.display = svg && !g ? '' : 'none';
+  $('partsUndo').style.display = g ? '' : 'none';
+  $('partsNote').textContent = g ? `Grouped into ${o._parts} parts` : '';
+  $('partsDl').style.display = g ? '' : 'none';
+}
+$('partsBtn').onclick = async () => {
+  if (!origFile || isChart(origFile)) return;
+  const b = $('partsBtn'), was = b.textContent;
+  b.disabled = true; b.textContent = '🧩 Grouping…';
+  try {
+    const src = origFile;
+    const j = await api.parts(src);
+    const name = src.name.replace(/\.svg$/i, '') + '_parts.svg';
+    const f = new File([j.svg], name, { type: 'image/svg+xml' });
+    f._parts = j.parts; f._ungrouped = src;
+    await pick(f);
+    setMsgs((j.notes || []).map(n => ['ok', 'Parts: ' + esc(n)]));
+  } catch (e) { setMsgs([['err', 'Could not group the drawing: ' + esc(e.message)]]); }
+  finally { b.disabled = false; b.textContent = was; partsShown(); }
+};
+$('partsDl').onclick = () => {
+  const o = origFile;
+  if (!o || !o._parts) return;
+  const a = document.createElement('a'), u = URL.createObjectURL(o);
+  a.href = u; a.download = o.name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 10000);
+};
+$('partsUndo').onclick = () => { if (origFile && origFile._ungrouped) pick(origFile._ungrouped); };
+
 $('editUndo').onclick = () => {
   if (chart && chartData) chartEdited({ state: null, text: '' });
   else svgEdited({ gone: new Set(), text: svgText });

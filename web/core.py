@@ -34,6 +34,7 @@ import hooping  # noqa: E402
 import tiles  # noqa: E402
 import presets  # noqa: E402
 import cfpack  # noqa: E402
+import parts  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'size_mm_hoopings': 600.0, 'ppmm': 30.0}
 
@@ -669,6 +670,25 @@ def inspect(path, layer='', fills_layer='', mode='outlines'):
         notes = [e.message]
     return {'layers': layers, 'layer': chosen, 'fills_layer': chosen_fills, 'aspect': aspect,
             'notes': notes}
+
+
+def group_parts(path):
+    """the SVG regrouped by parts of the drawing (petals, leaves...) instead of by colour
+    (parts.py): {svg (text), parts (count), notes}"""
+    if chart.is_chart(path):
+        raise UserError(422, 'Only SVG drawings can be grouped into parts')
+    out = path + '.parts.svg'
+    try:
+        notes = run(parts.regroup, path, out)
+        with open(out, encoding='utf-8') as f:
+            text = f.read()
+    finally:
+        if os.path.exists(out):
+            os.remove(out)
+    n = len(re.findall(r'<g id="part-\d+"', text))
+    if n == 0:
+        raise UserError(422, 'No parts found in this drawing')
+    return {'svg': text, 'parts': n, 'notes': notes}
 
 
 def convert_hoopings(path, opts):

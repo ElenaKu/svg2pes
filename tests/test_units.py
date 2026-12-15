@@ -1004,3 +1004,14 @@ def test_parts_groups_every_petal_and_keeps_the_picture(tmp_path):
         assert all(len({p.get('fill') for p in g}) == 1 for g in pink)
     ids = {g.get('id') for g in root.iter('{http://www.w3.org/2000/svg}g')}
     assert 'outlines' in ids and 'background' in ids
+
+
+def test_site_groups_an_svg_into_parts():
+    """web/core.group_parts (the site's "Group into parts" button) answers the regrouped SVG"""
+    import core
+    j = core.group_parts(os.path.join(ROOT, 'tests', 'fixtures', 'flower_plain.svg'))
+    assert j['parts'] == 10 and '<g id="part-01"' in j['svg'] and j['notes']
+    for name in ('app.js', 'worker.js', 'index.html', 'editor.js'):
+        js = open(os.path.join(ROOT, 'web', 'static', name), encoding='utf-8').read()
+        assert 'part' in js
+    assert "'parts'" in open(os.path.join(ROOT, 'web', 'static', 'worker.js'), encoding='utf-8').read()

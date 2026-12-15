@@ -273,6 +273,11 @@ plus the line art: a group `ink` inside `fills` (as in the traced file) or, if t
 the `outlines` layer. Colours and shapes do not change: the picture looks the same.
 Parts that touch without a black line between them (a bird's head and body) stay one part.
 
+On the website the same is the **🧩 Group into parts** button under the drawing (next to
+"Remove parts"): the grouped drawing becomes the file that is converted, **⬇ Grouped SVG** saves
+it, **Ungroup** goes back. In the editor, **Select same part** then adds the whole part (all
+colour patches of a petal) to the selection, e.g. to give it a stitch style of its own.
+
 ## Machine cross-stitch from the fills layer (`--mode cross`)
 
 The coloured areas of the fills layer are cut into a square grid (2 mm by default); every cell becomes one cross in the colour that covers most of it. The stair-steps are on purpose: it should look like cross-stitch.
