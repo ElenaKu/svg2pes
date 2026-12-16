@@ -515,7 +515,8 @@ python lettering.py --list                                                  (the
   `fonts/README.md`): scripts (Great Vibes, Allura, Dancing Script, Pacifico, Lobster, Marck
   Script, Sacramento), sans serif (Montserrat, Oswald, Bebas Neue, Fredoka, Comfortaa), serif
   (Playfair Display, Abril Fatface, Cinzel) and handwriting (Caveat, Amatic SC, Patrick Hand).
-  Any other `.ttf` / `.otf` file can be given by its path (on the site: "Font file from this device").
+  Any other `.ttf` / `.otf` file can be given by its path (on the site: "⬆ Upload your font…" next to
+  the font list; the font stays on the device, it is read in the browser).
 - `--text-weight` makes a variable font thinner or bolder (100-900), `--text-align` aligns several
   lines, `--line-gap` and `--letter-space` change the spacing, `--text-color` is the thread colour
   of the colour styles. `\n` starts a new line. Kerning pairs of the font are used. Letters the

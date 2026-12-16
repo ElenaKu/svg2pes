@@ -293,7 +293,10 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
             <input type="color" id="txtColour" value="#1f2a44" aria-label="Thread colour of the letters"></label>
         </div>
         <input type="file" id="txtFontFile" accept=".ttf,.otf,.woff,font/ttf,font/otf,font/woff" hidden>
-        <div class="hint" id="txtFontNote"></div>
+        <div class="row2" style="margin-top:4px">
+          <span class="hint" id="txtFontNote" style="margin:0"></span>
+          <button class="small" type="button" id="txtOwnBtn" title="Use a font from your computer or phone: a TrueType or OpenType file (.ttf, .otf, .woff)">⬆ Upload your font…</button>
+        </div>
         <div id="txtSample" aria-hidden="true"></div>
         <div class="row" id="txtKnobs">
           <label class="lbl" id="txtWeightBox" hidden>Weight <span id="txtWeightVal"></span>

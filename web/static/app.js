@@ -491,7 +491,7 @@ async function showFont() {
     if (+wv.value < w[0] || +wv.value > w[2]) wv.value = w[1];
     $('txtWeightVal').textContent = wv.value;
   }
-  $('txtFontNote').textContent = id === '_own' ? (ownFont ? ownFont.name : 'Choose a font file') : f ? f.note : '';
+  $('txtFontNote').textContent = id === '_own' ? (ownFont ? 'your font: ' + ownFont.name : 'Choose a font file') : f ? f.note : '';
   sampleText();
   let family = null;
   try {
@@ -533,10 +533,16 @@ $('txtFont').addEventListener('change', () => {
 });
 $('txtFontFile').addEventListener('change', () => {
   const f = $('txtFontFile').files[0];
-  if (f) ownFont = f;
-  else if (!ownFont) $('txtFont').value = 'great-vibes';
+  if (f) {
+    ownFont = f;
+    $('txtFont').value = '_own';
+    const o = $('txtFont').querySelector('option[value="_own"]');
+    if (o) o.textContent = 'Your font: ' + f.name;
+  } else if (!ownFont && $('txtFont').value === '_own') $('txtFont').value = 'great-vibes';
+  $('txtFontFile').value = '';            // the same file can be chosen again
   showFont();
 });
+$('txtOwnBtn').addEventListener('click', () => $('txtFontFile').click());
 $('txtFontNote').addEventListener('click', () => { if ($('txtFont').value === '_own') $('txtFontFile').click(); });
 $('txtText').addEventListener('input', sampleText);
 $('txtAlign').addEventListener('change', sampleText);
