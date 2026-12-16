@@ -7,3 +7,6 @@ scipy>=1.10
 numpy>=1.24
 matplotlib>=3.7
 shapely>=2.0
+# PNG/JPG input: the lineart vectorizer (private repo; pip needs git signed in to GitHub).
+# Change the version only by moving to a new tag; lineart main is not used here.
+lineart @ git+https://github.com/ElenaKu/lineart@svg2pes-v1

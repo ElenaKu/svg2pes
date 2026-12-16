@@ -54,7 +54,7 @@ def output_format(args):
 def build_parser():
     """all converter options; the web UI builds its form from this parser"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('input', help='SVG drawing, or a Pattern Maker cross-stitch chart (.xsd), '
+    ap.add_argument('input', help='SVG drawing, or a picture (PNG, JPG: traced to SVG with lineart first), or a Pattern Maker cross-stitch chart (.xsd), '
                     'or a ready-made lace frame: oval, square, rhombus, circle'); ap.add_argument('output', nargs='?', help='default: same name as input, with the extension of --format')
     ap.add_argument('--format', choices=list(pesio.FORMATS), default=None,
                     help='output file format: ' + '; '.join(pesio.FORMATS.values()) +
@@ -173,6 +173,8 @@ def build_parser():
     cfpack.add_arguments(ap)
     import sewingorder
     sewingorder.add_arguments(ap)
+    import picture
+    picture.add_arguments(ap)
     return ap
 
 
@@ -181,7 +183,8 @@ def default_options():
     ap = build_parser()
     return {a.dest: a.default for a in ap._actions
             if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'realistic', 'save_layers', 'format', 'style',
-                              'fit_hoop', 'cf_pack', 'cf_formats', 'cf_title', 'thread_order')}
+                              'fit_hoop', 'cf_pack', 'cf_formats', 'cf_title', 'thread_order',
+                              'upscayl', 'trace_colors', 'retrace')}
 
 
 # output file suffix of each --mode (command line, when no output name is given)
@@ -358,6 +361,8 @@ def parse_args(argv=None):
 
 def main():
     args = parse_args()
+    import picture
+    picture.cli_input(args)      # PNG / JPG: traced to <name>_lineart.svg by lineart first
     import lace
     args.input, shape_tmp = lace.shape_file(args.input)
     if shape_tmp:
@@ -516,5 +521,5 @@ def run_outlines(args, name):
     pesio.print_threads(stats)
 
 
-if __name__ == '__main__':
+if __name__ == '__main__':     # required: lineart (picture input) starts worker processes ("spawn" on Windows)
     main()

@@ -1129,3 +1129,23 @@ def test_coloured_background_of_a_full_picture_is_sewn(tmp_path):
         f = _picture_on_background(tmp_path, paper)
         assert not handfill.background_sewn(f)
         assert len(handfill.fill_groups(f)) == 3
+
+
+def test_picture_input_reuses_a_newer_svg(tmp_path):
+    """a PNG input is traced to <name>_lineart.svg; a traced SVG newer than the picture is used again"""
+    import picture
+    png = tmp_path / 'flower.png'
+    png.write_bytes(b'png')
+    svg = tmp_path / 'flower_lineart.svg'
+    svg.write_text('<svg/>')
+    os.utime(png, (1, 1))
+    assert picture.is_picture(str(png)) and picture.is_picture('A.JPG') and not picture.is_picture('a.svg')
+    assert picture.to_svg(str(png)) == str(svg)
+    assert svg.read_text() == '<svg/>'
+
+
+def test_picture_options_are_command_line_only():
+    import core
+    import svg2pes
+    assert not {'upscayl', 'trace_colors', 'retrace'} & set(svg2pes.default_options())
+    assert not {'upscayl', 'trace_colors', 'retrace'} & {o['name'] for o in core.option_schema()}
