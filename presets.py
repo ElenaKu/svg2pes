@@ -154,7 +154,8 @@ BY_ID = {s['id']: s for s in STYLES}
 DEFAULT = {'svg': 'lines', 'chart': 'chart-cross'}
 # options a style never changes: they belong to the file, the hoop or the shop, not to the look
 KEEP = {'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'hoop', 'threads', 'chart_region', 'chart_erase',
-        'outline_source', 'area_style'}
+        'outline_source', 'area_style',
+        'patch', 'patch_shape', 'patch_color', 'patch_border_color', 'patch_margin', 'patch_border'}
 
 
 def names():

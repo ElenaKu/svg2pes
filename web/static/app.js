@@ -158,8 +158,36 @@ function inputFor1(o) {
   }
   wrap.innerHTML = `<label for="${id}">${o.label}</label>`;
   wrap.appendChild(el);
+  if (PATCH_COLOURS.has(o.name)) colourPicker(wrap, el);
   if (o.hint) wrap.insertAdjacentHTML('beforeend', `<div class="hint">${o.hint}</div>`);
   return wrap;
+}
+
+// the patch's thread colours: a text field (auto / none / #rrggbb) with a colour picker beside it
+const PATCH_COLOURS = new Set(['patch_color', 'patch_border_color']);
+function colourPicker(wrap, el) {
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;gap:8px;align-items:center';
+  const pick = document.createElement('input');
+  pick.type = 'color'; pick.title = 'Pick a thread colour';
+  pick.style.cssText = 'width:44px;height:34px;padding:2px;flex:none';
+  const auto = document.createElement('button');
+  auto.type = 'button'; auto.className = 'small'; auto.textContent = 'auto';
+  el.style.flex = '1';
+  row.append(el, pick, auto);
+  wrap.appendChild(row);
+  const sync = () => { if (/^#[0-9a-f]{6}$/i.test(el.value.trim())) pick.value = el.value.trim(); };
+  pick.addEventListener('input', () => { el.value = pick.value; el.dispatchEvent(new Event('change', { bubbles: true })); });
+  auto.addEventListener('click', () => { el.value = 'auto'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+  el.addEventListener('input', sync); el.addEventListener('change', sync);
+  pick.value = el.id === 'opt_patch_color' ? '#f3ead8' : '#1f2a44';   // what auto usually gives
+  setTimeout(sync, 0);
+}
+// "Make it a patch": its shape and threads are shown only when it is ticked
+function patchFields() {
+  const on = $('opt_patch') && $('opt_patch').checked;
+  for (const n of ['patch_shape', 'patch_color', 'patch_border_color', 'patch_margin', 'patch_border'])
+    if ($('opt_' + n)) $('opt_' + n).closest('.field').style.display = on ? '' : 'none';
 }
 
 function bridgeField(o) {
@@ -211,6 +239,7 @@ function applyMode() {
   if ($('opt_cross_as')) $('opt_cross_as').closest('.field').style.display = 'none';         // set under the result
   if ($('opt_pick_colors')) $('opt_pick_colors').closest('.field').style.display = 'none';   // set by the eyedropper
   pickFields();
+  patchFields();
   chartStyleFields();
   styleNote();
   if ($('moreVar')) moreButton();
@@ -348,8 +377,18 @@ async function initOptions() {
   $('hoopCustom').style.display = $('hoop').value === 'custom' ? 'flex' : 'none';
   $('opt_size').addEventListener('input', () => { sizeTouched = true; chartLayout(); });
   // "several hoopings" and "separate squares" are two ways to sew a big design: one at a time
+  // a patch is sewn in one hooping: ticking it unticks "bigger than the hoop", and the other way round
+  if ($('opt_patch')) $('opt_patch').addEventListener('change', () => {
+    if ($('opt_patch').checked) {
+      const was = hoopings();
+      for (const id of ['opt_hoopings', 'opt_tiles']) if ($(id)) $(id).checked = false;
+      if (was) fitSize();
+    }
+    patchFields();
+  });
   for (const [id, other] of [['opt_hoopings', 'opt_tiles'], ['opt_tiles', 'opt_hoopings']]) if ($(id)) $(id).addEventListener('change', () => {
     if ($(id).checked && $(other)) $(other).checked = false;
+    if ($(id).checked && $('opt_patch')) { $('opt_patch').checked = false; patchFields(); }
     if (!hoopings()) fitSize();
     else if (!chart && $(id).checked) { const [W, H] = hoopField(); $('opt_size').value = Math.round(Math.max(W, H) * 1.8); sizeTouched = true; }
   });
@@ -1245,6 +1284,7 @@ function showStats() {
     [int(s.jumps), 'jumps with trims'],
     [`${fmt(bw)} × ${fmt(bh)}`, 'size, mm'],
     ...(s.crosses ? [[int(s.crosses), `crosses of ${fmt(s.cross_mm)} mm, grid ${s.grid[0]} × ${s.grid[1]}`]] : []),
+    s.travel_mm === undefined ? ['–', 'travel, cm'] :
     s.crosses ? [fmt(s.travel_mm / 10, 0), 'travel between pieces, cm, all of it hidden under crosses']
       : [fmt(s.travel_mm / 10, 0), (result.orderReport ? 'travel, cm (in the order of the conversion)' : `travel, cm (${fmt((s.travel_hidden_mm || 0) / 10, 0)} of it under later colours)`)],
     [`${fmt(s.min_len)} / ${fmt(s.median_len)} / ${fmt(s.max_len)}`, 'stitch min / median / max, mm'],
@@ -1261,6 +1301,8 @@ function showStats() {
     [`≈ ${Math.max(1, Math.round(minutes))} min`, 'sewing time (600 st/min)'],
   ];
   if (s.stops) tiles.push([int(s.stops), 'machine stops (appliqué)']);
+  if (s.patch) tiles.push([`${fmt(s.patch.size_mm[0])} × ${fmt(s.patch.size_mm[1])}`,
+    `patch, mm: ${esc(s.patch.shape)}, background first, border last`]);
   if (s.fillings) tiles.push([int(s.parts), 'parts: ' + Object.entries(s.fillings).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} ${v}`).join(', ')]);
   $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('')
     + threadTable(s.threads);
