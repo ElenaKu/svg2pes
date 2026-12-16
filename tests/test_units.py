@@ -1129,3 +1129,20 @@ def test_coloured_background_of_a_full_picture_is_sewn(tmp_path):
         f = _picture_on_background(tmp_path, paper)
         assert not handfill.background_sewn(f)
         assert len(handfill.fill_groups(f)) == 3
+
+
+def test_patch_any_design():
+    """--patch: background first, the design, the border last; the whole patch has --size"""
+    import io
+    import pyembroidery as pe
+    import svg2pes
+    path = os.path.join(os.path.dirname(__file__), 'fixtures', 'flower_layers.svg')
+    for shape in ('outline', 'circle'):
+        res = svg2pes.convert(path, patch=True, patch_shape=shape, size=60)
+        p = res['stats']['patch']
+        assert max(p['size_mm']) <= 60.3
+        pat = pe.read_pes(io.BytesIO(res['pes']))
+        assert pat.threadlist[0].hex_color().lower() == p['background']
+        assert pat.threadlist[-1].hex_color().lower() == p['border'].lower()
+        assert len(res['thread_idx']) == len(res['stitch_pts'])
+        assert max(res['thread_idx']) < len(res['palette'])

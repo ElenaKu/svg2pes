@@ -497,6 +497,25 @@ edge of the design is framed with big and small star-stitch pearls in turn.
     python svg2pes.py rhombus --outline-color "#c9bda4"     # ready-made frame, no SVG needed
     python svg2pes.py flower.svg --mode lace --lace-angle 60 --pearl-pattern even
 
+## Patches (`--patch`, "Make it a patch" tick on the site)
+
+Any design, in any style (and `.xsd` charts too), becomes an embroidered patch: a tatami
+background (with underlay) is sewn first, then the design, then a 3 mm satin border round it that
+covers the cut edge. The background is left out under the parts the design already covers
+densely (fills, crosses, satin), so the patch stays soft. Walks between background blocks go along
+the edge, under the border or the design, so no travel line shows and no trims are added.
+
+    python svg2pes.py drawing.svg --style painted --patch --patch-shape circle
+
+- `--patch-shape`: `outline` (follows the design, rounded corners; default), `circle`, `oval`, `rectangle`.
+- `--patch-color`: background thread `#rrggbb`; `auto` = cream under a dark design, navy under a light one;
+  `none` = no stitched background (twill patch).
+- `--patch-border-color`: `auto` = the darkest thread of the design. When it is the design's last thread,
+  the border follows without a thread change.
+- `--patch-margin` (2.5 mm) and `--patch-border` (3 mm).
+- `--size` is the size of the whole patch, border included: the design is made smaller to fit.
+- A patch is sewn in one hooping (not with `--hoopings` / `--tiles`). Code: `patch.py`.
+
 ## Designs bigger than the hoop (`--hoopings`)
 
 A design larger than the hoop is cut into parts, one PES file per hooping, plus a printable plan
