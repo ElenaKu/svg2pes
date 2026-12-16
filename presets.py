@@ -10,7 +10,8 @@ option given by hand wins over the style. So
 
 are the same as writing all of the style's options out.
 
-Each style says what input it is for: 'svg' (a drawing) or 'chart' (a .xsd cross-stitch chart).
+Each style says what input it is for: 'svg' (a drawing), 'chart' (a .xsd cross-stitch chart)
+or 'text' (lettering from the text panel / --text; text can take every drawing style too).
 
     python presets.py        lists the styles and their options
 """
@@ -35,7 +36,21 @@ SKETCH = dict(mode='both', clean_svg=True, colors=5, hand_style='hatch', spacing
 BOTANICAL = dict(mode='botanical', colors=6, stitch=2.5, min_stitch=0.6, min_drop=0.6, simplify=0.1, tol=0.05,
                  bridge=1.5, min_piece=1.5, max_trims=20, tie_len=1.0, drop_short=0.6)
 
+# lettering (the text panel / --text): words are joined inside, a trim between words
+TEXT = dict(mode='outlines', bridge=3.0)
+
 STYLES = [
+    dict(id='text-satin', kind='text', name='Satin letters',
+         about='Classic machine lettering: the letters filled with satin (wide strokes with tatami), '
+               'hairlines of script fonts as running stitch; a trim between words.',
+         options=dict(TEXT, fill='auto')),
+    dict(id='text-outline', kind='text', name='Outlined letters',
+         about='Running stitch round every letter, sewn twice so the outline is bold; a trim between words.',
+         options=dict(TEXT, passes=2)),
+    dict(id='text-line', kind='text', name='One line through the letters',
+         about='A single smooth running-stitch line along the middle of every stroke, like handwriting '
+               'with a pen. Best with thin script fonts (Sacramento, Allura, Great Vibes).',
+         options=dict(TEXT, blob_width=6.0, line_curve=True, stitch=2.0, min_stitch=0.8)),
     dict(id='lines', kind='svg', name='Line drawing',
          about='Running stitch along the black lines, no jumps. Light and quick, like a pen drawing.',
          options=dict(mode='outlines')),
@@ -151,7 +166,7 @@ STYLES = [
          options=dict(mode='cross', chart_style='stem')),
 ]
 BY_ID = {s['id']: s for s in STYLES}
-DEFAULT = {'svg': 'lines', 'chart': 'chart-cross'}
+DEFAULT = {'svg': 'lines', 'chart': 'chart-cross', 'text': 'text-satin'}
 # options a style never changes: they belong to the file, the hoop or the shop, not to the look
 KEEP = {'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'hoop', 'threads', 'chart_region', 'chart_erase',
         'outline_source', 'area_style'}
@@ -170,7 +185,7 @@ def options(style):
 
 def help_text():
     return ('ready-made style, a tested set of options; options given by hand win over it: '
-            + '; '.join(f'{s["id"]} = {s["name"].lower()}' + (' (.xsd charts)' if s['kind'] == 'chart' else '')
+            + '; '.join(f'{s["id"]} = {s["name"].lower()}' + (' (.xsd charts)' if s['kind'] == 'chart' else ' (text)' if s['kind'] == 'text' else '')
                         for s in STYLES))
 
 

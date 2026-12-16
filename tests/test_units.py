@@ -1129,3 +1129,51 @@ def test_coloured_background_of_a_full_picture_is_sewn(tmp_path):
         f = _picture_on_background(tmp_path, paper)
         assert not handfill.background_sewn(f)
         assert len(handfill.fill_groups(f)) == 3
+
+
+# ---------------------------------------------------------------- lettering (text in a font)
+def test_font_list_is_up_to_date_and_every_font_reads():
+    """fonts/fonts.json (the site's font list) matches lettering.FONTS; every font has a licence"""
+    import json
+    import lettering
+    listed = json.load(open(os.path.join(lettering.FONT_DIR, 'fonts.json'), encoding='utf-8'))
+    assert listed == json.loads(json.dumps(lettering.font_list()))
+    for fid, (file, *_r) in lettering.FONTS.items():
+        assert os.path.exists(os.path.join(lettering.FONT_DIR, file)), fid
+        lic = 'OFL_' + os.path.splitext(file)[0].split('-')[0].split('[')[0].lower() + '.txt'
+        assert os.path.exists(os.path.join(lettering.FONT_DIR, lic)), lic
+
+
+def test_text_becomes_letter_shapes_in_both_layers():
+    import re
+    import lettering
+    svg, notes = lettering.text_svg('Ab\nc', font='montserrat', weight=700, colour='#aa2233')
+    assert notes == [] and 'data-svg2pes="lettering"' in svg
+    fills = re.search(r'id="fills"[^>]*>(.*?)</g>', svg).group(1)
+    outl = re.search(r'id="outlines"[^>]*>(.*?)</g>', svg).group(1)
+    assert fills == outl and fills.count('<path') == 3 and 'fill="#aa2233"' in svg
+    # kerning pairs are read (AV closer than A then V apart)
+    kern = lettering._kerning(lettering._open('montserrat'))
+    assert kern('A', 'V') < 0
+
+
+def test_letters_the_font_lacks_are_named():
+    import pytest
+    import lettering
+    svg, notes = lettering.text_svg('Hi ж', font='allura')
+    assert notes and 'ж' in notes[0]
+    with pytest.raises(lettering.LetteringError):
+        lettering.text_svg('жжж', font='allura')
+    with pytest.raises(lettering.LetteringError):
+        lettering.text_svg('   ', font='allura')
+
+
+def test_text_converts_with_the_lettering_styles(tmp_path):
+    import presets
+    import svg2pes
+    import lettering
+    p = tmp_path / 'love.svg'
+    lettering.write_svg(str(p), 'Love', font='pacifico')
+    for sid in ('text-satin', 'text-line'):
+        st = svg2pes.convert(str(p), **presets.options(sid))['stats']
+        assert st['stitches'] > 100 and st['trims'] <= 10, sid

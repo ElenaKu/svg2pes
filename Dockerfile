@@ -11,6 +11,7 @@ RUN pip install --no-cache-dir -r web/requirements.txt
 
 COPY *.py ./
 COPY web/ web/
+COPY fonts/ fonts/
 
 RUN useradd --create-home --uid 1000 app
 USER app

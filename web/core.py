@@ -37,6 +37,7 @@ import cfpack  # noqa: E402
 import parts  # noqa: E402
 import cleanup  # noqa: E402
 import threads as threadlib  # noqa: E402
+import lettering  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'size_mm_hoopings': 600.0, 'ppmm': 30.0}
 
@@ -54,6 +55,7 @@ HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview'
           'cf_pack', 'cf_formats', 'cf_title',   # the page has its own Creative Fabrica pack panel
           'thread_order',   # the page changes the sewing order of the result (reorder)
           'bs_tone',   # a picture on the computer: command line only
+          'text', 'font', 'text_weight', 'text_align', 'line_gap', 'letter_space', 'text_color',   # the page's Text panel
           'fit_jobs',   # processes: command line only (the page runs one Python)
           'style'}  # the page sets a style's options itself (style cards, presets.py)
 # shown at the top of the form under the style cards, in this order: what every style needs
@@ -691,6 +693,43 @@ def group_parts(path):
     if n == 0:
         raise UserError(422, 'No parts found in this drawing')
     return {'svg': text, 'parts': n, 'notes': notes}
+
+
+def make_text(req, font_data=None):
+    """text written in a font, as an SVG drawing to embroider (lettering.py).
+    req {text, font (id of lettering.FONTS), weight, align, line_gap, letter_space, colour};
+    font_data: the bytes of the user's own font file, used instead of req font.
+    Returns {svg (text), notes}"""
+    def num(k, lo, hi, default):
+        v = req.get(k)
+        if v in (None, ''):
+            return default
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            raise UserError(422, f'{k} must be a number')
+        if not lo <= v <= hi:
+            raise UserError(422, f'{k} must be between {lo:g} and {hi:g}')
+        return v
+    text = req.get('text')
+    if not isinstance(text, str):
+        raise UserError(422, 'Write some text first')
+    if font_data is not None and len(font_data) > 30 * 1024 * 1024:
+        raise UserError(422, 'The font file is larger than 30 MB')
+    font = font_data if font_data else str(req.get('font') or lettering.DEFAULT_FONT)
+    if not font_data and font not in lettering.FONTS:
+        raise UserError(422, f'Unknown font "{font}"')
+    try:
+        svg, notes = lettering.text_svg(text, font=font, weight=num('weight', 1, 1000, None),
+                                        align=str(req.get('align') or 'center'),
+                                        line_gap=num('line_gap', 0.3, 4, 1.0),
+                                        letter_space=num('letter_space', -50, 200, 0.0),
+                                        colour=str(req.get('colour') or '#000000'))
+    except lettering.LetteringError as e:
+        raise UserError(422, str(e))
+    except Exception as e:  # noqa: BLE001 - a broken font file
+        raise UserError(422, f'Could not write the text with this font: {type(e).__name__}: {e}')
+    return {'svg': svg, 'notes': notes}
 
 
 def clean_svg(path, req):

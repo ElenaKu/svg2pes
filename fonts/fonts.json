@@ -1,0 +1,178 @@
+[
+{
+"id": "great-vibes",
+"file": "GreatVibes-Regular.ttf",
+"name": "Great Vibes",
+"kind": "script",
+"note": "flowing wedding script",
+"weight": null
+},
+{
+"id": "allura",
+"file": "Allura-Regular.ttf",
+"name": "Allura",
+"kind": "script",
+"note": "light elegant script",
+"weight": null
+},
+{
+"id": "dancing-script",
+"file": "DancingScript[wght].ttf",
+"name": "Dancing Script",
+"kind": "script",
+"note": "lively script",
+"weight": [
+400.0,
+400.0,
+700.0
+]
+},
+{
+"id": "pacifico",
+"file": "Pacifico-Regular.ttf",
+"name": "Pacifico",
+"kind": "script",
+"note": "round bold script, good in satin",
+"weight": null
+},
+{
+"id": "lobster",
+"file": "Lobster-Regular.ttf",
+"name": "Lobster",
+"kind": "script",
+"note": "bold retro script",
+"weight": null
+},
+{
+"id": "marck-script",
+"file": "MarckScript-Regular.ttf",
+"name": "Marck Script",
+"kind": "script",
+"note": "handwritten script",
+"weight": null
+},
+{
+"id": "sacramento",
+"file": "Sacramento-Regular.ttf",
+"name": "Sacramento",
+"kind": "script",
+"note": "thin monoline script: one running line",
+"weight": null
+},
+{
+"id": "montserrat",
+"file": "Montserrat[wght].ttf",
+"name": "Montserrat",
+"kind": "sans",
+"note": "clean geometric letters",
+"weight": [
+100.0,
+100.0,
+900.0
+]
+},
+{
+"id": "oswald",
+"file": "Oswald[wght].ttf",
+"name": "Oswald",
+"kind": "sans",
+"note": "tall narrow letters",
+"weight": [
+200.0,
+400.0,
+700.0
+]
+},
+{
+"id": "bebas-neue",
+"file": "BebasNeue-Regular.ttf",
+"name": "Bebas Neue",
+"kind": "sans",
+"note": "tall capitals only",
+"weight": null
+},
+{
+"id": "fredoka",
+"file": "Fredoka[wdth,wght].ttf",
+"name": "Fredoka",
+"kind": "sans",
+"note": "soft rounded letters",
+"weight": [
+300.0,
+300.0,
+700.0
+]
+},
+{
+"id": "comfortaa",
+"file": "Comfortaa[wght].ttf",
+"name": "Comfortaa",
+"kind": "sans",
+"note": "rounded open letters",
+"weight": [
+300.0,
+400.0,
+700.0
+]
+},
+{
+"id": "playfair-display",
+"file": "PlayfairDisplay[wght].ttf",
+"name": "Playfair Display",
+"kind": "serif",
+"note": "classic high-contrast serif",
+"weight": [
+400.0,
+400.0,
+900.0
+]
+},
+{
+"id": "abril-fatface",
+"file": "AbrilFatface-Regular.ttf",
+"name": "Abril Fatface",
+"kind": "serif",
+"note": "heavy display serif, good in satin",
+"weight": null
+},
+{
+"id": "cinzel",
+"file": "Cinzel[wght].ttf",
+"name": "Cinzel",
+"kind": "serif",
+"note": "Roman capitals",
+"weight": [
+400.0,
+400.0,
+900.0
+]
+},
+{
+"id": "caveat",
+"file": "Caveat[wght].ttf",
+"name": "Caveat",
+"kind": "hand",
+"note": "quick handwriting",
+"weight": [
+400.0,
+400.0,
+700.0
+]
+},
+{
+"id": "amatic-sc",
+"file": "AmaticSC-Bold.ttf",
+"name": "Amatic SC",
+"kind": "hand",
+"note": "narrow hand-drawn capitals",
+"weight": null
+},
+{
+"id": "patrick-hand",
+"file": "PatrickHand-Regular.ttf",
+"name": "Patrick Hand",
+"kind": "hand",
+"note": "friendly handwriting",
+"weight": null
+}
+]
