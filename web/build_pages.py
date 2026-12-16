@@ -117,7 +117,9 @@ def main(out):
     shutil.copy(os.path.join(ROOT, 'web/static/realistic.js'), static)
     shutil.copy(os.path.join(ROOT, 'web/static/app.js'), static)
     with open(os.path.join(static, 'config.js'), 'w') as f:
-        f.write("window.SVG2PES = { backend: 'browser', py: 'py/', static: 'static/' };\n")
+        # TRACE_URL repository variable: the picture tracing server (trace_server/README.md); unset = SVG only
+        trace = os.environ.get('TRACE_URL', '').strip()
+        f.write("window.SVG2PES = { backend: 'browser', py: 'py/', static: 'static/', trace: %s };\n" % json.dumps(trace))
     for src in SOURCES:
         dst = os.path.join(out, 'py', src)
         os.makedirs(os.path.dirname(dst), exist_ok=True)

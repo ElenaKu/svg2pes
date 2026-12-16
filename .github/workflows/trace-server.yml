@@ -1,0 +1,28 @@
+# Copies trace_server/ to the Hugging Face Space that traces pictures for the website (trace_server/README.md).
+# Needs the repository secret HF_TOKEN and variable TRACE_SPACE (user/space); without them it does nothing.
+name: Tracing server
+on:
+  push:
+    branches: [main]
+    paths: ['trace_server/**']
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    if: vars.TRACE_SPACE != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install huggingface_hub
+      - name: Upload to the Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          TRACE_SPACE: ${{ vars.TRACE_SPACE }}
+        run: |
+          python - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+          HfApi(token=os.environ['HF_TOKEN']).upload_folder(
+              repo_id=os.environ['TRACE_SPACE'], repo_type='space', folder_path='trace_server',
+              commit_message='svg2pes ' + os.environ.get('GITHUB_SHA', '')[:7])
+          PY

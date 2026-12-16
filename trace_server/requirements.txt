@@ -1,0 +1,10 @@
+fastapi>=0.110
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+# lineart's own dependencies (lineart itself is installed by start.sh)
+opencv-python-headless
+numpy
+scipy
+scikit-image
+numba
+threadpoolctl
