@@ -14,8 +14,7 @@ let pickedColours = [];       // thread colours picked with the eyedropper ['#rr
 // 'server': FastAPI (web/app.py). 'browser': the same Python converter in Pyodide,
 // in a Web Worker (static/worker.js); used on GitHub Pages, where there is no server.
 // static/config.js sets window.SVG2PES; ?backend=browser&py=...&static=... override it.
-// trace: the picture tracing server (trace_server/, a Hugging Face Space) for PNG/JPG input; '' = none
-const CFG = Object.assign({ backend: 'server', py: 'py/', static: 'static/', trace: '' }, window.SVG2PES || {});
+const CFG = Object.assign({ backend: 'server', py: 'py/', static: 'static/' }, window.SVG2PES || {});
 for (const [k, v] of new URLSearchParams(location.search)) if (k in CFG) CFG[k] = v;
 const BROWSER = CFG.backend === 'browser';
 document.head.appendChild(Object.assign(document.createElement('script'), { src: CFG.static + 'editor.js' }));
@@ -440,69 +439,14 @@ document.querySelectorAll('#shapes button').forEach(b => b.addEventListener('cli
   pick(new File([svg], b.dataset.shape + '.svg', { type: 'image/svg+xml' }));
 }));
 
-// a picture (PNG, JPG, WEBP, BMP, TIFF) is traced into a layered SVG by the lineart vectorizer on
-// the tracing server (trace_server/); the SVG it sends back is then opened like any SVG
-function isPicture(h) {
-  const s = String.fromCharCode(...h.slice(0, 4));
-  return s === '\x89PNG' || (h[0] === 0xff && h[1] === 0xd8 && h[2] === 0xff) ||
-         (s === 'RIFF' && String.fromCharCode(...h.slice(8, 12)) === 'WEBP') ||
-         s.slice(0, 2) === 'BM' || s === 'II*\x00' || s === 'MM\x00*';
-}
-let traceRun = 0;
-if (CFG.trace) $('dropHint').textContent += '. Pictures (PNG, JPG) are traced into an SVG drawing first.';
-function tracePicture(f) {
-  const name = esc(f.name);
-  if (!CFG.trace) {
-    setMsgs([['err', `“${name}” is a picture. This site converts SVG drawings: trace the picture into an SVG first ` +
-                     '(for example with <code>py svg2pes.py picture.png</code> on a computer), then open the SVG here.']]);
-    return;
-  }
-  setMsgs([['warn', `“${name}” is a picture. To embroider it, it is first traced into an SVG drawing on our tracing ` +
-            'server: the picture is uploaded there, deleted as soon as it is traced, and the SVG is deleted an hour later. ' +
-            'It takes a few minutes. <button type="button" class="small" id="traceGo">Trace the picture</button>']]);
-  $('traceGo').onclick = () => traceUpload(f);
-}
-async function traceUpload(f) {
-  const run = ++traceRun, base = CFG.trace.replace(/\/+$/, ''), name = esc(f.name);
-  const say = (c, t) => { if (run === traceRun) setMsgs([[c, t]]); };
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const t0 = Date.now(), mins = () => Math.floor((Date.now() - t0) / 60000) + ':' + String(Math.floor((Date.now() - t0) / 1000) % 60).padStart(2, '0');
-  try {
-    say('ok', `Uploading “${name}” to the tracing server…`);
-    const fd = new FormData(); fd.append('file', f, f.name);
-    let r = await fetch(base + '/trace', { method: 'POST', body: fd });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `server answered ${r.status}`);
-    const { id } = await r.json();
-    for (;;) {
-      await sleep(3000);
-      if (run !== traceRun) return;
-      r = await fetch(`${base}/trace/${id}`);
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `server answered ${r.status}`);
-      const j = await r.json();
-      if (j.state === 'error') throw new Error(j.error || 'the picture could not be traced');
-      if (j.state === 'done') break;
-      say('ok', j.state === 'queued'
-        ? `Tracing “${name}”: waiting for ${j.ahead + 1} other picture${j.ahead ? 's' : ''} to finish… (${mins()})`
-        : `Tracing “${name}”${j.total ? ` (step ${j.step} of ${j.total})` : ''}: ${esc(j.stage || 'starting')}… (${mins()}). Keep this page open.`);
-    }
-    const svg = await (await fetch(`${base}/trace/${id}/svg`)).text();
-    if (run !== traceRun) return;
-    await pick(new File([svg], f.name.replace(/\.[^.]*$/, '') + '_lineart.svg', { type: 'image/svg+xml' }));
-  } catch (e) {
-    say('err', `Tracing “${name}” failed: ${esc(String(e.message || e))}. ` +
-               'The tracing server may be asleep or busy: try again in a minute.');
-  }
-}
-
 async function pick(f) {
   let head = new Uint8Array(0);
   try { head = new Uint8Array(await f.slice(0, 65536).arrayBuffer()); } catch (e) { /* unreadable: inspect reports it */ }
   f._chart = head[0] === 0x10 && head[1] === 0x05;
   // a PES embroidery file (by its first bytes: phones may drop the ending) is opened in the viewer
   f._pes = String.fromCharCode(...head.slice(0, 4)) === '#PES';
-  if (isPicture(head)) return tracePicture(f);
   if (!f._chart && !f._pes && head.length && !new TextDecoder('utf-8', { fatal: false }).decode(head).includes('<svg')) {
-    setMsgs([['err', `“${esc(f.name)}” is not an SVG drawing, a picture (PNG, JPG), an XSD cross-stitch chart or a PES embroidery file. Choose an .svg, .png, .jpg, .xsd or .pes file.`]]);
+    setMsgs([['err', `“${esc(f.name)}” is not an SVG drawing, an XSD cross-stitch chart or a PES embroidery file. Choose an .svg, .xsd or .pes file.`]]);
     return;
   }
   file = f; result = null; crossAs = {}; crossPick = null; showColours(); allButton(); packButton(); varReset();

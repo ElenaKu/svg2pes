@@ -255,12 +255,8 @@ pictures are enlarged with Lanczos. `--trace-colors N` sets the number of fill c
 lineart is installed by `pip install -r requirements.txt` from a fixed tag (`svg2pes-v1`); to update it, change the
 tag in requirements.txt (lineart `main` is not used). The repo is private, so pip needs git signed in to GitHub.
 lineart starts worker processes: a script that calls `picture.vectorize()` / `lineart.vectorize()` must keep its
-entry point under `if __name__ == "__main__":`, or on Windows it starts itself over and over.
-
-On the website a picture is traced on a small server (lineart does not run in the browser): the page asks before
-uploading it, shows the tracing steps, then opens the SVG. The server is `trace_server/`, a free Hugging Face Space;
-setting it up is described in [trace_server/README.md](trace_server/README.md). Without it (`TRACE_URL` not set)
-the site asks for an SVG instead.
+entry point under `if __name__ == "__main__":`, or on Windows it starts itself over and over. The website takes SVG
+only (lineart does not run in the browser).
 
 ## SVGs without the standard layers
 

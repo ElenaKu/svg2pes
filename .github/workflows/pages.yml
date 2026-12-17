@@ -31,8 +31,6 @@ jobs:
         env:
           # optional repository variable; when unset, build_pages.py uses its own default
           GOATCOUNTER_CODE: ${{ vars.GOATCOUNTER_CODE }}
-          # optional: the picture tracing server (trace_server/README.md); unset = the site takes SVG only
-          TRACE_URL: ${{ vars.TRACE_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
