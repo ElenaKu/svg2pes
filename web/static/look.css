@@ -102,12 +102,12 @@ html[data-look="steps"] #allGrid button, html[data-look="steps"] #varGrid button
 /* ---------- Candy (Dec 2026): lavender colours, bold ink outlines, hard shadows ----------
    :root[data-look] outweighs index.html's dark-scheme :root rule, so Candy stays light. */
 :root[data-look="candy"] {
-  --bg: #faf7ff; --panel: #ffffff; --ink: #2a1f3d; --muted: #6c5f76; --line: #2a1f33;
-  --accent: #7b4fd6; --accent-ink: #ffffff; --ok: #1d7a55; --warn: #9a5b00; --err: #c62828;
+  --bg: #fbfafd; --panel: #ffffff; --ink: #2f2a3d; --muted: #6c5f76; --line: #2a1f33;
+  --accent: #8b78bf; --accent-ink: #ffffff; --ok: #1d7a55; --warn: #9a5b00; --err: #c62828;
   --canvas: #fffdf9; --field: #ffffff;
   /* the lavender family: orchid, lavender, pale lavender, wisteria, mauve, periwinkle */
-  --pink: #efd9fb; --mint: #d6ccff; --lemon: #e9e1ff; --lilac: #d4c4f7; --orange: #f6e1f5; --sky: #d9e2ff;
-  --marker: #b99cf2;
+  --pink: #f2eaf7; --mint: #e7e2f7; --lemon: #f1edfa; --lilac: #e3dcf3; --orange: #f5eef5; --sky: #e8ebf8;
+  --marker: #d3c6ef;
   --pop: 3px solid var(--ink); --shadow: 5px 5px 0 var(--ink);
   --display: "Cooper Black", "Recoleta", "Fraunces", "Iowan Old Style", Georgia, serif;
   color-scheme: light;
