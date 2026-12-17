@@ -51,7 +51,7 @@ class UserError(Exception):
 
 
 # options that are internal to the CLI and never shown in the form
-HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'realistic', 'save_layers', 'format',
+HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'preview_plain', 'realistic', 'save_layers', 'format',
           'hoop', 'fit_hoop',   # the hoop comes from the page's hoop picker; fit_hoop is CLI only
           'cf_pack', 'cf_formats', 'cf_title',   # the page has its own Creative Fabrica pack panel
           'thread_order',   # the page changes the sewing order of the result (reorder)
@@ -72,7 +72,10 @@ CHOICE_LABELS = {
     'threads': {'design': 'design colours (no brand)',
                 'madeira-polyneon': 'Madeira Polyneon 40 (polyester)',
                 'madeira-rayon': 'Madeira Classic Rayon 40',
-                'floriani': 'Floriani Polyester'},
+                'floriani': 'Floriani Polyester',
+                'brother': 'Brother Embroidery Thread',
+                'isacord': 'Isacord Polyester 40',
+                'dmc': 'DMC embroidery floss (hand-embroidery numbers)'},
     'chart_style': {'cross': 'machine cross-stitch, one cross per cell',
                     'satin': 'satin and tatami: dense machine fill, thin lines as narrow satin',
                     'stem': 'stem stitch and a light sparse fill, like hand embroidery'},

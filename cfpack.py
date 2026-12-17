@@ -210,6 +210,8 @@ def pes_info(pes):
     seg = np.array(seg) if seg else np.array([0.0])
     # thread colours, not counting the same colour sewn again later
     unique = len({t['hex'] for t in threads if t['stitches']})
+    import qc
+    trims = qc.measure(pat)['trims']        # cuts inside the colours (not the ones of a thread change)
     return dict(w=(x1 - x0) / 10.0, h=(y1 - y0) / 10.0, stitches=sum(per_col.values()),
                 threads=threads, colours=unique, stops=ncol, trims=trims, changes=changes,
                 min_len=float(seg.min()), max_len=float(seg.max()), blocks=blocks)
@@ -894,3 +896,45 @@ def set_listing_text(title, entries, formats):
         lines.append(f'- {e["label"]}{" (" + e["style_name"] + ")" if e["style_name"] else ""}: '
                      f'{s["colours"]} colours, {s["stitches"]:,} stitches in the biggest size')
     return re.sub(r'Included: [^\r]*', lambda m: '\r\n'.join(lines), text, count=1)
+
+
+# ----------------------------------------------------------------------------
+# one design for a buyer: every format, the colour chart and a preview in one ZIP
+# ----------------------------------------------------------------------------
+def file_stem(name, hoop=None, fabric=None):
+    """a clean file name for buyers: '006 Romeo Balcony', '4x4' -> '006_Romeo_Balcony_4x4'"""
+    stem = re.sub(r'[^A-Za-z0-9]+', '_', name).strip('_') or 'design'
+    if fabric and str(fabric).lower() not in ('light', ''):
+        stem += '_' + ('dark_fabric' if str(fabric).lower() == 'dark' else 'fabric_' + str(fabric).lstrip('#'))
+    return stem + (f'_{hoop_tag(hoop)}' if hoop else '')
+
+
+def listing_preview(pes, fabric=FABRIC, px_per_mm=12):
+    """the stitched design drawn from the stitch data, on fabric, no text: PNG bytes"""
+    info = pes_info(pes)
+    art = draw_design(info, px_per_mm, pes, fabric)
+    pad = int(round(4 * px_per_mm))
+    img = Image.new('RGB', (art.width + 2 * pad, art.height + 2 * pad), tuple(fabric))
+    img.paste(art, (pad, pad), art)
+    buf = io.BytesIO()
+    img.save(buf, 'PNG')
+    return buf.getvalue()
+
+
+def design_zip(pes, name, hoop, formats=None, fabric=FABRIC, fabric_name=None):
+    """ZIP bytes for one design in one hoop, as a buyer gets it: the design in every format of
+    formats (default all, pesio.FORMATS) with the design name in the files, <stem>_colour_chart.pdf
+    (size in mm and inches, total stitches, hoop, colour order with thread numbers and stitches
+    per colour) and <stem>_preview.png (drawn from the stitches, on the fabric). File names are
+    clean: the design name and the hoop, no seed or variant tags."""
+    formats = [f.lower() for f in (formats or list(pesio.FORMATS))]
+    stem = file_stem(name, hoop, fabric_name)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+        named = pesio.export(pes, 'pes', name=name)
+        for fmt in formats:
+            z.writestr(f'{stem}.{fmt}', pesio.export(named, fmt))
+        size = dict(hoop=hoop, file=stem, info=pes_info(named), pes=named)
+        z.writestr(f'{stem}_colour_chart.pdf', sewing_pdf(name, [size], formats))
+        z.writestr(f'{stem}_preview.png', listing_preview(named, fabric))
+    return buf.getvalue()

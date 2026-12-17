@@ -1273,8 +1273,9 @@ def build(args):
 # 6. preview
 # ----------------------------------------------------------------------------
 def preview(stitch_pts, thread_idx, palette_hex, shape, ppmm, path, scale=14, title=None,
-            fabric=None):
-    """thread-like preview: every stitch drawn as an antialiased 0.35 mm line"""
+            fabric=None, crop_mm=None):
+    """thread-like preview: every stitch drawn as an antialiased 0.35 mm line.
+    crop_mm: cut the picture to the stitches with this margin of fabric, mm (None = the whole frame)"""
     import cv2
     from PIL import Image, ImageDraw
     h, w = shape
@@ -1294,6 +1295,11 @@ def preview(stitch_pts, thread_idx, palette_hex, shape, ppmm, path, scale=14, ti
             cv2.line(img, prev, p, dark, thick, cv2.LINE_AA, sh)
             cv2.line(img, prev, p, c, max(1, thick - 2), cv2.LINE_AA, sh)
         prev = p
+    if crop_mm is not None:
+        ys, xs = np.nonzero((img != np.array(fabric[::-1], np.uint8)).any(-1))
+        if len(xs):
+            m = int(round(crop_mm * s))
+            img = img[max(0, ys.min() - m):ys.max() + m + 1, max(0, xs.min() - m):xs.max() + m + 1]
     im = Image.fromarray(img[:, :, ::-1])
     if title:
         pad = 40
