@@ -220,7 +220,6 @@ def _cut(p, cl, a, b):
 def split_by_colour(G, colour_at, k):
     """{label: MultiGraph} - the edges of G cut where the colour along them changes"""
     parts = {c: nx.MultiGraph() for c in range(k)}
-    nid = [0]
 
     def node_at(xy, cache):
         key = (round(float(xy[0]), 4), round(float(xy[1]), 4))

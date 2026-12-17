@@ -345,7 +345,7 @@ def parse_picked(text):
 
 def configure_from(opts):
     """--pick-colors from an options dict or argparse namespace"""
-    get = opts.get if isinstance(opts, dict) else (lambda k, d=None: getattr(opts, k, d))
+    get = common.option_getter(opts)
     global PICKED
     PICKED = parse_picked(get('pick_colors', ''))
 
@@ -1401,10 +1401,7 @@ def convert(svg_path, **options):
     stitch_pts, thread_idx, palette, mask, rgb)"""
     opts, args = svg2pes.mode_args(svg_path, options)
     pat, sp, ti, stats, mask, rgb = _build_any(args)
-    data = pesio.pes_bytes(pat, stats, opts['threads'])
-    return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti,
-                palette=[p['hex'] for p in stats['palette']], mask=mask, rgb=rgb,
-                ppmm=min(float(opts['ppmm']), 12.0))
+    return pesio.mode_result(pat, stats, opts['threads'], sp, ti, mask, rgb, min(float(opts['ppmm']), 12.0))
 
 
 def run_cli(args):
@@ -1427,18 +1424,14 @@ def run_cli(args):
     pesio.print_threads(stats)
     if args.preview:
         ppmm = min(float(args.ppmm), 12.0)
-        preview(sp, ti, pal, mask.shape, ppmm, args.preview, fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
+        preview(sp, ti, pal, mask.shape, ppmm, args.preview, fabric=common.preview_fabric(args),
                 title=f"{os.path.basename(args.output)}: {stats['stitches']} st, "
                       f"{stats['colors']} colours, {stats['jumps']} trims")
         print(f"preview {args.preview}")
 
 
 def main():
-    ap = svg2pes.build_parser()
-    ap.description = __doc__
-    args = ap.parse_args()
-    args.mode = 'handfill'
-    run_cli(args)
+    svg2pes.module_main('handfill', __doc__)
 
 
 if __name__ == '__main__':

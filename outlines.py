@@ -326,7 +326,6 @@ def stitches_for(p, Lmax, Lmin, tol, corner_deg):
     sd = np.linspace(0, L, m)
     q = interp(p, cl, sd)
     w = max(1, int(round(0.5 / (L / (m - 1)))))
-    hd = np.arctan2(*(np.roll(q, -1, 0) - q)[:-1].T[::-1])
     cuts = [0]
     if m > 2 * w + 2:
         ang = np.zeros(m)

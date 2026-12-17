@@ -88,6 +88,16 @@ LIGHT_FABRIC = (246, 243, 236)    # preview background, light fabric
 DARK_FABRIC = (43, 45, 51)        # preview background for --fabric dark (charcoal)
 
 
+def preview_fabric(args):
+    """the preview background of a command-line run (its --fabric)"""
+    return fabric_rgb(getattr(args, 'fabric', 'light'))
+
+
+def option_getter(opts):
+    """get(name, default) for an options dict or an argparse namespace"""
+    return opts.get if isinstance(opts, dict) else (lambda k, d=None: getattr(opts, k, d))
+
+
 def fabric_rgb(fabric):
     """--fabric as the (r, g, b) of the preview background: light, dark (charcoal) or its own colour"""
     f = str(fabric or 'light').strip().lower()
@@ -110,3 +120,11 @@ def outline_for_fabric(colour, fabric):
     except (ValueError, TypeError):
         return colour
     return CREAM if dark else colour
+
+
+def paint_labels(labels, palette):
+    """colour picture (H, W, 3) uint8 of a label map: label i in palette[i], -1 (fabric) white"""
+    rgb = np.full(labels.shape + (3,), 255, np.uint8)
+    for c in range(len(palette)):
+        rgb[labels == c] = palette[c]
+    return rgb

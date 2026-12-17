@@ -1271,3 +1271,27 @@ def test_patch_fabric_and_back():
     assert res['stats']['stops'] == 3
     hooped = svg2pes.convert(path, patch=True, patch_base='hooped', size=60)
     assert hooped['stats']['patch']['background'] is None
+
+
+def test_mode_table_and_option_combinations():
+    """svg2pes.MODES names every --mode with its module; one-hooping modes refuse --hoopings / --tiles"""
+    import svg2pes
+    ap = svg2pes.build_parser()
+    modes = next(a.choices for a in ap._actions if a.dest == 'mode')
+    assert list(svg2pes.MODES) == list(modes)
+    for m, v in svg2pes.MODES.items():
+        mod = svg2pes.mode_module(m)
+        assert (mod is None) == (v['module'] is None) and (mod is None or hasattr(mod, 'run_cli')), m
+    svg = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
+
+    def refused(*extra):
+        try:
+            svg2pes.check_combination(svg2pes.parse_args([svg] + list(extra)))
+        except SystemExit as e:
+            return str(e)
+        return None
+    assert refused('--mode', 'both', '--hoopings') is None
+    assert refused('--mode', 'lace', '--tiles') == 'lace mode is sewn in one hooping: leave out --tiles'
+    assert refused('--mode', 'jacobean', '--hoopings').startswith('a la Jacobean is sewn in one hooping')
+    assert refused('--hoopings', '--tiles').startswith('choose one')
+    assert refused('--patch', '--tiles').startswith('a patch is sewn in one hooping')

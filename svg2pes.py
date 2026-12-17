@@ -30,6 +30,7 @@ Requires: pip install pyembroidery scikit-image opencv-python-headless
 """
 import argparse
 import os
+import sys
 
 import pyembroidery as pe
 
@@ -191,34 +192,60 @@ def default_options():
                               'upscayl', 'trace_colors', 'retrace')}
 
 
-# output file suffix of each --mode (command line, when no output name is given)
-MODE_SUFFIX = {'outlines': '.pes', 'handfill': '_hand.pes', 'both': '_both.pes', 'cross': '_cross.pes',
-               'cross-outline': '_cross_outline.pes', 'cross-lines': '_cross_lines.pes',
-               'crewel': '_crewel.pes', 'jacobean': '_jacobean.pes', 'lace': '_lace.pes',
-               'botanical': '_botanical.pes'}
+# every --mode: the module that sews it (imported only when used; None = outlines.py, sewn here),
+# the output file suffix on the command line when no output name is given, and whether it can be
+# split over several hoopings (--hoopings) / separate squares (--tiles)
+MODES = {
+    'outlines': dict(module=None, suffix='.pes'),
+    'handfill': dict(module='handfill', suffix='_hand.pes'),
+    'both': dict(module='handfill', suffix='_both.pes'),
+    'cross': dict(module='crossstitch', suffix='_cross.pes'),
+    'cross-outline': dict(module='crossstitch', suffix='_cross_outline.pes'),
+    'cross-lines': dict(module='crossstitch', suffix='_cross_lines.pes'),
+    'crewel': dict(module='crewel', suffix='_crewel.pes'),
+    'jacobean': dict(module='jacobean', suffix='_jacobean.pes', one_hooping='a la Jacobean is'),
+    'lace': dict(module='lace', suffix='_lace.pes', one_hooping='lace mode is'),
+    'botanical': dict(module='botanical', suffix='_botanical.pes', one_hooping='botanical sketch is'),
+}
+MODE_SUFFIX = {m: v['suffix'] for m, v in MODES.items()}
 
 
 def mode_module(mode):
     """the module that sews a --mode (imported only when used); None for the outline mode"""
-    if mode == 'crewel':
-        import crewel
-        return crewel
-    if mode == 'jacobean':
-        import jacobean
-        return jacobean
-    if mode == 'lace':
-        import lace
-        return lace
-    if mode == 'botanical':
-        import botanical
-        return botanical
-    if mode in ('cross', 'cross-outline', 'cross-lines'):
-        import crossstitch
-        return crossstitch
-    if mode in ('handfill', 'both'):
-        import handfill
-        return handfill
-    return None
+    name = MODES.get(mode, {}).get('module')
+    if not name:
+        return None
+    # plain import statements: the site build finds the modules to load by reading them
+    import botanical, crewel, crossstitch, handfill, jacobean, lace  # noqa: E401,F401
+    return sys.modules[name]
+
+
+def configure(opts):
+    """module-wide settings of one conversion, from an options dict or argparse namespace:
+    random satin, the picked thread colours, the tie-in length and the short-stitch limit"""
+    get = common.option_getter(opts)
+    import randsatin
+    randsatin.configure_from(opts)
+    import handfill
+    handfill.configure_from(opts)        # --pick-colors: the user's thread colours
+    pesio.TIE_MM = float(get('tie_len') or 0.7)
+    pesio.DROP_SHORT = float(get('drop_short') or 0.0)
+
+
+def check_combination(args):
+    """command line: refuse options that do not go together (SystemExit with the reason)"""
+    import chart
+    one = MODES.get(args.mode, {}).get('one_hooping')
+    if one and (args.hoopings or args.tiles):
+        what = '--hoopings / --tiles' if args.mode != 'lace' else '--hoopings' if args.hoopings else '--tiles'
+        raise SystemExit(f'{one} sewn in one hooping: leave out {what}')
+    if args.tiles and args.hoopings:
+        raise SystemExit('choose one: --hoopings (one fabric, re-hooped) or --tiles (separate squares sewn together)')
+    if args.patch and (args.tiles or args.hoopings):
+        raise SystemExit('a patch is sewn in one hooping: leave out --hoopings / --tiles')
+    if (args.tiles or args.hoopings) and chart.is_chart(args.input) and args.chart_style != 'cross':
+        raise SystemExit('a chart in several hoopings or squares is sewn as cross-stitch only: '
+                         'leave out --chart-style, or sew a part of the chart (--chart-region)')
 
 
 def mode_args(path, options):
@@ -263,12 +290,7 @@ def convert(svg_path, **options):
         import patch
         import chart
         return patch.run(lambda p, o: convert(p, **o), svg_path, opts, chart.is_chart(svg_path))
-    import randsatin
-    randsatin.configure_from(opts)
-    import handfill
-    handfill.configure_from(opts)        # --pick-colors: the user's thread colours
-    pesio.TIE_MM = float(opts.get('tie_len') or 0.7)
-    pesio.DROP_SHORT = float(opts.get('drop_short') or 0.0)
+    configure(opts)
     import crossstitch
     import chart
     if chart.is_chart(svg_path):
@@ -451,29 +473,10 @@ def main():
 
 
 def _main(args):
-    import randsatin
-    randsatin.configure_from(args)
-    import handfill
-    handfill.configure_from(args)        # --pick-colors: the user's thread colours
-    pesio.TIE_MM = float(getattr(args, 'tie_len', 0.7) or 0.7)
-    pesio.DROP_SHORT = float(getattr(args, 'drop_short', 0) or 0.0)
-    if (args.hoopings or args.tiles) and args.mode == 'jacobean':
-        raise SystemExit('a la Jacobean is sewn in one hooping: leave out --hoopings / --tiles')
-    if (args.hoopings or args.tiles) and args.mode == 'botanical':
-        raise SystemExit('botanical sketch is sewn in one hooping: leave out --hoopings / --tiles')
-    if args.hoopings and args.mode == 'lace':
-        raise SystemExit('lace mode is sewn in one hooping: leave out --hoopings')
-    if args.tiles and args.mode == 'lace':
-        raise SystemExit('lace mode is sewn in one hooping: leave out --tiles')
-    if args.tiles and args.hoopings:
-        raise SystemExit('choose one: --hoopings (one fabric, re-hooped) or --tiles (separate squares sewn together)')
-    if args.patch and (args.tiles or args.hoopings):
-        raise SystemExit('a patch is sewn in one hooping: leave out --hoopings / --tiles')
+    configure(args)
+    check_combination(args)
     import chart
     import crossstitch
-    if (args.tiles or args.hoopings) and chart.is_chart(args.input) and args.chart_style != 'cross':
-        raise SystemExit('a chart in several hoopings or squares is sewn as cross-stitch only: '
-                         'leave out --chart-style, or sew a part of the chart (--chart-region)')
     if args.tiles:
         # separate squares, each on its own fabric, joined by hand (tiles.py)
         import tiles
@@ -534,6 +537,21 @@ def _main(args):
             os.remove(tmp)
 
 
+def module_main(mode, doc):
+    """`python <mode module>.py drawing.svg [options]`: the same as svg2pes.py --mode <mode>, with
+    that module's help text (the SVG's missing layers made as in svg2pes.py)"""
+    ap = build_parser()
+    ap.description = doc
+    args = ap.parse_args()
+    args.mode = mode
+    tmp = prepare_layers(args)
+    try:
+        mode_module(mode).run_cli(args)
+    finally:
+        if tmp:
+            os.remove(tmp)
+
+
 def run_areas(args):
     """CLI: a design with areas in a stitch style of their own (areas.py)"""
     import handfill
@@ -555,7 +573,7 @@ def run_areas(args):
     if args.preview:
         shape = (res['rgb'] if 'rgb' in res else res['mask']).shape[:2]
         handfill.preview(res['stitch_pts'], res['thread_idx'], res['palette'], shape,
-                         res.get('ppmm') or args.ppmm, args.preview, fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
+                         res.get('ppmm') or args.ppmm, args.preview, fabric=common.preview_fabric(args),
                          title=f"{os.path.basename(args.output)}: {st['stitches']} st, {st['colors']} colours, "
                                f"{st['trims']} trims")
         print(f'preview: {args.preview}')

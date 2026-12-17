@@ -1076,13 +1076,6 @@ def build(args):
     return pat, sp, ti_, pal_hex, stats, cl, sec, choice, palette
 
 
-def _rgb(cl, palette_rgb):
-    rgb = np.full(cl.shape + (3,), 255, np.uint8)
-    for c in range(len(palette_rgb)):
-        rgb[cl == c] = palette_rgb[c]
-    return rgb
-
-
 def convert(svg_path, **options):
     """library entry point (same shape as crewel.convert)"""
     opts, args = svg2pes.mode_args(svg_path, options)
@@ -1091,9 +1084,8 @@ def convert(svg_path, **options):
     except ValueError as e:
         raise SystemExit(str(e))
     pat, sp, ti_, pal_hex, stats, cl, sec, choice, palette = build(args)
-    data = pesio.pes_bytes(pat, stats, opts['threads'])
-    return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti_, palette=pal_hex,
-                mask=cl >= 0, rgb=_rgb(cl, palette), ppmm=PPMM)
+    return pesio.mode_result(pat, stats, opts['threads'], sp, ti_, cl >= 0, common.paint_labels(cl, palette), PPMM,
+                             palette=pal_hex)
 
 
 def stitches_png(sec, choice, ppmm, path, scale=8):
@@ -1148,7 +1140,7 @@ def run_cli(args):
         base = os.path.splitext(args.preview or out)[0]
         if base.endswith('_preview'):
             base = base[:-8]
-        handfill.preview(sp, ti_, pal_hex, cl.shape, PPMM, base + '_preview.png', fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
+        handfill.preview(sp, ti_, pal_hex, cl.shape, PPMM, base + '_preview.png', fabric=common.preview_fabric(args),
                          title=f"{os.path.basename(out)}: {stats['stitches']} st, {stats['blocks']} colour blocks, "
                                f"{stats['trims']} trims")
         stitches_png(sec, choice, PPMM, base + '_stitches.png')
@@ -1156,16 +1148,7 @@ def run_cli(args):
 
 
 def main():
-    ap = svg2pes.build_parser()
-    ap.description = __doc__
-    args = ap.parse_args()
-    args.mode = 'jacobean'
-    tmp = svg2pes.prepare_layers(args)
-    try:
-        run_cli(args)
-    finally:
-        if tmp:
-            os.remove(tmp)
+    svg2pes.module_main('jacobean', __doc__)
 
 
 if __name__ == '__main__':
