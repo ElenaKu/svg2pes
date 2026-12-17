@@ -1,9 +1,10 @@
-# Gradio (and with it FastAPI, uvicorn) comes with the Space: sdk_version in README.md.
-# lineart's own dependencies; lineart itself is installed when the server starts (server.install_lineart).
+fastapi>=0.110
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+# lineart's own dependencies (lineart itself is installed by start.sh)
 opencv-python-headless
 numpy
 scipy
 scikit-image
 numba
 threadpoolctl
-python-multipart
