@@ -192,7 +192,7 @@ function colourPicker(wrap, el) {
 // "Make it a patch": its shape and threads are shown only when it is ticked
 function patchFields() {
   const on = $('opt_patch') && $('opt_patch').checked;
-  for (const n of ['patch_shape', 'patch_color', 'patch_border_color', 'patch_margin', 'patch_border'])
+  for (const n of ['patch_base', 'patch_back', 'patch_shape', 'patch_color', 'patch_border_color', 'patch_margin', 'patch_border'])
     if ($('opt_' + n)) $('opt_' + n).closest('.field').style.display = on ? '' : 'none';
 }
 
@@ -1449,9 +1449,11 @@ function showStats() {
     [int(s.short_lt_1mm), 'stitches shorter than 1 mm'],
     [`≈ ${Math.max(1, Math.round(minutes))} min`, 'sewing time (600 st/min)'],
   ];
-  if (s.stops) tiles.push([int(s.stops), 'machine stops (appliqué)']);
+  if (s.stops) tiles.push([int(s.stops), s.patch ? 'machine stops (fabric / backing)' : 'machine stops (appliqué)']);
   if (s.patch) tiles.push([`${fmt(s.patch.size_mm[0])} × ${fmt(s.patch.size_mm[1])}`,
-    `patch, mm: ${esc(s.patch.shape)}, background first, border last`]);
+    `patch, mm: ${esc(s.patch.shape)}, ` + ({ fabric: 'fabric appliqué (2 stops: lay the fabric, trim it), border last',
+      hooped: 'on the hooped fabric, border last' }[s.patch.base] || 'stitched background first, border last')
+    + (s.patch.back ? '; stop before the border: backing under the hoop' : '')]);
   if (s.fillings) tiles.push([int(s.parts), 'parts: ' + Object.entries(s.fillings).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} ${v}`).join(', ')]);
   $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('')
     + threadTable(s.threads);
@@ -2005,6 +2007,13 @@ function draw() {
     ctx.strokeStyle = '#d6d0c8'; ctx.lineWidth = 0.6 * dpr / k;
     ctx.beginPath(); ctx.moveTo(cw / 2 - 4, ch / 2); ctx.lineTo(cw / 2 + 4, ch / 2);
     ctx.moveTo(cw / 2, ch / 2 - 4); ctx.lineTo(cw / 2, ch / 2 + 4); ctx.stroke();
+  }
+  const pf = result.stats && result.stats.patch;
+  if (pf && pf.outline && pf.background && view !== 'route') {
+    // a patch of fabric (appliqué): the fabric under the stitches
+    ctx.beginPath();
+    pf.outline.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    ctx.closePath(); ctx.fillStyle = pf.background; ctx.globalAlpha = real ? 0.85 : 1; ctx.fill(); ctx.globalAlpha = 1;
   }
   if (maskImg && !real && ($('showSrc').checked || view === 'route')) {
     ctx.globalAlpha = view === 'route' ? 0.13 : 0.35;

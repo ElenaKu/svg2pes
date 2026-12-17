@@ -172,7 +172,7 @@ DEFAULT = {'svg': 'lines', 'chart': 'chart-cross', 'text': 'text-satin'}
 # options a style never changes: they belong to the file, the hoop or the shop, not to the look
 KEEP = {'layer', 'fills_layer', 'size', 'hoopings', 'tiles', 'hoop', 'threads', 'chart_region', 'chart_erase',
         'outline_source', 'area_style',
-        'patch', 'patch_shape', 'patch_color', 'patch_border_color', 'patch_margin', 'patch_border'}
+        'patch', 'patch_base', 'patch_back', 'patch_shape', 'patch_color', 'patch_border_color', 'patch_margin', 'patch_border'}
 
 
 def names():
