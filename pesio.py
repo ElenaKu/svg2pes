@@ -89,9 +89,31 @@ def pes_settings():
     return {'pes version': 6, 'max_stitch': int(MACHINE_MAX_STITCH_MM * 10)}
 
 
-def write_pes(pat, out, brand='design'):
+# tokens of our file names that are not part of the design's name (see design_name)
+_NOT_NAME = re.compile(r'^(v\d+|seed|\d{6,}|\d+col|\d+(\.\d+)?x\d+(\.\d+)?|\d+(\.\d+)?mm|blend|nearest|light|dark|'
+                       r'preview|final|copy|p\d)$', re.I)
+
+
+def design_name(path_or_stem):
+    """A design name for buyers from our file name: 'rose27_006_romeo_balcony_v02_seed_20330217_
+    cross-small_12col_4x4' -> '006 Romeo Balcony'. Leaves out variant / seed / colour count / hoop /
+    fabric tokens, style ids (anything with a hyphen) and series tags that mix letters and digits."""
+    stem = os.path.splitext(os.path.basename(str(path_or_stem)))[0]
+    words = []
+    for t in re.split(r'[_\s]+', stem):
+        if not t or '-' in t or _NOT_NAME.match(t) or (re.search(r'\d', t) and re.search(r'[a-z]', t, re.I)):
+            continue
+        words.append(t if t.isdigit() else t.capitalize())
+    return ' '.join(words) or stem
+
+
+def write_pes(pat, out, brand='design', name=None):
     """write the PES (file path or stream) with the threads of --threads brand
-    (threads.py); returns the thread list in sewing order"""
+    (threads.py); returns the thread list in sewing order. name: the design name kept in the
+    file (shown by the machine and the software, the label of a DST); default: design_name of
+    the file path, when out is a path"""
+    if name or (isinstance(out, str) and not pat.extras.get('name')):
+        pat.extras['name'] = name or design_name(out)
     th = threads.apply(pat, brand)
     drop_short(pat, DROP_SHORT)
     pe.write_pes(pat, out, pes_settings())
@@ -136,16 +158,27 @@ FORMATS = {
     'pec': 'PEC: older Brother machines (the stitch part of a PES)',
 }
 EXPORT_SETTINGS = {'trims': True, 'full_jump': True}
+DST_LABEL = 16     # characters of the design name a DST header holds
 
 
-def export(pes, fmt='pes'):
-    """the PES bytes rewritten in format fmt (a FORMATS key); bytes"""
+def export(pes, fmt='pes', name=None):
+    """the PES bytes rewritten in format fmt (a FORMATS key); bytes. name: the design name to
+    write into the file (DST label, PES / JEF / VP3 name); default: the one the PES has"""
     fmt = (fmt or 'pes').lower()
     if fmt not in FORMATS:
         raise ValueError(f'unknown format {fmt}: use one of {", ".join(FORMATS)}')
-    if fmt == 'pes':
+    if fmt == 'pes' and not name:
         return pes
     pat = pe.read_pes(io.BytesIO(pes))
+    if name:
+        pat.extras['name'] = name
+    if fmt == 'dst' and pat.extras.get('name'):
+        # the DST label field has 16 characters; a longer one shifts the rest of the header
+        pat.extras['name'] = str(pat.extras['name'])[:DST_LABEL].rstrip()
+    if fmt == 'pes':
+        buf = io.BytesIO()
+        pe.write_pes(pat, buf, pes_settings())
+        return buf.getvalue()
     buf = io.BytesIO()
     getattr(pe, 'write_' + fmt)(pat, buf, dict(EXPORT_SETTINGS))
     return buf.getvalue()

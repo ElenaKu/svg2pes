@@ -230,16 +230,16 @@ def pes_stats(path):
     try:
         import pyembroidery as pe
         pat = pe.read(path)
-        trims = changes = stitches = jumps = travels = 0
+        changes = stitches = jumps = travels = 0
         cut = True                      # the thread is cut (start, colour change or trim)
-        trimmed = in_jump = started = False
+        in_jump = started = False
         for _, _, c in pat.stitches:
             cmd = c & pe.COMMAND_MASK
             if cmd == pe.COLOR_CHANGE:
                 changes += 1
-                cut, trimmed = True, False
+                cut = True
             elif cmd == pe.TRIM:
-                cut = trimmed = True
+                cut = True
             elif cmd == pe.END:
                 break
             elif cmd == pe.JUMP:
@@ -250,14 +250,13 @@ def pes_stats(path):
                 in_jump = True
             elif cmd == pe.STITCH:
                 stitches += 1
-                trims += trimmed        # a trim the same thread sews on after
-                started, in_jump, cut, trimmed = True, False, False, False
+                started, in_jump, cut = True, False, False
         x0, y0, x1, y1 = pat.bounds()
         threads = [t.hex_color() for t in pat.threadlist][:changes + 1]
         sys.path.insert(0, ROOT)
         import qc
         q = qc.measure(pat)
-        res = dict(colors=len(set(threads)) or 1, blocks=changes + 1, trims=trims, jumps=travels, loose_jumps=jumps,
+        res = dict(colors=len(set(threads)) or 1, blocks=changes + 1, trims=q['trims'], jumps=travels, loose_jumps=jumps,
                    stitches=stitches, min_stitch=q['min_stitch'], short=q['short'],
                    w_mm=round((x1 - x0) / 10, 1), h_mm=round((y1 - y0) / 10, 1))
     except Exception:

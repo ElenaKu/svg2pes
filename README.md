@@ -353,6 +353,9 @@ The thread follows the structure of classic machine cross-stitch files:
 - every cross has the `\` leg on top;
 - separate pieces of one colour are joined by travel hidden under crosses of a colour sewn later, up to `--cross-travel` mm (10); farther pieces get a jump with a trim. The colour order is chosen to need as few trims as possible (light to dark on a tie);
 - pieces of fewer than `--cross-min-piece` crosses (2, i.e. single crosses) take the colour around them, so they need no trim.
+- colour clean-up on the grid before routing (drawings): colours closer than `--cross-merge-de` (Delta E 5) become one thread; a colour with fewer than `--cross-min-colour` (15) crosses takes the most alike colour touching it; groups of fewer than `--cross-min-island` (4) crosses alone on the fabric (nothing within 2 cells) are left out, a small piece of one colour inside other colours takes the colour around it, and a speck on the edge of the motif is left out unless it is part of a thin line (a stem drawn in two greys becomes one grey instead of breaking). 0 turns each of them off;
+- with more than 6 colours the sewing order is chosen greedily for the fewest trims (the most broken-up colours first, their travel hidden under the rest) when that beats light to dark;
+- the command line prints a readability score: the share of the drawing's colour edges that the crosses keep (under 0.8: details are lost at this size, try a bigger hoop or smaller crosses). `--preview-plain` makes the preview without the line of text and the swatches, cut to the design (a listing picture);
 - at most `--cross-max-trims` (10) jumps with trims: when a design needs more, the hidden travel gets longer (up to 4x `--cross-travel`) and then small pieces are merged into the colour around them, step by step, until it fits;
 - fewer threads with `--cross-as "#from=#to:style"` (several separated by `;`): the colour `#from` gives up its own thread and is sewn by the thread `#to` of the design, in the same go as that thread's own crosses (no extra stop). `full` = whole crosses (the colour becomes that thread), `light` = whole crosses with each arm covered half as often (2 passes instead of 4: a lighter tone; crosses under 2 mm are light already, so there it looks like `full`), `half` = only the `/` leg of each cross, the lightest tone; travel runs only along that leg. Works for SVG drawings and `.xsd` charts. On the website: under the result, **Thread colours → Sew a colour with another thread…**, tap the colour, then the thread, then the kind of cross;
 - the fills layer usually has thin gaps where the drawing has lines. In a grid they would turn into stair-steps of missing crosses, which sew out as light lines of bare fabric, so the colours are grown under the outlines layer first (even when the outlines are not sewn), and single empty cells inside an area get the colour around them.
@@ -461,8 +464,13 @@ set these options (each also works on its own):
 | outline (`-outline`, `-half`) | `--outline-match off --outline-color #3b3230 --line run --stitch 2.5 --simplify 0.5` | all lines in one dark graphite running stitch, sewn last, smoothed (Douglas-Peucker 0.5 mm, then the corners rounded) |
 | `--cross-half` (`-half` only) | auto | light, pastel and grey colours as half crosses (one leg, along the top leg "\\" of the full crosses, 2 passes), the strong colours as full crosses |
 
-`qc.py design.pes` prints stitches, colours, trims and the shortest stitch and says PASS or REVIEW
-(limits: 13 000 stitches, 8 colours, 20 trims, 0.8 mm).
+`qc.py design.pes [--hoop 4x4] [--csv qc.csv]` measures any embroidery file and says PASS or FAIL:
+size against the hoop, stitches (13 000), colours (8), trims (20; the cut of a thread change does not
+count), shortest stitch (0.8 mm; the tie-in / tie-off stitches at both ends of a run are left out),
+longest stitch (12.1 mm), most stitches into one needle hole (8), and for machine cross-stitch the
+cross size, crosses off the design's common grid (0) and grid cells with whole crosses of two threads
+(0: a blend, or one colour sewn over another). Travel of a thread along the arms under a later
+colour is not a second colour.
 
 ### Hand cross-stitch charts (Pattern Maker `.xsd`)
 
@@ -632,7 +640,15 @@ number and its name, and the program prints the list of spools to buy:
 py svg2pes.py flower.svg --mode both --threads madeira-polyneon    # Madeira Polyneon 40 (polyester)
 py svg2pes.py flower.svg --mode both --threads madeira-rayon       # Madeira Classic Rayon 40
 py svg2pes.py flower.svg --mode both --threads floriani            # Floriani Polyester
+py svg2pes.py flower.svg --mode both --threads brother             # Brother Embroidery Thread
+py svg2pes.py flower.svg --mode both --threads isacord             # Isacord Polyester 40
+py svg2pes.py flower.svg --mode both --threads dmc                 # DMC floss numbers (hand embroidery)
 ```
+
+Every file also carries the design's name, made from the file name without the seed, variant, style,
+colour count and hoop (`rose27_006_romeo_balcony_v02_seed_20330217_cross-small_12col_4x4` ->
+`006 Romeo Balcony`): the machine and the software show it, and a DST has it as its label (16
+characters) instead of "Untitled".
 
 Works in every mode and with `--hoopings` (the plan lists the threads of each part). Embroidery software
 (PE-Design, Embrilliance, Ink/Stitch) shows the brand numbers; the machine screen may still show the
@@ -844,7 +860,26 @@ design: one within the limits goes into `drawing\ready\<FORMAT>\`, one that is n
 `drawing\review\<FORMAT>\`; previews stay in `drawing\preview\`. `qc.csv` in the folder lists
 every design with its numbers and the reason it is in review. Limits: `--qc-stitches 13000
 --qc-colors 8 --qc-trims 20 --qc-min-stitch 0.8`; `--qc` adds the check to any batch.
-`--styles` keeps only some styles.
+`--styles` keeps only some styles. The check also tests the size against the hoop, the longest
+stitch, needle holes hit more than 8 times (`--qc-needle-hits`) and, for crosses, crosses off the
+grid and two-colour cells; `qc.csv` has all those numbers and the readability.
+
+`--pack` (any batch) adds one ZIP per design for buyers, in `drawing\ready\ZIP\` (or `drawing\ZIP\`
+without the check): the design in every format with clean names (`006_Romeo_Balcony_4x4.pes`, the
+design name inside the files), `006_Romeo_Balcony_4x4_colour_chart.pdf` (size in mm and inches,
+stitches, hoop, colour order with thread numbers and stitches per colour) and
+`006_Romeo_Balcony_4x4_preview.png` (drawn from the stitches, on the fabric, no text).
+`--hoops auto` makes every design for 4x4, or for 5x7 when the 4x4 crosses keep less than 0.8 of
+the drawing (readability).
+
+### Regression set (`regress_folder.bat`, `batch/regress.py`)
+
+After a change of the program, `batch/regress_folder.bat` (drag a folder of test drawings onto it)
+makes the same 6 designs again (the first 6 SVGs, kept in `_regression\set.txt`), in cross-small,
+12 colours, 4x4 (change the lines at the top of the bat), measures them as `qc.py` does and prints
+every number next to its change against the last run, marking what got worse with `!`. The files
+of every run are in `_regression\<date_time>\`, the numbers of all runs in `_regression\runs.json`.
+`--converter D:\old\svg2pes.py` runs another copy of the program, to compare two versions.
 
 `batch/sketch_folder.bat` is the same for the Sketch styles "soft tatami" and "cross-hatching"
 only (`--sale --styles sketch-tatami sketch-crosshatch`); the STYLES and FABRIC lines at its top

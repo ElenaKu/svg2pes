@@ -155,3 +155,41 @@ apps: https://claude.ai/artifact/HbcVm8wQpjEbRcd1N7RvUo
 - [ ] Stripe, preferably Managed Payments; own Stripe product and payment link. Elena applies for the account.
 - [ ] How the site recognises a paying user: license key by email or sign-in by email.
 - [ ] Server-side access check and usage counters (pack balance, daily cap for the lifetime option).
+
+## 6. Cross-stitch files for sale: audit of `ready/` (58 designs, cross-small, 12 colours, 4x4; Elena 2026-12-12, again 2026-12-17)
+
+Measured with `qc.py` on 6 rose drawings (`batch/regress.py`, cross-small, 12 colours, merge, 4x4).
+
+P0 - blocks selling
+- [x] One grid per design: all colours share one grid (PR #91, #126). `qc.py` measures it: 0.0% of the crosses
+      off the grid (the old `ready/` files with overlap 0.2 / spread 0.3: 85-90%).
+- [x] One colour per cell: two-colour cells came from `--shades blend`; with `merge` (the batch default) 0.0%.
+      `qc.py` counts cells with whole crosses of two threads (travel along the arms under a later colour is not
+      counted). Needle hits: 7-9 per hole (limit 8; light 2-pass crosses share their corner holes, 4 crosses x 2).
+- [x] Background skip: `--cross-background auto` (PR #91), dark fabric keeps white (`--fabric dark`).
+- [x] Short travel stitches: none under 0.5 mm except tie-in / tie-off (`--cross-min-stitch 0.5`, PR #91);
+      shortest in the middle of a run 0.78 mm.
+
+P1 - quality
+- [x] Readability score (stats, command line, `qc.csv`); `--hoops auto` in the batch (5x7 under 0.8).
+- [x] Colour reduction: `--cross-merge-de 5`, `--cross-min-colour 15`, `--cross-min-island 4` on by default
+      (a speck goes, a piece of a thin line takes the line's colour instead of breaking it).
+- [~] Stitch order: greedy order for more than 6 colours, kept when it needs fewer trims than light to dark.
+      Trims are still 14-35 with 12 colours at 1.5 mm (limit 20): the crosses of many colours lie in many
+      separate pieces. Fewer colours (8) or bigger crosses help most.
+- [x] Listing preview: `--preview-plain`, and the preview in the buyer ZIP (drawn from the stitches, on the fabric).
+
+P2 - buyer package
+- [x] Real threads: `--threads` Madeira (default in the batch), Floriani, Brother, Isacord, DMC.
+- [x] Colour chart PDF per design (in the ZIP): size mm / inch, stitches, hoop, colour order, thread numbers,
+      stitches per colour.
+- [x] Design name in the files (DST label, PES name) from the file name without seed / variant tags; clean names
+      in the ZIP.
+- [x] ZIP per design: `cross_batch.py --pack` (`sale_folder.bat` has it on).
+
+P3 - validation
+- [x] QA report after every export: `qc.py` / `qc.csv` (size vs hoop, stitches, colours, trims, min / max stitch,
+      off-grid crosses, two-colour cells, needle hits, readability); FAIL files go to `review/`.
+- [x] Regression set: `batch/regress.py` / `regress_folder.bat` (6 designs, numbers compared with the last run).
+- [ ] Physical test (Elena): 2-3 designs on Aida 14 and on cotton with stabiliser; thread breaks, puckering,
+      photos for the listing.

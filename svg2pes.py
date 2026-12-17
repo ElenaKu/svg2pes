@@ -141,6 +141,9 @@ def build_parser():
     ap.add_argument('--no-underlay', action='store_true', help='no underlay under fills')
     ap.add_argument('--preview', help='preview PNG path (default: <output>_preview.png)')
     ap.add_argument('--no-preview', action='store_true')
+    ap.add_argument('--preview-plain', action='store_true',
+                    help='machine cross-stitch: the preview without the line of text and the colour swatches, cut '
+                         'to the design with a small margin of fabric: a picture ready for a listing')
     ap.add_argument('--realistic', nargs='?', const='auto', metavar='FABRIC',
                     help='also save a photo-like picture of the sewn design (<output>_realistic.png) '
                          'on this fabric: white, linen, black, denim, red, green or #rrggbb '
@@ -187,7 +190,7 @@ def default_options():
     """{dest: default} for every converter option (no input/output)"""
     ap = build_parser()
     return {a.dest: a.default for a in ap._actions
-            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'realistic', 'save_layers', 'format', 'style',
+            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'preview_plain', 'realistic', 'save_layers', 'format', 'style',
                               'fit_hoop', 'cf_pack', 'cf_formats', 'cf_title', 'thread_order',
                               'upscayl', 'trace_colors', 'retrace')}
 
