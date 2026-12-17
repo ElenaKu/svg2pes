@@ -1380,3 +1380,28 @@ def test_mode_table_and_option_combinations():
     assert refused('--mode', 'jacobean', '--hoopings').startswith('a la Jacobean is sewn in one hooping')
     assert refused('--hoopings', '--tiles').startswith('choose one')
     assert refused('--patch', '--tiles').startswith('a patch is sewn in one hooping')
+
+
+def test_batch_overwrite_skips_designs_already_made(tmp_path):
+    """the folder batch finds designs made by an earlier run (also ones the viewer moved to
+    _deleted) and, with --overwrite no, makes only the missing ones"""
+    import shutil
+    import subprocess
+    sys.path.insert(0, os.path.join(ROOT, 'batch'))
+    import cross_batch
+    svg = str(tmp_path / 'flower.svg')
+    shutil.copy(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), svg)
+    a, b = list(cross_batch.jobs(svg, [4], ['4x4', '5x7'], styles=['cross-sale']))
+    assert not cross_batch.already_made(a, ['pes'])
+    tag, err, _ = cross_batch.run(a, ['pes'])
+    assert err is None and cross_batch.already_made(a, ['pes']) and not cross_batch.already_made(b, ['pes'])
+    assert not cross_batch.already_made(a, ['pes', 'dst'])
+    deleted = tmp_path / 'flower' / '_deleted' / 'PES'
+    deleted.mkdir(parents=True)
+    shutil.move(str(tmp_path / 'flower' / 'PES' / (tag + '.pes')), str(deleted))
+    assert cross_batch.already_made(a, ['pes'])
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'batch', 'cross_batch.py'), str(tmp_path),
+                        '--styles', 'cross-sale', '--colors', '4', '--hoops', '4x4', '--formats', 'pes',
+                        '--overwrite', 'no'], capture_output=True, text=True)
+    assert r.returncode == 0 and 'Nothing to make' in r.stdout
+    assert not (tmp_path / 'flower' / 'PES' / (tag + '.pes')).exists()
