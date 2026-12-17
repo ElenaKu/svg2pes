@@ -1,5 +1,5 @@
 /* Three looks of the same page: "Classic" (index.html's own styles), "Candy" (the default:
-   candy colours, bold outlines, a hero with sewn samples and a stitch ticker) and "Easy steps".
+   lavender colours, bold outlines, a hero with sewn samples and a stitch ticker) and "Easy steps".
    A look only restyles the page and adds parts on top (the hero, the three-step bar); every
    control, id and behaviour is the same, so app.js does not know which look is on.
    look.js sets <html data-look="candy|steps"> and keeps the choice in this browser. */
@@ -99,13 +99,15 @@ html[data-look="steps"] #allGrid button, html[data-look="steps"] #varGrid button
   html[data-look="steps"] .panel { padding: 16px; }
 }
 
-/* ---------- Candy (Dec 2026): candy colours, bold ink outlines, hard shadows ----------
+/* ---------- Candy (Dec 2026): lavender colours, bold ink outlines, hard shadows ----------
    :root[data-look] outweighs index.html's dark-scheme :root rule, so Candy stays light. */
 :root[data-look="candy"] {
-  --bg: #fff8f2; --panel: #ffffff; --ink: #2a1f33; --muted: #6c5f76; --line: #2a1f33;
-  --accent: #f0287a; --accent-ink: #ffffff; --ok: #1d7a55; --warn: #9a5b00; --err: #c62828;
+  --bg: #faf7ff; --panel: #ffffff; --ink: #2a1f3d; --muted: #6c5f76; --line: #2a1f33;
+  --accent: #7b4fd6; --accent-ink: #ffffff; --ok: #1d7a55; --warn: #9a5b00; --err: #c62828;
   --canvas: #fffdf9; --field: #ffffff;
-  --pink: #ffd6e4; --mint: #c9f4e2; --lemon: #fff0a3; --lilac: #e6d8ff; --orange: #ffdabd; --sky: #cfeaff;
+  /* the lavender family: orchid, lavender, pale lavender, wisteria, mauve, periwinkle */
+  --pink: #efd9fb; --mint: #d6ccff; --lemon: #e9e1ff; --lilac: #d4c4f7; --orange: #f6e1f5; --sky: #d9e2ff;
+  --marker: #b99cf2;
   --pop: 3px solid var(--ink); --shadow: 5px 5px 0 var(--ink);
   --display: "Cooper Black", "Recoleta", "Fraunces", "Iowan Old Style", Georgia, serif;
   color-scheme: light;
@@ -141,7 +143,7 @@ html[data-look="candy"] #hero { display: grid; grid-template-columns: 1.1fr 1fr;
   background: #fff; font-size: 13px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; transform: rotate(-2deg); }
 #hero .headline { margin: 0; font-family: var(--display); font-weight: 800; font-size: clamp(42px, 6vw, 80px); line-height: .98; letter-spacing: -0.035em; }
 #hero mark { color: inherit; white-space: nowrap; padding: 0 .06em;
-  background: linear-gradient(transparent 58%, rgba(240,40,122,.85) 58%, rgba(240,40,122,.85) 92%, transparent 92%); }
+  background: linear-gradient(transparent 58%, var(--marker) 58%, var(--marker) 92%, transparent 92%); }
 #hero .sub { max-width: 470px; margin: 18px 0 24px; font-size: 19px; font-weight: 500; line-height: 1.45; }
 #hero .cta { display: flex; gap: 12px; flex-wrap: wrap; }
 #hero .btn { display: inline-block; padding: 13px 22px; border: var(--pop); border-radius: 16px; box-shadow: var(--shadow);
@@ -198,10 +200,10 @@ html[data-look="candy"] #stepper a:hover { border-color: var(--ink); transform: 
 html[data-look="candy"] #stepper .num { border: 2px solid var(--ink); color: var(--ink); background: var(--lemon); }
 html[data-look="candy"] #stepper li:nth-child(2) .num { background: var(--mint); }
 html[data-look="candy"] #stepper li:nth-child(3) .num { background: var(--sky); }
-html[data-look="candy"] #stepper li.done .num { background: var(--ok); border-color: var(--ink); }
+html[data-look="candy"] #stepper li.done .num { background: var(--accent); border-color: var(--ink); }
 html[data-look="candy"] #stepper li.now a { background: var(--accent); border-color: var(--ink); }
 html[data-look="candy"] #stepper li.now .num { background: #fff; border-color: var(--ink); color: var(--ink); }
-html[data-look="candy"] #stepper li.now small { color: #ffe3ee; }
+html[data-look="candy"] #stepper li.now small { color: #ece3ff; }
 
 /* panels: sticker cards */
 html[data-look="candy"] main { padding-top: 22px; gap: 22px; }
