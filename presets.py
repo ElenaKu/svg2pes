@@ -37,13 +37,15 @@ BOTANICAL = dict(mode='botanical', colors=6, stitch=2.5, min_stitch=0.6, min_dro
                  bridge=1.5, min_piece=1.5, max_trims=20, tie_len=1.0, drop_short=0.6)
 
 # lettering (the text panel / --text): words are joined inside, a trim between words
-TEXT = dict(mode='outlines', bridge=3.0)
+TEXT = dict(mode='outlines', bridge=1.0, min_piece=0.2)
 
 STYLES = [
     dict(id='text-satin', kind='text', name='Satin letters',
-         about='Classic machine lettering: the letters filled with satin (wide strokes with tatami), '
-               'hairlines of script fonts as running stitch; a trim between words.',
-         options=dict(TEXT, fill='auto')),
+         about='Classic machine lettering: every stroke of the letters is a satin column as wide as the stroke, '
+               'following it round the curves, with smooth edges and the thick and thin of the font (hairlines '
+               'a fine satin cord); a running-stitch underlay underneath. Bold fonts, too wide for satin columns, '
+               'are filled with satin or tatami instead. A trim only between words.',
+         options=dict(TEXT, line='letter', blob_width=3.5, passes=2, line_curve=True, pearl=0.0)),
     dict(id='text-outline', kind='text', name='Outlined letters',
          about='Running stitch round every letter, sewn twice so the outline is bold; a trim between words.',
          options=dict(TEXT, passes=2)),

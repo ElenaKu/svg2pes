@@ -35,7 +35,7 @@ import numpy as np
 
 import randsatin
 
-LINE_STYLES = ('run', 'triple', 'stem', 'chain', 'satin', 'satin-var', 'filigree', 'taper', 'zigzag', 'feather', 'blanket', 'wave')
+LINE_STYLES = ('run', 'triple', 'stem', 'chain', 'satin', 'satin-var', 'filigree', 'taper', 'letter', 'zigzag', 'feather', 'blanket', 'wave')
 
 FILIGREE_SCALE = 2.5     # filigree is this many times --line-width wide
 TAPER_SPACING = 0.18     # taper satin: needle points this far apart along the line (0.36 mm per side)
@@ -127,6 +127,51 @@ def satin_column(p, width, spacing=0.2, width_at=None, scale=1.0, wmin=0.6, wmax
     out.append(q[-1])
     if rnd:
         out = list(randsatin.split(out, start=q[0]))
+    return out
+
+
+# lettering satin (--line letter): the true width of every stroke
+LETTER_MIN = 0.3       # thinnest satin, mm: hairlines of script fonts narrow to a fine line
+LETTER_MAX = 6.5       # widest satin stitch, mm
+LETTER_PULL = 0.15     # pull compensation, mm per side
+LETTER_BOLD = 1.4      # letters whose typical stroke is wider than this, mm, are filled instead
+
+
+def letter_satin(p, width_at, free0=False, free1=False):
+    """satin column along the centre line p of a letter stroke, as wide as the stroke
+    (width_at gives its thickness), so its edges are the letter's own edges. The centre
+    line stops short of a free stroke end by half the stroke width: it is carried on
+    straight to the real end. Stitches 0.4 mm apart on each side, smooth even edges."""
+    p = np.asarray(p, float)
+    if width_at is None or len(p) < 2:
+        return list(p[1:])
+    def extend(a, b):          # from b past a, by half the width at a
+        d = a - b
+        n = np.hypot(*d)
+        if n < 1e-6:
+            return None
+        return a + d / n * max(0.0, width_at(*a) / 2 - 0.15)
+    pts = list(p)
+    k = min(len(p) - 1, 3)
+    if free0:
+        e = extend(p[0], p[k])
+        if e is not None:
+            pts.insert(0, e)
+    if free1:
+        e = extend(p[-1], p[-1 - k])
+        if e is not None:
+            pts.append(e)
+    q = np.array(pts)
+    # pull compensation on the wide strokes; hairlines stay fine (thick and thin of the font)
+    # the satin narrows and swells with the stroke: thin parts thinner, the free ends of a stroke
+    # come to a point (sharp tips, like a pen), wide parts get the pull compensation
+    def w_at(x, y):
+        w = width_at(x, y)
+        return w * min(1.0, 0.6 + 0.4 * w / 1.2) + 2 * LETTER_PULL * min(1.0, max(0.0, w - 0.6) / 0.9)
+    out = satin_column(q, 0, spacing=0.2, width_at=w_at, scale=1.0, wmin=LETTER_MIN, wmax=LETTER_MAX,
+                       free0=free0, free1=free1, taper=True, random=False)
+    if free1 and len(pts) > len(p):
+        out.append(p[-1])           # back to where the route goes on
     return out
 
 
@@ -346,6 +391,8 @@ def decorate(p, style, width=1.5, step=1.5, width_at=None, width_scale=1.0,
     if style == 'satin-var':
         return satin_column(p, width, width_at=width_at, scale=width_scale, wmin=0.5,
                             wmax=max(width * 1.8, 1.0), free0=free0, free1=free1, taper=True)
+    if style == 'letter':
+        return letter_satin(p, width_at, free0=free0, free1=free1)
     if style == 'taper':
         return taper_satin(p, width=width, width_at=width_at, scale=width_scale, free0=free0, free1=free1)
     if style == 'filigree':
