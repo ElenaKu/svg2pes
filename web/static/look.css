@@ -102,12 +102,12 @@ html[data-look="steps"] #allGrid button, html[data-look="steps"] #varGrid button
 /* ---------- Candy (Dec 2026): lavender colours, bold ink outlines, hard shadows ----------
    :root[data-look] outweighs index.html's dark-scheme :root rule, so Candy stays light. */
 :root[data-look="candy"] {
-  --bg: #fbfafd; --panel: #ffffff; --ink: #2f2a3d; --muted: #6c5f76; --line: #2a1f33;
-  --accent: #8b78bf; --accent-ink: #ffffff; --ok: #1d7a55; --warn: #9a5b00; --err: #c62828;
+  --bg: #fcfaff; --panel: #ffffff; --ink: #2f2a3d; --muted: #6c5f76; --line: #2a1f33;
+  --accent: #9474db; --accent-ink: #ffffff; --ok: #1d7a55; --warn: #9a5b00; --err: #c62828;
   --canvas: #fffdf9; --field: #ffffff;
-  /* the lavender family: orchid, lavender, pale lavender, wisteria, mauve, periwinkle */
-  --pink: #f2eaf7; --mint: #e7e2f7; --lemon: #f1edfa; --lilac: #e3dcf3; --orange: #f5eef5; --sky: #e8ebf8;
-  --marker: #d3c6ef;
+  /* lavender first, with soft happy pops: peach (pink), mint, lavender (hero), lilac, butter (orange), periwinkle (sky) */
+  --pink: #ffe0d6; --mint: #d5f2e4; --lemon: #ebe2ff; --lilac: #e0d3fb; --orange: #fff1c7; --sky: #dbe6ff;
+  --marker: #c8b2f6;
   --pop: 3px solid var(--ink); --shadow: 5px 5px 0 var(--ink);
   --display: "Cooper Black", "Recoleta", "Fraunces", "Iowan Old Style", Georgia, serif;
   color-scheme: light;
@@ -242,7 +242,7 @@ html[data-look="candy"] input[type=number], html[data-look="candy"] input[type=t
 html[data-look="candy"] #textPanel textarea { border: 2px solid var(--ink); border-radius: 10px; }
 html[data-look="candy"] #textPanel { border: 2px dashed var(--ink); border-radius: 16px; }
 html[data-look="candy"] #drop { border: 3px dashed var(--ink); border-radius: 18px; padding: 32px 14px;
-  background: radial-gradient(circle at 1px 1px, rgba(42,31,51,.1) 1.5px, transparent 0) 0 0 / 18px 18px, var(--pink); color: var(--ink); }
+  background: radial-gradient(circle at 1px 1px, rgba(42,31,51,.1) 1.5px, transparent 0) 0 0 / 18px 18px, var(--lilac); color: var(--ink); }
 html[data-look="candy"] #drop strong { font-family: var(--display); font-size: 21px; font-weight: 800; }
 html[data-look="candy"] #drop.over { background: var(--mint); border-color: var(--accent); }
 html[data-look="candy"] #thumb { border: 2px solid var(--ink); border-radius: 14px; }
