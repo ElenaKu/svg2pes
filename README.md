@@ -256,6 +256,7 @@ lineart is installed by `pip install -r requirements.txt` from a fixed tag (`svg
 tag in requirements.txt (lineart `main` is not used). The repo is private, so pip needs git signed in to GitHub.
 lineart starts worker processes: a script that calls `picture.vectorize()` / `lineart.vectorize()` must keep its
 entry point under `if __name__ == "__main__":`, or on Windows it starts itself over and over. The website takes SVG
+only (lineart does not run in the browser): a picture dropped there gets a note to trace it on a computer first. The website takes SVG
 only (lineart does not run in the browser).
 
 ## SVGs without the standard layers
