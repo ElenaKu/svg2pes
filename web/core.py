@@ -58,6 +58,7 @@ HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview'
           'bs_tone',   # a picture on the computer: command line only
           'text', 'font', 'text_weight', 'text_align', 'line_gap', 'letter_space', 'text_color',   # the page's Text panel
           'fit_jobs',   # processes: command line only (the page runs one Python)
+          'upscayl', 'trace_colors', 'retrace',   # picture input (lineart): command line only
           'style'}  # the page sets a style's options itself (style cards, presets.py)
 # shown at the top of the form under the style cards, in this order: what every style needs
 # (the size, the hoop, how many threads). Everything else, the mode included, is fine-tuning

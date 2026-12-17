@@ -619,6 +619,13 @@ async function pick(f) {
   f._text = !f._chart && new TextDecoder('utf-8', { fatal: false }).decode(head.slice(0, 2048)).includes('data-svg2pes="lettering"');
   // a PES embroidery file (by its first bytes: phones may drop the ending) is opened in the viewer
   f._pes = String.fromCharCode(...head.slice(0, 4)) === '#PES';
+  // a picture (PNG, JPG ...): traced into an SVG on a computer first (lineart, README "Pictures")
+  const sig = String.fromCharCode(...head.slice(0, 4));
+  if (sig === '\x89PNG' || (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) || sig === 'RIFF') {
+    setMsgs([['err', `“${esc(f.name)}” is a picture. This site converts SVG drawings: trace the picture into an SVG first ` +
+                     '(with the command line: <code>py svg2pes.py picture.png</code> makes <code>picture_lineart.svg</code>), then open that SVG here.']]);
+    return;
+  }
   if (!f._chart && !f._pes && head.length && !new TextDecoder('utf-8', { fatal: false }).decode(head).includes('<svg')) {
     setMsgs([['err', `“${esc(f.name)}” is not an SVG drawing, an XSD cross-stitch chart or a PES embroidery file. Choose an .svg, .xsd or .pes file.`]]);
     return;

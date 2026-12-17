@@ -236,6 +236,29 @@ Outline in the colour of its area: `--outline-match same` sews every piece of a 
 py svg2pes.py flower.svg --mode cross-outline --outline-match darker --line triple
 ```
 
+## Pictures (PNG, JPG) as input (command line)
+
+A raster picture is traced into a layered SVG (background / fills / outlines) by the
+[lineart](https://github.com/ElenaKu/lineart) vectorizer, "detailed" style, and then converted like any SVG:
+
+```
+py svg2pes.py flower.png                        # -> flower_lineart.svg, then flower.pes
+py svg2pes.py flower.png --style fluffy         # any mode or style, as with an SVG
+py svg2pes.py flower.png --upscayl "D:\Upscayl" # Upscayl folder for small pictures (default C:\Program Files\Upscayl)
+py svg2pes.py flower.png --retrace              # trace again instead of using flower_lineart.svg
+```
+
+Tracing takes a few minutes, so the SVG is kept next to the picture (`<name>_lineart.svg`) and used again while it
+is newer than the picture; open it in Inkscape to tidy it before converting. Upscayl is optional: without it small
+pictures are enlarged with Lanczos. `--trace-colors N` sets the number of fill colours (0 = automatic).
+
+lineart is installed by `pip install -r requirements.txt` from a fixed tag (`svg2pes-v1`); to update it, change the
+tag in requirements.txt (lineart `main` is not used). The repo is private, so pip needs git signed in to GitHub.
+lineart starts worker processes: a script that calls `picture.vectorize()` / `lineart.vectorize()` must keep its
+entry point under `if __name__ == "__main__":`, or on Windows it starts itself over and over. The website takes SVG
+only (lineart does not run in the browser): a picture dropped there gets a note to trace it on a computer first. The website takes SVG
+only (lineart does not run in the browser).
+
 ## SVGs without the standard layers
 
 The converter works with three layers: `background` (ignored), `fills` (colour areas) and `outlines` (line art drawn as thin filled shapes). When a layer that the chosen mode needs is missing, the SVG is reorganized automatically (`layers.py`), in the command line and on the website alike:
