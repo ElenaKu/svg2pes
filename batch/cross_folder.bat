@@ -24,6 +24,9 @@ rem floriani, brother, isacord, dmc, or design (exact design colours, no thread 
 set "THREADS=madeira-polyneon"
 rem conversions at the same time: 0 = one per processor core
 set "JOBS=0"
+rem designs already made by an earlier run: ask = ask each time, yes = make them again
+rem and overwrite the files, no = skip them (only the missing ones are made)
+set "OVERWRITE=ask"
 
 setlocal
 if not exist "%SVG2PES_DIR%\svg2pes.py" set "SVG2PES_DIR=D:\svg2pes"
@@ -51,5 +54,5 @@ goto args
 if "%COLORS%"=="" set /p "COLORS=Numbers of thread colours, separated by spaces (e.g. 3 4 6) [4]: "
 if "%COLORS%"=="" set "COLORS=4"
 
-py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --colors %COLORS% --hoops %HOOPS% --shades %SHADES% --fabric %FABRIC% --threads %THREADS% --jobs %JOBS%
+py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --colors %COLORS% --hoops %HOOPS% --shades %SHADES% --fabric %FABRIC% --threads %THREADS% --jobs %JOBS% --overwrite %OVERWRITE%
 pause
