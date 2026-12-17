@@ -32,6 +32,7 @@ import layers as layerfix  # noqa: E402
 import common  # noqa: E402
 import hooping  # noqa: E402
 import tiles  # noqa: E402
+import patch  # noqa: E402
 import presets  # noqa: E402
 import cfpack  # noqa: E402
 import parts  # noqa: E402
@@ -60,7 +61,7 @@ HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview'
 # shown at the top of the form under the style cards, in this order: what every style needs
 # (the size, the hoop, how many threads). Everything else, the mode included, is fine-tuning
 # under "advanced": a ready-made style (presets.py) sets it.
-PRIMARY = ['size', 'hoopings', 'tiles', 'colors', 'shades', 'crewel_colors', 'jacobean_colors', 'threads']
+PRIMARY = ['size', 'patch', 'patch_shape', 'patch_color', 'patch_border_color', 'hoopings', 'tiles', 'colors', 'shades', 'crewel_colors', 'jacobean_colors', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
 SHARED = {'mode', 'size', 'ppmm', 'threads', 'random_satin', 'random_satin_seed'}
@@ -128,6 +129,8 @@ CHOICE_LABELS = {
     'hand_style': {'hatch': 'hatching: sparse light rows',
                    'longshort': 'long-and-short, like hand embroidery',
                    'satin': 'hand satin, denser'},
+    'patch_shape': {'outline': 'the outline of the design', 'circle': 'circle', 'oval': 'oval',
+                    'rectangle': 'rectangle with rounded corners'},
     'outline_source': {'auto': 'auto', 'strokes': 'stroked lines', 'ink': 'near-black fills',
                        'edges': 'borders between colours'},
     'random_satin': {'off': 'off, smooth machine satin', 'light': 'light: slightly uneven edges',
@@ -174,6 +177,16 @@ LABELS = {
               'The design (its long side is the size above) is cut into equal squares, each embroidered on its own '
               'piece of fabric (A1, A2 ... with a stitched cut line and seam line), then sewn together by hand like '
               'a quilt. ZIP with one PES file per square and a printable assembly plan'),
+    'patch': ('Make it a patch',
+              'A stitched background under the design and a wide satin border round it, ready to cut out and sew '
+              'or iron on. The size above is then the size of the whole patch'),
+    'patch_shape': ('Patch shape', 'The outline of the design with rounded corners, or a circle, oval or rectangle'),
+    'patch_color': ('Patch background thread',
+                    'auto = cream under a dark design, navy under a light one; or pick a colour; '
+                    'none = no stitched background (on twill the fabric is the background)'),
+    'patch_border_color': ('Patch border thread', 'auto = the darkest thread of the design; or pick a colour'),
+    'patch_margin': ('Patch: space round the design, mm', 'Free background between the design and the border'),
+    'patch_border': ('Patch: border width, mm', 'Width of the satin edge'),
     'tile_seam': ('Seam allowance of the squares, mm',
                   'Separate squares: the cut line is stitched this far outside the seam line; the label sits in it'),
     'hoop_margin': ('Free margin in the hoop, mm',
@@ -400,6 +413,8 @@ def _modes(dest):
     if dest in ('hoopings', 'hoop_margin', 'tiles', 'tile_seam'):
         return [m for m in svg2pes.build_parser()._option_string_actions['--mode'].choices
                 if m not in ('lace', 'jacobean', 'botanical')]
+    if dest in patch.OPTION_DESTS:
+        return None                                      # every style can be a patch
     if dest in botanical.OPTION_DESTS:
         return ['botanical']
     if dest in ('colors', 'seed', 'fills_layer'):
@@ -515,6 +530,8 @@ def clean_options(raw):
         opts['hoop'] = str(raw['hoop'])[:20]          # 'WxH' mm from the page's hoop picker
     if opts.get('mode') == 'lace':                    # lace is always one hooping: a leftover tick is ignored
         opts['hoopings'] = opts['tiles'] = False
+    if opts.get('patch') and (opts.get('hoopings') or opts.get('tiles')):
+        raise UserError(400, 'A patch is sewn in one hooping: untick "Bigger than the hoop" or "Make it a patch"')
     smax = LIMITS['size_mm_hoopings'] if opts.get('hoopings') or opts.get('tiles') else LIMITS['size_mm']
     if 'size' in opts and not 5 <= opts['size'] <= smax:
         raise UserError(400, f'Size must be between 5 and {smax:g} mm')
