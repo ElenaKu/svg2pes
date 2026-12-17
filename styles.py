@@ -131,7 +131,7 @@ def satin_column(p, width, spacing=0.2, width_at=None, scale=1.0, wmin=0.6, wmax
 
 
 # lettering satin (--line letter): the true width of every stroke
-LETTER_MIN = 0.55      # thinnest satin, mm: hairlines of script fonts stay a fine satin cord
+LETTER_MIN = 0.3       # thinnest satin, mm: hairlines of script fonts narrow to a fine line
 LETTER_MAX = 6.5       # widest satin stitch, mm
 LETTER_PULL = 0.15     # pull compensation, mm per side
 LETTER_BOLD = 1.4      # letters whose typical stroke is wider than this, mm, are filled instead
@@ -163,9 +163,13 @@ def letter_satin(p, width_at, free0=False, free1=False):
             pts.append(e)
     q = np.array(pts)
     # pull compensation on the wide strokes; hairlines stay fine (thick and thin of the font)
-    w_at = lambda x, y: width_at(x, y) + 2 * LETTER_PULL * min(1.0, width_at(x, y) / 1.5)
+    # the satin narrows and swells with the stroke: thin parts thinner, the free ends of a stroke
+    # come to a point (sharp tips, like a pen), wide parts get the pull compensation
+    def w_at(x, y):
+        w = width_at(x, y)
+        return w * min(1.0, 0.6 + 0.4 * w / 1.2) + 2 * LETTER_PULL * min(1.0, max(0.0, w - 0.6) / 0.9)
     out = satin_column(q, 0, spacing=0.2, width_at=w_at, scale=1.0, wmin=LETTER_MIN, wmax=LETTER_MAX,
-                       free0=False, free1=False, taper=False, random=False)
+                       free0=free0, free1=free1, taper=True, random=False)
     if free1 and len(pts) > len(p):
         out.append(p[-1])           # back to where the route goes on
     return out
