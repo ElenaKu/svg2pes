@@ -74,6 +74,7 @@ const api = BROWSER ? {
   async recolour(req) { return wcall('recolour', { req }); },
   async reorder(req) { return wcall('reorder', { req }); },
   async cfpack(f, req) { return wcall('cfpack', { svg: await fileData(f), req }); },
+  async text(req, font) { return wcall('text', { req, font: font ? new Uint8Array(await font.arrayBuffer()) : null }); },
 } : {
   async options() { return (await fetch('api/options')).json(); },
   async inspect(f, layer, fills_layer, mode) {
@@ -97,6 +98,11 @@ const api = BROWSER ? {
   async cfpack(f, req) {
     const fd = new FormData(); fd.append('file', f); fd.append('req', JSON.stringify(req));
     return post('api/cfpack', fd);
+  },
+  async text(req, font) {
+    const fd = new FormData(); fd.append('req', JSON.stringify(req));
+    if (font) fd.append('font', font);
+    return post('api/text', fd);
   },
 };
 // cross-stitch charts (.xsd) are binary: sent to the worker as bytes, SVGs as text
@@ -308,7 +314,8 @@ function styleValues(id) {
 function renderStyles() {
   const box = $('styles');
   box.innerHTML = '';
-  for (const s of styles.filter(s => s.kind === styleKind)) {
+  // text: the lettering styles first, then every drawing style (cross-stitch words, lace words...)
+  for (const s of styles.filter(s => s.kind === styleKind || (styleKind === 'text' && s.kind === 'svg'))) {
     const b = document.createElement('button');
     b.type = 'button'; b.dataset.style = s.id; b.title = s.about;
     if (styleSamples[s.id]) { b.className = 'pic'; b.innerHTML = `<img src="${CFG.static + styleSamples[s.id]}" alt="" loading="lazy"><span>${esc(s.name)}</span>`; }
@@ -330,6 +337,8 @@ function applyStyle(id) {
   styleId = id;
   const v = styleValues(id);
   for (const o of schema) if (!styleKeep.has(o.name)) setValue(o, v[o.name]);
+  // words keep the thread colour chosen for them in the text panel, whatever the style
+  if (styleKind === 'text' && $('opt_outline_color')) $('opt_outline_color').value = textColour();
   if (chart) setChartColors();
   store('style_' + styleKind, id);
   applyMode();
@@ -478,10 +487,136 @@ document.querySelectorAll('#shapes button').forEach(b => b.addEventListener('cli
   pick(new File([svg], b.dataset.shape + '.svg', { type: 'image/svg+xml' }));
 }));
 
+// ------------------------------------------------------------------ text (lettering.py)
+// The user writes words and picks a font; Python (fontTools) turns them into an SVG of the
+// letters, which then becomes the file, with the lettering styles (satin, outlined, one line).
+// The sample under the font list shows the text in the chosen font at once, in the browser.
+let fonts = null, ownFont = null;
+const FONT_KINDS = { script: 'Script', sans: 'Sans serif', serif: 'Serif', hand: 'Handwriting' };
+const fontsBase = () => BROWSER ? new URL('fonts/', new URL(CFG.py, location.href)).href.replace(/py\/fonts\/$/, 'fonts/') : 'fonts/';
+async function loadFonts() {
+  if (fonts) return fonts;
+  const r = await fetch(fontsBase() + 'fonts.json', { cache: 'no-cache' });
+  if (!r.ok) throw new Error('fonts list: ' + r.status);
+  fonts = await r.json();
+  const sel = $('txtFont'); sel.innerHTML = '';
+  for (const [k, label] of Object.entries(FONT_KINDS)) {
+    const g = document.createElement('optgroup'); g.label = label;
+    for (const f of fonts.filter(f => f.kind === k)) g.appendChild(new Option(f.name, f.id));
+    sel.appendChild(g);
+  }
+  const g = document.createElement('optgroup'); g.label = 'Your own';
+  g.appendChild(new Option('Font file from this device (.ttf, .otf)…', '_own'));
+  sel.appendChild(g);
+  const saved = load('text') || {};
+  sel.value = fonts.some(f => f.id === saved.font) ? saved.font : 'great-vibes';
+  if (saved.text) $('txtText').value = saved.text;
+  if (saved.colour) $('txtColour').value = saved.colour;
+  if (saved.align) $('txtAlign').value = saved.align;
+  if (saved.space !== undefined) $('txtSpace').value = saved.space;
+  if (saved.weight) $('txtWeight').value = saved.weight;
+  return fonts;
+}
+// the thread colour of the words (the line styles sew them in the outline colour)
+function textColour() { return (load('text') || {}).colour || $('txtColour').value; }
+const faces = {};
+async function showFont() {
+  const sel = $('txtFont'), id = sel.value, f = (fonts || []).find(x => x.id === id);
+  const w = f && f.weight;
+  $('txtWeightBox').hidden = !w;
+  if (w) {
+    const wv = $('txtWeight');
+    wv.min = w[0]; wv.max = w[2];
+    if (+wv.value < w[0] || +wv.value > w[2]) wv.value = w[1];
+    $('txtWeightVal').textContent = wv.value;
+  }
+  $('txtFontNote').textContent = id === '_own' ? (ownFont ? 'your font: ' + ownFont.name : 'Choose a font file') : f ? f.note : '';
+  sampleText();
+  let family = null;
+  try {
+    if (id === '_own' && ownFont) {
+      family = 'svg2pes_own';
+      if (!faces[family] || faces[family]._file !== ownFont) {
+        const face = new FontFace(family, await ownFont.arrayBuffer());
+        await face.load(); document.fonts.add(face); face._file = ownFont; faces[family] = face;
+      }
+    } else if (f) {
+      family = 'svg2pes_' + f.id;
+      if (!faces[family]) {
+        const face = new FontFace(family, `url("${fontsBase() + encodeURIComponent(f.file)}")`, w ? { weight: `${w[0]} ${w[2]}` } : {});
+        faces[family] = face; await face.load(); document.fonts.add(face);
+      }
+    }
+  } catch (e) { family = null; }
+  if (sel.value !== id) return;
+  $('txtSample').style.fontFamily = family ? `"${family}", cursive` : '';
+  $('txtSample').style.fontWeight = w ? $('txtWeight').value : '';
+}
+function sampleText() {
+  const t = $('txtText').value.replace(/\s+$/, '');
+  $('txtSample').textContent = t;
+  $('txtSample').style.textAlign = $('txtAlign').value;
+  $('txtSample').style.letterSpacing = (+$('txtSpace').value / 100) + 'em';
+  $('txtAlignBox').hidden = !t.includes('\n');
+}
+$('textOpen').addEventListener('click', async () => {
+  const p = $('textPanel'), open = p.hidden;
+  p.hidden = !open; $('textOpen').setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  try { await loadFonts(); showFont(); $('txtText').focus(); }
+  catch (e) { $('txtState').textContent = 'Could not load the fonts: ' + e.message; }
+});
+$('txtFont').addEventListener('change', () => {
+  if ($('txtFont').value === '_own' && !ownFont) $('txtFontFile').click();
+  showFont();
+});
+$('txtFontFile').addEventListener('change', () => {
+  const f = $('txtFontFile').files[0];
+  if (f) {
+    ownFont = f;
+    $('txtFont').value = '_own';
+    const o = $('txtFont').querySelector('option[value="_own"]');
+    if (o) o.textContent = 'Your font: ' + f.name;
+  } else if (!ownFont && $('txtFont').value === '_own') $('txtFont').value = 'great-vibes';
+  $('txtFontFile').value = '';            // the same file can be chosen again
+  showFont();
+});
+$('txtOwnBtn').addEventListener('click', () => $('txtFontFile').click());
+$('txtFontNote').addEventListener('click', () => { if ($('txtFont').value === '_own') $('txtFontFile').click(); });
+$('txtText').addEventListener('input', sampleText);
+$('txtAlign').addEventListener('change', sampleText);
+$('txtSpace').addEventListener('input', sampleText);
+$('txtWeight').addEventListener('input', () => { $('txtWeightVal').textContent = $('txtWeight').value; $('txtSample').style.fontWeight = $('txtWeight').value; });
+$('txtGo').addEventListener('click', async () => {
+  const text = $('txtText').value, id = $('txtFont').value;
+  if (!text.trim()) { $('txtState').textContent = 'Write some text first.'; $('txtText').focus(); return; }
+  if (id === '_own' && !ownFont) { $('txtFontFile').click(); return; }
+  const f = (fonts || []).find(x => x.id === id);
+  const req = { text, font: id === '_own' ? '' : id, colour: $('txtColour').value, align: $('txtAlign').value,
+                letter_space: +$('txtSpace').value, weight: f && f.weight ? +$('txtWeight').value : null };
+  store('text', { text, font: id, colour: req.colour, align: req.align, space: req.letter_space, weight: $('txtWeight').value });
+  $('txtGo').disabled = true; $('txtState').textContent = 'Writing the letters…';
+  try {
+    const j = await api.text(req, id === '_own' ? ownFont : null);
+    $('txtState').textContent = (j.notes || []).join(' ');
+    const name = (text.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30) || 'text') + '.svg';
+    // the thread of the letters in the line styles is the outline colour
+    sizeTouched = false;                   // the words fill the hoop
+    await pick(new File([j.svg], name, { type: 'image/svg+xml' }));
+    if ($('opt_outline_color')) $('opt_outline_color').value = req.colour;
+    $('textPanel').hidden = true; $('textOpen').setAttribute('aria-expanded', 'false');
+    $('textOpen').textContent = '✍ Change the text…';
+  } catch (e) {
+    $('txtState').textContent = e.message;
+  } finally { $('txtGo').disabled = false; }
+});
+
 async function pick(f) {
   let head = new Uint8Array(0);
   try { head = new Uint8Array(await f.slice(0, 65536).arrayBuffer()); } catch (e) { /* unreadable: inspect reports it */ }
   f._chart = head[0] === 0x10 && head[1] === 0x05;
+  // text written in the text panel (lettering.py marks its SVG): the lettering styles
+  f._text = !f._chart && new TextDecoder('utf-8', { fatal: false }).decode(head.slice(0, 2048)).includes('data-svg2pes="lettering"');
   // a PES embroidery file (by its first bytes: phones may drop the ending) is opened in the viewer
   f._pes = String.fromCharCode(...head.slice(0, 4)) === '#PES';
   if (!f._chart && !f._pes && head.length && !new TextDecoder('utf-8', { fatal: false }).decode(head).includes('<svg')) {
@@ -510,7 +645,7 @@ async function pick(f) {
     workChanged(true);
     return viewPes(f);
   }
-  setStyleKind(isChart(f) ? 'chart' : 'svg');   // charts: the chart styles (cross-stitch, satin, stem)
+  setStyleKind(isChart(f) ? 'chart' : f._text ? 'text' : 'svg');   // charts: the chart styles (cross-stitch, satin, stem)
   if (isChart(f)) {
     $('thumbWrap').classList.remove('on'); $('thumbLayers').innerHTML = ''; thumbSvg = null;
   } else showThumb(f);
