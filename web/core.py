@@ -144,7 +144,7 @@ CHOICE_LABELS = {
              'grid': 'grid', 'circles': 'circles', 'light': 'light sparse', 'applique': 'appliqué'},
     'line': {'run': 'running stitch', 'triple': 'triple stitch', 'stem': 'stem stitch, like a twisted cord',
              'chain': 'chain stitch: a row of small loops', 'satin': 'narrow satin',
-             'satin-var': 'variable-width satin', 'filigree': 'filigree: sparse satin, like in scrolls',
+             'satin-var': 'variable-width satin', 'letter': 'lettering satin: as wide as each stroke', 'filigree': 'filigree: sparse satin, like in scrolls',
              'taper': 'tapered satin: dense, swells in the middle, sharp points at the ends',
              'zigzag': 'zigzag', 'feather': 'feather stitch',
              'blanket': 'blanket stitch', 'wave': 'wave'},

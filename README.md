@@ -544,12 +544,16 @@ python lettering.py --list                                                  (the
   lines, `--line-gap` and `--letter-space` change the spacing, `--text-color` is the thread colour
   of the colour styles. `\n` starts a new line. Kerning pairs of the font are used. Letters the
   font does not have are left out and named in a note.
-- Three lettering styles: **Satin letters** (`text-satin`: the letters filled with satin, wide
-  strokes with tatami, script hairlines as running stitch), **Outlined letters** (`text-outline`:
-  running stitch round every letter, sewn twice) and **One line through the letters**
-  (`text-line`: one smooth running line along the middle of each stroke, best with thin scripts
-  such as Sacramento). Inside a word the letters are joined; gaps over 3 mm (between words) become
-  a trim. Every drawing style works on text too (cross-stitch words, fluffy letters...).
+- Three lettering styles: **Satin letters** (`text-satin`, `--line letter`: every stroke is a
+  satin column exactly as wide as the stroke, following it round the curves, so the edges are smooth
+  and the font keeps its thick and thin; hairlines become a fine 0.55 mm satin cord, dots of i and j
+  a small satin; a running-stitch pass underneath is the underlay. Bold fonts, whose strokes are
+  wider than 1.4 mm on average, are too wide for columns round their curves: their letters are filled
+  with satin or tatami instead), **Outlined letters** (`text-outline`: running stitch round every
+  letter, sewn twice) and **One line through the letters** (`text-line`: one smooth running line
+  along the middle of each stroke, best with thin scripts such as Sacramento). Letters that touch
+  (script fonts) are sewn in one go; a gap between letters or words becomes a trim, so print fonts
+  need about one trim per letter. Every drawing style works on text too (cross-stitch words...).
 - On the site: "✍ Write text…" under the file box: type the text (Enter = new line), pick a
   font (the text is shown in it at once), thread colour, weight and letter spacing, then
   "Use this text". The words become the file, the lettering styles appear first.

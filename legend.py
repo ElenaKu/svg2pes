@@ -103,6 +103,8 @@ def _entries():
         ('satin-var', 'Variable-width satin', 'A satin column, wider where the drawn line is thicker.'),
         ('filigree', 'Filigree', 'Open, sparse satin, like in scrolls and filigree designs.'),
         ('taper', 'Tapered satin', 'Dense satin that swells in the middle and ends in sharp points.'),
+        ('letter', 'Lettering satin', 'A satin column exactly as wide as the drawn stroke, with its thick and thin: '
+                                      'used for text (Satin letters).'),
         ('zigzag', 'Zigzag', 'An open zigzag along the line.'),
         ('feather', 'Feather stitch', 'Branches alternating on both sides of the line.'),
         ('blanket', 'Blanket stitch', 'Short teeth on one side of the line.'),

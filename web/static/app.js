@@ -1972,7 +1972,8 @@ function fabricColour() {
 
 function draw() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = fabricColour(); ctx.fillRect(0, 0, cv.width, cv.height);
+  // the fabric picked above the picture shows in every view ("as converted": the design's --fabric)
+  ctx.fillStyle = $('fabric').value === 'auto' ? fabricColour() : realFabric(); ctx.fillRect(0, 0, cv.width, cv.height);
   if (!result) return;
   const { k, ox, oy } = transform();
   const real = view === 'real' && window.Realistic && !tapOn;
@@ -2096,7 +2097,7 @@ function legend() {
 function setView(v) {
   view = v;
   $('vThread').setAttribute('aria-pressed', v === 'thread'); $('vRoute').setAttribute('aria-pressed', v === 'route');
-  $('vReal').setAttribute('aria-pressed', v === 'real'); $('fabricBox').hidden = v !== 'real';
+  $('vReal').setAttribute('aria-pressed', v === 'real');
   draw();
 }
 $('vThread').onclick = () => setView('thread');
