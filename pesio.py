@@ -247,3 +247,15 @@ def save_pes(pat, stats, path, brand='design'):
     """write the PES file, read it back and add its statistics to stats (command line)"""
     stats['threads'] = write_pes(pat, path, brand)
     stats.update(stitch_stats(pe.read_pes(path)))
+
+
+def mode_result(pat, stats, brand, stitch_pts, thread_idx, mask, rgb, ppmm, palette=None):
+    """what a colour mode's convert() returns (the shape of handfill.convert): the PES bytes
+    (stats get the threads and the file's statistics), the stitches and their thread
+    numbers, the palette (#rrggbb; default: the hex of stats['palette']), the design's mask
+    and colour picture at ppmm pixels per mm"""
+    data = pes_bytes(pat, stats, brand)
+    if palette is None:
+        palette = [p['hex'] for p in stats['palette']]
+    return dict(pes=data, stats=stats, stitch_pts=stitch_pts, thread_idx=thread_idx, palette=palette,
+                mask=mask, rgb=rgb, ppmm=ppmm)
