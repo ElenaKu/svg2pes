@@ -769,6 +769,48 @@ def merge_specks(cells, min_cells):
     return cells
 
 
+# sew_cells: pieces of one colour that cost less than this (crosses x colour difference to the
+# colour around them) take that colour, tried in turn until the trims fit --cross-max-trims
+MERGE_COSTS = (25, 50, 100, 200, 400)
+
+
+def merge_cheap_pieces(cells, lab, limit):
+    """Fewer pieces for fewer trims, losing as little of the picture as possible: a piece of one
+    colour whose crosses x colour difference (Delta E) to the most alike colour touching it is
+    under limit takes that colour. A big piece of a near-identical grey goes before a small piece
+    of a dark line on a light leaf. The last piece of a colour is kept (no colour disappears);
+    pieces alone on the fabric stay."""
+    cells = cells.copy()
+    ring = np.ones((3, 3), int)
+    for _ in range(3):
+        changed = False
+        for c in np.unique(cells[cells >= 0]).tolist():
+            comp, n = ndi.label(cells == c, structure=ring)
+            if n <= 1:
+                continue
+            sizes = np.bincount(comp.ravel())
+            cand = []
+            for idx in range(1, n + 1):
+                m = comp == idx
+                around = cells[ndi.binary_dilation(m, structure=ring) & ~m]
+                around = np.unique(around[(around >= 0) & (around != c)])
+                if not len(around):
+                    continue
+                de = np.sqrt(((lab[around] - lab[c]) ** 2).sum(-1))
+                k = int(np.argmin(de))
+                cand.append((sizes[idx] * float(de[k]), idx, int(around[k])))
+            left = n
+            for cost, idx, to in sorted(cand):
+                if cost >= limit or left <= 1:
+                    break
+                cells[comp == idx] = to
+                left -= 1
+                changed = True
+        if not changed:
+            break
+    return cells
+
+
 def colour_route(cells, colour, later, pos, passes, budget, kinds=None, geo=None, underlay=False, own=None,
                  order='cells'):
     """All crosses of one colour as pieces of continuous thread:
@@ -1326,21 +1368,25 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
            min(max(0.0, float(getattr(args, 'cross_spread', 0) or 0)), 0.2 * cell) / half_cell)
     underlay = bool(getattr(args, 'cross_underlay', False))
     min_stitch = max(0.0, float(getattr(args, 'cross_min_stitch', 0.0) or 0.0))
-    # tries in order until the trims fit: longer hidden travel first, then merging small pieces
-    tries = [(travel, min_piece)]
+    # tries in order until the trims fit: longer hidden travel first, then merging the pieces that
+    # change the picture least (merge_cheap_pieces), then (charts) longer travel still
+    tries = [(travel, min_piece, 0)]
     if max_trims > 0:
-        tries += [(t, min_piece) for t in (2 * travel, 4 * travel) if t > 0]
+        tries += [(t, min_piece, 0) for t in (2 * travel, 4 * travel) if t > 0]
         if keep_crosses:
-            tries += [(8 * travel, min_piece)] if travel > 0 else []
+            tries += [(8 * travel, min_piece, 0)] if travel > 0 else []
         else:
-            tries += [(max(4 * travel, 10.0), mp) for mp in range(min_piece + 1, min_piece + 6)]
+            far = max(8 * travel, 10.0)
+            tries += [(far, min_piece, 0)] + [(far, min_piece, lim) for lim in MERGE_COSTS]
     bs_cells = backstitch_cells(lines, knots, grid.shape)
 
     def mm(q, o=(0.0, 0.0)):
         return (gx + (q[0] + o[0]) * half_cell, gy + (q[1] + o[1]) * half_cell)
 
-    for travel_mm, mp in tries:
+    for travel_mm, mp, merge_cost in tries:
         cells = merge_specks(grid, mp)
+        if merge_cost:
+            cells = merge_cheap_pieces(cells, lab, merge_cost)
         present = [c for c in range(len(palette)) if (cells == c).any()]
         # threads: a plain colour is one thread; a blend is sewn by each of its threads with 2 passes.
         # Every thread is sewn once, over all its crosses (plain and blend shares) - colours of the
@@ -1458,7 +1504,7 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
 
     stats.update(cross_overlap=round(geo[0] * half_cell, 3), cross_spread=round(geo[1] * half_cell, 3),
                  cross_underlay=underlay)
-    stats.update(cross_travel_used=travel_mm, cross_min_piece_used=mp)
+    stats.update(cross_travel_used=travel_mm, cross_min_piece_used=mp, cross_merge_cost_used=merge_cost)
     # back stitches that could not follow their crosses: at the end, light to dark
     rest_l = [l for l in lines if l[4] not in merged]
     rest_k = [q for q in knots if q[2] not in merged]
