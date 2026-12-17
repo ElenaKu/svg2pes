@@ -174,9 +174,12 @@ P1 - quality
 - [x] Readability score (stats, command line, `qc.csv`); `--hoops auto` in the batch (5x7 under 0.8).
 - [x] Colour reduction: `--cross-merge-de 5`, `--cross-min-colour 15`, `--cross-min-island 4` on by default
       (a speck goes, a piece of a thin line takes the line's colour instead of breaking it).
-- [~] Stitch order: greedy order for more than 6 colours, kept when it needs fewer trims than light to dark.
-      Trims are still 14-35 with 12 colours at 1.5 mm (limit 20): the crosses of many colours lie in many
-      separate pieces. Fewer colours (8) or bigger crosses help most.
+- [x] Stitch order: greedy order for more than 6 colours, kept when it needs fewer trims than light to dark.
+      Trims were 19-36 with 12 colours at 1.5 mm: the crosses of many colours lie in many separate pieces.
+      Now the trim loop also hides travel up to 80 mm and sews the cheapest pieces (small, colour almost the
+      same as next to it) in the neighbour colour: 8-17 trims on the 6 regression roses (QC limit 20).
+- [ ] Elena's hard limit of 10 trims is still not reached on every rose at 12 colours (018, 047, 065: 14-17);
+      8 colours or bigger crosses get there.
 - [x] Listing preview: `--preview-plain`, and the preview in the buyer ZIP (drawn from the stitches, on the fabric).
 
 P2 - buyer package
