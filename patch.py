@@ -23,6 +23,7 @@ import pyembroidery as pe
 import pesio
 
 SHAPES = ('outline', 'circle', 'oval', 'rectangle')
+BASES = ('stitched', 'fabric', 'hooped')
 U = 10.0                 # PES units per mm
 R = 5.0                  # raster px per mm for the silhouette
 LIGHT_BG = '#f3ead8'     # auto background on a mostly dark design: cream
@@ -38,9 +39,20 @@ def add_arguments(ap):
     ap.add_argument('--patch-shape', choices=list(SHAPES), default='outline',
                     help='patch shape: outline = follows the outline of the design, with rounded corners '
                          '(default); circle; oval; rectangle (with rounded corners)')
+    ap.add_argument('--patch-base', choices=list(BASES), default='stitched',
+                    help='what the patch is made of: stitched = a tatami background sewn over the whole patch '
+                         '(default); fabric = a piece of fabric sewn on as appliqué: placement line, stop (lay '
+                         'the fabric), tack-down, stop (trim the fabric close to the tack-down), then the design '
+                         'and the border; hooped = the patch fabric itself is in the hoop, only the design and the '
+                         'border are sewn')
+    ap.add_argument('--patch-back', action=argparse.BooleanOptionalAction, default=False,
+                    help='cover the back of the patch: the machine stops before the border; put a piece of '
+                         'felt or fabric under the hoop, and the border sews through it, so the back is neat '
+                         '(trim it along the border afterwards)')
     ap.add_argument('--patch-color', default='auto',
-                    help='background thread of the patch as #rrggbb; auto = cream under a dark design, navy '
-                         'under a light one; none = no stitched background (the patch fabric shows, e.g. twill)')
+                    help='background of the patch as #rrggbb: the thread of a stitched background, or the colour '
+                         'of the fabric (its placement and tack-down are sewn in a thread of that colour); '
+                         'auto = cream under a dark design, navy under a light one; none = the same as --patch-base hooped')
     ap.add_argument('--patch-border-color', default='auto',
                     help='border thread as #rrggbb; auto = the darkest thread of the design (navy if the design '
                          'has no dark thread)')
@@ -50,7 +62,7 @@ def add_arguments(ap):
                     help='width of the satin border, mm (default 3.0)')
 
 
-OPTION_DESTS = {'patch', 'patch_shape', 'patch_color', 'patch_border_color', 'patch_margin', 'patch_border'}
+OPTION_DESTS = {'patch', 'patch_base', 'patch_back', 'patch_shape', 'patch_color', 'patch_border_color', 'patch_margin', 'patch_border'}
 
 
 def outer(opts):
@@ -250,7 +262,7 @@ def background(poly, dense, entry, opts):
                                tatami_stitch=float(opts.get('tatami_stitch') or 3.0),
                                pull_comp=float(opts.get('pull_comp') or 0.2),
                                underlay=not opts.get('no_underlay'), min_area=3.0)
-    out = _hide_travel(list(out), area)
+    out = _hide_travel(list(out), area, poly, dense, bw)
     while out and out[-1][2] == 'travel':       # no walk back over the finished fill: the
         out.pop()                                # thread is cut at the colour change anyway
     clean, last = [], e
@@ -260,57 +272,111 @@ def background(poly, dense, entry, opts):
     return [(e[0], e[1], 'start')] + clean
 
 
-def _hide_travel(out, area):
-    """a walk between fill blocks that would lie on top of rows already sewn shows as a line
-    on the finished background: there the thread is cut and the needle jumps instead"""
+VISIBLE_MM = 4.0      # background travel that may lie on top of finished background rows (same thread)
+
+
+def _hide_travel(out, area, poly, dense, bw):
+    """a walk between fill blocks that lies on top of rows already sewn shows as a line on the
+    finished background. Under the border or under the design's own dense parts it is hidden.
+    Of the fill's own walk, a straight walk and a walk along the edge the least visible is
+    taken; when even that shows more than VISIBLE_MM, the thread is cut and the needle jumps"""
     import cv2
-    x0, y0 = area.bounds[0] - 1, area.bounds[1] - 1
-    w = int((area.bounds[2] - x0 + 2) * 2) + 1
-    h = int((area.bounds[3] - y0 + 2) * 2) + 1
+    from shapely.geometry import LineString
+    x0, y0 = poly.bounds[0] - 1, poly.bounds[1] - 1
+    w = int((poly.bounds[2] - x0 + 2) * 2) + 1
+    h = int((poly.bounds[3] - y0 + 2) * 2) + 1
     done = np.zeros((h, w), np.uint8)
+    # hidden later: the border band and the parts the design covers
+    cover = np.full((h, w), 255, np.uint8)
+    inner = poly.buffer(-bw * 0.85, 32)
+    from fills import _parts
+    for p in _parts(inner):
+        cv2.fillPoly(cover, [np.round((np.asarray(p.exterior.coords) - (x0, y0)) * 2).astype(np.int32)], 0)
+    for p in _parts(dense):
+        cv2.fillPoly(cover, [np.round((np.asarray(p.exterior.coords) - (x0, y0)) * 2).astype(np.int32)], 255)
+
+    def visible(pts):
+        pts = np.asarray(pts, float)
+        if len(pts) < 2:
+            return 0.0
+        seg = np.cumsum(np.r_[0, np.hypot(*np.diff(pts, axis=0).T)])
+        L = seg[-1]
+        if L < 1.0:
+            return 0.0
+        n = max(2, int(L / 0.5))
+        vis = 0
+        for t in np.linspace(0, L, n)[1:-1]:
+            px = int((np.interp(t, seg, pts[:, 0]) - x0) * 2)
+            py = int((np.interp(t, seg, pts[:, 1]) - y0) * 2)
+            if 0 <= py < h and 0 <= px < w and done[py, px] and not cover[py, px]:
+                vis += 1
+        return vis * L / max(1, n - 2)
+
+    inside = poly.buffer(-bw * 0.3)
+    inmask = np.zeros((h, w), np.uint8)
+    for p in _parts(inside):
+        cv2.fillPoly(inmask, [np.round((np.asarray(p.exterior.coords) - (x0, y0)) * 2).astype(np.int32)], 255)
     res, i, prev = [], 0, None
     while i < len(out):
         x, y, k = out[i]
         if k != 'travel':
             if k == 'tatami' and prev is not None and prev[2] == 'tatami':
-                a = (int((prev[0] - x0) * 2), int((prev[1] - y0) * 2))
-                b = (int((x - x0) * 2), int((y - y0) * 2))
-                cv2.line(done, a, b, 255, 2)
+                cv2.line(done, (int((prev[0] - x0) * 2), int((prev[1] - y0) * 2)),
+                         (int((x - x0) * 2), int((y - y0) * 2)), 255, 2)
             res.append(out[i]); prev = out[i]; i += 1
             continue
         j = i
         while j < len(out) and out[j][2] == 'travel':
             j += 1
-        walk = out[i:j]
-        pts = np.array([(p[0], p[1]) for p in walk] + ([out[j][:2]] if j < len(out) else []), float)
-        if prev is not None:
-            pts = np.vstack([[prev[:2]], pts])
-        L = float(np.hypot(*np.diff(pts, axis=0).T).sum()) if len(pts) > 1 else 0.0
-        on = 0
-        if L > 3.0:
-            n = max(2, int(L / 0.5))
-            seg = np.cumsum(np.r_[0, np.hypot(*np.diff(pts, axis=0).T)])
-            for t in np.linspace(0, L, n)[1:-1]:
-                qx = np.interp(t, seg, pts[:, 0]); qy = np.interp(t, seg, pts[:, 1])
-                px, py = int((qx - x0) * 2), int((qy - y0) * 2)
-                if 0 <= py < h and 0 <= px < w and done[py, px]:
-                    on += 1
-            on = on / max(1, n - 2)
-        if on > 0.2 and j < len(out):
-            # along the edge instead: under the border, or under the design's own fill
-            a, b = pts[0], np.array(out[j][:2])
-            edge = _edge_walk(area, a, b)
-            if edge is not None:
-                res.extend((q[0], q[1], 'travel') for q in edge)
-                prev = (edge[-1][0], edge[-1][1], 'travel') if edge else prev
-            else:
-                res.append((out[j][0], out[j][1], 'jump'))
-                prev = None
+        walk = [np.array(p[:2]) for p in out[i:j]]
+        if prev is None or j >= len(out):
+            res.extend(out[i:j]); prev = out[j - 1]; i = j
+            continue
+        a, b = np.array(prev[:2]), np.array(out[j][:2])
+        tries = [(visible([a] + walk + [b]), walk)]
+        if inside.contains(LineString([a, b])):
+            import common
+            tries.append((visible([a, b]), [np.asarray(q) for q in common.resample_segment(a, b, 2.5)]))
+        edge = _edge_walk(area, a, b)
+        if edge is not None:
+            tries.append((visible([a] + edge), edge))
+        if min(t[0] for t in tries) > VISIBLE_MM:
+            way = _hidden_way(a, b, done, cover, inmask, x0, y0)
+            if way is not None:
+                tries.append((visible([a] + way), way))
+        v, best = min(tries, key=lambda t: t[0])
+        if v <= VISIBLE_MM:
+            res.extend((q[0], q[1], 'travel') for q in best)
+            prev = res[-1]
         else:
-            res.extend(walk)
-            prev = walk[-1]
+            res.append((b[0], b[1], 'jump'))
+            prev = None
         i = j
     return res
+
+
+def _hidden_way(a, b, done, cover, inmask, x0, y0):
+    """the walk from a to b that crosses the fewest finished background rows outside the
+    places hidden later (border band, the design's dense parts): cheapest path on a 0.5 mm grid"""
+    from skimage.graph import route_through_array
+    cost = np.where(inmask > 0, 1.0, 1e6)
+    cost[(done > 0) & (cover == 0) & (inmask > 0)] = 40.0
+    h, w = cost.shape
+    pa = (min(h - 1, max(0, int((a[1] - y0) * 2))), min(w - 1, max(0, int((a[0] - x0) * 2))))
+    pb = (min(h - 1, max(0, int((b[1] - y0) * 2))), min(w - 1, max(0, int((b[0] - x0) * 2))))
+    cost[pa] = cost[pb] = 1.0
+    try:
+        path, total = route_through_array(cost, pa, pb, fully_connected=True, geometric=True)
+    except Exception:  # noqa: BLE001
+        return None
+    if total >= 1e6:
+        return None
+    pts = np.array([(c / 2 + x0, r / 2 + y0) for r, c in path], float)
+    out, last = [], np.asarray(a, float)
+    for q in pts[1:-1]:
+        if math.hypot(*(q - last)) >= 2.0:
+            out.append(q); last = q
+    return out + [np.asarray(b, float)]
 
 
 def _edge_walk(area, a, b, across=1.5):
@@ -331,6 +397,27 @@ def _edge_walk(area, a, b, across=1.5):
     pa = np.array(nearest_points(ring, Point(*a))[0].coords[0])
     pb = np.array(nearest_points(ring, Point(*b))[0].coords[0])
     return [pa] + fills._ring_path(ring, pa, pb, 2.0) + [b]
+
+
+def fabric(poly, start, opts):
+    """appliqué fabric: placement line, stop, tack-down, both under the border.
+    Returns (placement seq, tack-down seq)"""
+    import fills
+    from shapely.geometry import Point
+    bw = float(opts.get('patch_border') or 3.0)
+
+    def ring_run(inset, step):
+        parts = fills._parts(poly.buffer(-inset, 32))
+        if not parts:
+            return []
+        ring = max(parts, key=lambda p: p.area).exterior
+        L = ring.length
+        s0 = ring.project(Point(*start))
+        n = max(8, int(math.ceil(L / step)))
+        return [ring.interpolate((s0 + t) % L).coords[0] for t in np.linspace(0, L, n + 1)]
+    place = ring_run(bw * 0.45, 2.0)
+    tack = ring_run(bw * 0.65, 2.0)
+    return ([(x, y, 'applique') for x, y in place], [(x, y, 'applique') for x, y in tack])
 
 
 def border(poly, start, opts):
@@ -365,7 +452,7 @@ def colours(pat, opts):
     tot = sum(weight.values()) or 1.0
     mean = sum(_lum(th[min(c, len(th) - 1)]) * w for c, w in weight.items()) / tot
     bg = str(opts.get('patch_color') or 'auto').lower()
-    if bg == 'none':
+    if bg == 'none' or opts.get('patch_base') == 'hooped':
         bg = None
     elif bg == 'auto':
         bg = DARK_BG if mean > 165 else LIGHT_BG
@@ -411,6 +498,23 @@ def _split(seq):
     return runs
 
 
+def _mid_trims(pat):
+    """trims inside a thread colour (not the cut at the end of a colour, nor one before the
+    first stitch of a colour: the machine has cut the thread there already)"""
+    n, pending, started = 0, 0, False
+    for _, _, c in pat.stitches:
+        cmd = c & pe.COMMAND_MASK
+        if cmd == pe.TRIM:
+            pending += 1
+        elif cmd in (pe.COLOR_CHANGE, pe.END):
+            pending, started = 0, False
+        elif cmd == pe.STITCH:
+            if pending and started:
+                n += pending
+            pending, started = 0, True
+    return n
+
+
 def apply(res, opts):
     """res: a finished result (pes, stats, stitch_pts, mask / rgb, ...). The patch's background
     goes first, the design on top, the border last. Updates res in place and returns it."""
@@ -426,14 +530,21 @@ def apply(res, opts):
     body = [s for s in main.stitches if (s[2] & pe.COMMAND_MASK) != pe.END]
     first = next((np.array((x, y)) / U for x, y, c in body if (c & pe.COMMAND_MASK) == pe.STITCH), None)
     last = next((np.array((x, y)) / U for x, y, c in reversed(body) if (c & pe.COMMAND_MASK) == pe.STITCH), None)
-    seq_bg = background(poly, _dense(runs, poly), first, opts) if bg else []
+    base = 'hooped' if bg is None else (opts.get('patch_base') or 'stitched')
+    pre = []                                     # [(thread hex, name, seq)] sewn before the design
+    if base == 'stitched':
+        pre = [(bg, 'Patch background', background(poly, _dense(runs, poly), first, opts))]
+    elif base == 'fabric':
+        place, tack = fabric(poly, first, opts)
+        pre = [(bg, 'Patch fabric placement', place), (bg, 'Patch fabric tack-down', tack)]
+    pre = [b for b in pre if b[2]]
     seq_bd = border(poly, last, opts)
 
     pat = pe.EmbPattern()
     n_bg = trims = 0
-    if seq_bg:
-        trims += _emit(pat, seq_bg, bg, 'Patch background', True)
-        n_bg = 1
+    for i, (hexc, name, seq) in enumerate(pre):
+        trims += _emit(pat, seq, hexc, name, i == 0)
+        n_bg += 1
     # the design
     if n_bg:
         pat.add_command(pe.COLOR_CHANGE)
@@ -442,7 +553,9 @@ def apply(res, opts):
     for x, y, cmd in body:
         pat.stitches.append([x, y, cmd])
     n_main = max(1, len(main.threadlist))
-    same = main.threadlist and main.threadlist[-1].hex_color().lower() == bd.lower()
+    back = bool(opts.get('patch_back'))
+    # the border in the design's last thread: no change (but a back cover needs the stop)
+    same = bool(main.threadlist) and main.threadlist[-1].hex_color().lower() == bd.lower() and not back
     if same:                                     # the border in the design's last thread: no change
         pat.add_command(pe.TRIM)
         trims += 1
@@ -451,7 +564,7 @@ def apply(res, opts):
         for q in list(pesio.lock(pts, True)) + list(pts) + list(pesio.lock(pts, False)):
             pat.add_stitch_absolute(pe.STITCH, q[0] * U, q[1] * U)
     else:
-        trims += _emit(pat, seq_bd, bd, 'Patch border', False)
+        trims += _emit(pat, seq_bd, bd, 'Patch border (backing under the hoop first)' if back else 'Patch border', False)
     pat.add_command(pe.END)
     buf = io.BytesIO()
     th = pesio.write_pes(pat, buf, opts.get('threads', 'design'))
@@ -459,12 +572,17 @@ def apply(res, opts):
     st = res['stats']
     st['threads'] = th
     st.update(pesio.stitch_stats(pe.read_pes(io.BytesIO(res['pes']))))
-    st['trims'] = int(st.get('trims', 0) or 0) + trims
-    st['jumps'] = int(st.get('jumps', 0) or 0) + trims
+    added = max(0, _mid_trims(pe.read_pes(io.BytesIO(res['pes']))) - _mid_trims(main))
+    st['trims'] = int(st.get('trims', 0) or 0) + added
+    st['jumps'] = int(st.get('jumps', 0) or 0) + added
     st['colors'] = n_bg + n_main + (0 if same else 1)
+    if base == 'fabric':
+        st['stops'] = int(st.get('stops', 0) or 0) + 2    # lay the fabric; trim it
+    if back:
+        st['stops'] = int(st.get('stops', 0) or 0) + 1    # the backing under the hoop
     st['color_changes'] = st['colors'] - 1
     x0, y0, x1, y1 = poly.bounds
-    st['patch'] = dict(shape=opts.get('patch_shape') or 'outline', background=bg, border=bd,
+    st['patch'] = dict(shape=opts.get('patch_shape') or 'outline', base=base, back=back, background=bg, border=bd,
                        size_mm=(round(x1 - x0, 1), round(y1 - y0, 1)))
 
     # the preview: the same points in the result's own picture coordinates (grown when the
@@ -473,10 +591,14 @@ def apply(res, opts):
     key = 'rgb' if 'rgb' in res else 'mask'
     img = res[key]
     H, W = img.shape[:2]
-    lo = np.array([x0, y0]) + c_old - 1.0
-    hi = np.array([x1, y1]) + c_old + 1.0
-    padl = np.maximum(0, np.ceil(-lo * ppmm)).astype(int)
-    padr = np.maximum(0, np.ceil((hi - (W / ppmm, H / ppmm)) * ppmm)).astype(int)
+    # the page draws the hoop round the middle of the picture, and the machine centres the
+    # design on its stitches: grow the picture so that the patch sits exactly in its middle
+    lo = np.array([x0, y0]) + c_old
+    hi = np.array([x1, y1]) + c_old
+    a, b = lo, np.array([W / ppmm, H / ppmm]) - hi          # free mm before / after the patch
+    t = np.maximum(np.maximum(a, b), 1.0)
+    padl = np.round((t - a) * ppmm).astype(int)
+    padr = np.round((t - b) * ppmm).astype(int)
     if padl.any() or padr.any():
         pw = [(padl[1], padr[1]), (padl[0], padr[0])] + ([(0, 0)] if img.ndim == 3 else [])
         fill = 255 if key == 'rgb' and img.dtype == np.uint8 else (1.0 if key == 'rgb' else 0)
@@ -491,14 +613,21 @@ def apply(res, opts):
         mpal = [main.threadlist[0].hex_color() if main.threadlist else '#000000']
     design = [(x + shift[0], y + shift[1], 'jump' if i == 0 and n_bg else k)
               for i, (x, y, k) in enumerate(res['stitch_pts'])]
-    pal = ([bg] if n_bg else []) + mpal
+    pal = [h for h, _, _ in pre] + mpal
     bd_i = len(pal) - 1 if same else len(pal)
     if not same:
         pal.append(bd)
-    pts = [(x + c[0], y + c[1], k) for x, y, k in seq_bg]
+    pts, tix = [], []
+    for i, (_, _, seq) in enumerate(pre):
+        pts += [(x + c[0], y + c[1], 'jump' if j == 0 and i else k) for j, (x, y, k) in enumerate(seq)]
+        tix += [i] * len(seq)
     res['stitch_pts'] = (pts + design
                          + [(x + c[0], y + c[1], 'jump' if i == 0 else k) for i, (x, y, k) in enumerate(seq_bd)])
-    res['thread_idx'] = [0] * len(pts) + mt + [bd_i] * len(seq_bd)
+    res['thread_idx'] = tix + mt + [bd_i] * len(seq_bd)
+    if base == 'fabric':
+        # the page draws the fabric under the stitches: the patch outline in picture mm
+        ring = np.asarray(poly.simplify(0.2).exterior.coords) + c
+        st['patch']['outline'] = [[round(float(x), 2), round(float(y), 2)] for x, y in ring]
     res['palette'] = pal
     return res
 

@@ -577,8 +577,13 @@ the edge, under the border or the design, so no travel line shows and no trims a
     python svg2pes.py drawing.svg --style painted --patch --patch-shape circle
 
 - `--patch-shape`: `outline` (follows the design, rounded corners; default), `circle`, `oval`, `rectangle`.
-- `--patch-color`: background thread `#rrggbb`; `auto` = cream under a dark design, navy under a light one;
-  `none` = no stitched background (twill patch).
+- `--patch-base`: `stitched` (tatami background, default); `fabric` = appliqué: placement line, stop
+  (lay the fabric), tack-down, stop (trim the fabric close to it), then the design and the border;
+  `hooped` = the patch fabric is in the hoop, only the design and the border are sewn.
+- `--patch-back`: cover the back: the machine stops before the border, a piece of felt or fabric goes under
+  the hoop, the border sews through it (trim it along the border afterwards).
+- `--patch-color`: background thread or fabric colour `#rrggbb`; `auto` = cream under a dark design, navy
+  under a light one; `none` = the same as `--patch-base hooped`.
 - `--patch-border-color`: `auto` = the darkest thread of the design. When it is the design's last thread,
   the border follows without a thread change.
 - `--patch-margin` (2.5 mm) and `--patch-border` (3 mm).
