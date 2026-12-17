@@ -67,23 +67,23 @@
   "xxx": "0fa9b2030adb6cd9"
  },
  "cli-both": {
-  "flower_layers_both.pes": "ceb449d674ca724e",
+  "flower_layers_both.pes": "5ee8fbb1602b800a",
   "flower_layers_both_preview.png": "9c216a79370513aa",
   "stdout": "d1313f46c293be51"
  },
  "cli-crewel": {
-  "flower_layers_crewel.pes": "1c14514fd0ba646d",
+  "flower_layers_crewel.pes": "ba280b4737ca2d86",
   "flower_layers_crewel_directions.png": "013ab48f21170379",
   "flower_layers_crewel_preview.png": "abe77c657f11ad98",
   "stdout": "b0a1e8a1af932a7e"
  },
  "cli-cross": {
-  "flower_layers_cross.pes": "499390cdd7cc408a",
+  "flower_layers_cross.pes": "dea37756a3258d54",
   "flower_layers_cross_preview.png": "48895f0dbc8be4bb",
-  "stdout": "9c75053e25d21bc0"
+  "stdout": "84a5631672894dff"
  },
  "cli-dst": {
-  "flower_layers.dst": "afd398d8a1849e46",
+  "flower_layers.dst": "2f6aaacde747b51f",
   "flower_layers_preview.png": "1c0576fac4231487",
   "stdout": "0dfed884a59e091b"
  },
@@ -97,18 +97,18 @@
   "stdout": "e0bdcc9f1881c3b1"
  },
  "cli-jacobean": {
-  "flower_layers_jacobean.pes": "e6352b1e1a78695c",
+  "flower_layers_jacobean.pes": "b8db3fa5a95856a8",
   "flower_layers_jacobean_preview.png": "a71374ece2df1fe1",
   "flower_layers_jacobean_stitches.png": "117b3c0441a82ca3",
   "stdout": "15c55929b943610f"
  },
  "cli-lace": {
-  "flower_layers_lace.pes": "21c2503051499bda",
+  "flower_layers_lace.pes": "45ed476f9f6f220f",
   "flower_layers_lace_preview.png": "3867e59cc461a910",
   "stdout": "ec0077035c4ff95a"
  },
  "cli-outlines": {
-  "flower_layers.pes": "1988862bbf0a329e",
+  "flower_layers.pes": "cb9adcc6bf7661b9",
   "flower_layers_preview.png": "1c0576fac4231487",
   "stdout": "8078eb13ef7f7fb0"
  },
@@ -142,7 +142,7 @@
   "dst": "3e3c1f344753e14e",
   "exp": "a0168cf30ba980c7",
   "jef": "f4e108cb24db8886",
-  "json": "d93e95e963714370",
+  "json": "590f99486db654af",
   "pec": "77cbfe67be516730",
   "pes": "499390cdd7cc408a",
   "summary": {
@@ -176,7 +176,7 @@
   "dst": "90c03d68a8a49b9b",
   "exp": "0b8c13726da4fd69",
   "jef": "3019ef4b99a3969c",
-  "json": "4b6048cc2414f5c8",
+  "json": "e7d1af78f6d85d03",
   "pec": "c54b6776d23a1b7f",
   "pes": "c195832cbeb8d799",
   "summary": {
@@ -499,7 +499,7 @@
   "dst": "66f69b91723611b7",
   "exp": "db29d91f49edaa3e",
   "jef": "56b5db5df791e5e3",
-  "json": "0cbe9c4101807e74",
+  "json": "a19f4bd1fc1b5276",
   "pec": "61a72eb9162b4439",
   "pes": "efa56fc69af01375",
   "summary": {

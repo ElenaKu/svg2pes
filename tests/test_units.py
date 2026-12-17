@@ -89,7 +89,8 @@ def test_route_does_not_depend_on_the_hash_seed(tmp_path):
     src = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
     digests = set()
     for seed in ('0', '5'):          # seed 5 gave another route before the fix
-        out = tmp_path / f'o{seed}.dst'
+        (tmp_path / seed).mkdir()
+        out = tmp_path / seed / 'o.dst'          # one file name: the design name in the file comes from it
         env = dict(os.environ, PYTHONHASHSEED=seed)
         subprocess.run([sys.executable, os.path.join(ROOT, 'svg2pes.py'), src, str(out), '--no-preview',
                         '--format', 'dst'], check=True, env=env, capture_output=True)
@@ -582,18 +583,20 @@ def test_drop_short_and_qc():
     import pesio
     import qc
     pat = pe.EmbPattern()
-    for x in (0, 30, 33, 36, 70, 72):          # 0.1 mm units: 3 mm, 0.3, 0.3, 3.4, 0.2
+    # 0.1 mm units: tie-in 3 mm, 3 mm, then 0.3, 0.3, 3.4, 0.2 in the middle, tie-off 3 mm, 3 mm
+    for x in (-60, -30, 0, 30, 33, 36, 70, 72, 102, 132):
         pat.add_stitch_absolute(pe.STITCH, x, 0)
     pat.add_command(pe.TRIM)
     pat.add_stitch_absolute(pe.JUMP, 200, 0)
     pat.add_stitch_absolute(pe.STITCH, 200, 0)
-    pat.add_stitch_absolute(pe.STITCH, 230, 0)
+    pat.add_stitch_absolute(pe.STITCH, 203, 0)       # a short tie stitch: not counted
+    pat.add_stitch_absolute(pe.STITCH, 233, 0)
     pat.add_command(pe.END)
     m = qc.measure(pat)
     assert m['trims'] == 1 and m['colors'] == 1 and m['short'] == 3 and qc.check(m)
     pesio.drop_short(pat, 0.8)
     xs = [s[0] for s in pat.stitches if s[2] == pe.STITCH]
-    assert xs[0] == 0 and xs[-3] == 72 and xs[-2:] == [200, 230]
+    assert xs[0] == -60 and 132 in xs and xs[-1] == 233
     m = qc.measure(pat)
     assert m['short'] == 0 and m['min_stitch'] >= 0.8 and not qc.check(m)
 
@@ -1240,3 +1243,85 @@ def test_batch_makes_dark_fabric_files(tmp_path):
         with open(os.path.join(ROOT, 'batch', b + '.bat')) as f:
             t = f.read()
         assert 'set "FABRIC=light dark"' in t and '--fabric %FABRIC%' in t
+
+
+def test_qc_cross_grid_off_grid_and_two_colour_cells():
+    """qc.cross_grid finds the cross size and one grid for all colours: a cross shifted by 0.5 mm is off
+    the grid, a cell with whole crosses of two threads is a two-colour cell; travel along the arms is not"""
+    import pyembroidery as pe
+    import qc
+
+    def cross(pat, cx, cy, s=16):      # 0.1 mm units, one cross: "/" then "\\", 2 passes each
+        h = s // 2
+        a, b, c, d = (cx - h, cy + h), (cx + h, cy - h), (cx - h, cy - h), (cx + h, cy + h)
+        for p in (a, b, a, b, c, d, c, d):
+            pat.add_stitch_absolute(pe.STITCH, *p)
+
+    def design(shift=0, second=False):
+        pat = pe.EmbPattern()
+        for i in range(12):
+            for j in range(3):
+                cross(pat, i * 16, j * 16)
+        pat.add_command(pe.TRIM)
+        pat.add_command(pe.COLOR_CHANGE)
+        for i in range(12):
+            cross(pat, i * 16 + shift, 64)
+        if second:                           # the same cells again in another thread
+            for i in range(12):
+                cross(pat, i * 16, 0)
+        pat.add_command(pe.END)
+        return qc.measure(pat)
+    m = design()
+    assert m['cross_mm'] == 1.6 and m['off_grid'] == 0 and m['two_colour'] == 0 and m['crosses'] == 48
+    assert not [b for b in qc.check(m) if 'grid' in b or 'two colours' in b]
+    m = design(shift=5)
+    assert m['off_grid'] > 0.15 and any('off the grid' in b for b in qc.check(m))
+    m = design(second=True)
+    assert m['two_colour'] > 0.2 and any('two colours' in b for b in qc.check(m))
+    assert qc.check(dict(m, width=120.0, height=50.0), hoop='4x4')[0].startswith('120 x 50 mm does not fit')
+
+
+def test_design_names_in_files_and_buyer_zip():
+    """our file names give a clean design name; it goes into the DST label (16 characters) and the PES;
+    cfpack.design_zip holds every format, the colour chart PDF and the preview with clean names"""
+    import io
+    import zipfile
+    import pyembroidery as pe
+    import cfpack
+    import pesio
+    import svg2pes
+    assert pesio.design_name('rose27_006_romeo_balcony_v02_seed_20330217_cross-small_12col_4x4') == '006 Romeo Balcony'
+    assert pesio.design_name('flower_dark_5x7.pes') == 'Flower'
+    assert cfpack.file_stem('006 Romeo Balcony', '4x4') == '006_Romeo_Balcony_4x4'
+    res = svg2pes.convert(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), style='cross-small',
+                          threads='brother')
+    assert all(t['brand'].startswith('Brother') and t['number'] for t in res['stats']['threads'])
+    data = cfpack.design_zip(res['pes'], 'Romeo Balcony Rose', '4x4', ['pes', 'dst'])
+    z = zipfile.ZipFile(io.BytesIO(data))
+    assert sorted(z.namelist()) == ['Romeo_Balcony_Rose_4x4.dst', 'Romeo_Balcony_Rose_4x4.pes',
+                                    'Romeo_Balcony_Rose_4x4_colour_chart.pdf', 'Romeo_Balcony_Rose_4x4_preview.png']
+    dst = z.read('Romeo_Balcony_Rose_4x4.dst')
+    assert dst.startswith(b'LA:Romeo Balcony R') and dst[19:20] == b'\r'      # 16 characters, then the next field
+    assert pe.read_pes(io.BytesIO(z.read('Romeo_Balcony_Rose_4x4.pes'))).extras['name'] == 'Romeo Balcony Rose'
+    assert z.read('Romeo_Balcony_Rose_4x4_colour_chart.pdf').startswith(b'%PDF')
+
+
+def test_cross_colour_cleanup_keeps_thin_lines():
+    """rare colours take their neighbour; a lone speck goes; a short piece of a thin line in another
+    shade takes the line's colour instead of leaving a gap; readability is in the stats"""
+    import numpy as np
+    import crossstitch
+    pal = [(60, 60, 60), (90, 90, 90), (200, 30, 40)]
+    g = np.full((12, 12), -1)
+    g[:, 5] = 0                  # a stem, one cross wide
+    g[5:7, 5] = 1                # two crosses of it in another grey
+    g[0, 0] = 2                  # a lone red speck, far from everything
+    out = crossstitch.clean_islands(g, 4)
+    assert (out[:, 5] == 0).all() and out[0, 0] == -1
+    g = np.full((6, 6), 0)
+    g[2, 2] = 2                  # one red cross in the grey: fewer than 15 crosses, takes the grey
+    out = crossstitch.rare_colours(g, pal, 15)
+    assert (out == 0).all()
+    import svg2pes
+    st = svg2pes.convert(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), style='cross-small')['stats']
+    assert 0.5 < st['readability'] <= 1.0

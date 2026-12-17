@@ -18,10 +18,12 @@ rem dark = white areas sewn in white thread, dark outlines in cream (files end i
 rem "light dark" makes both, "light" only light fabric
 set "FABRIC=light dark"
 rem thread brand written into the files (numbers and names): madeira-polyneon, madeira-rayon,
-rem floriani, or design (exact design colours, no thread numbers)
+rem floriani, brother, isacord, dmc, or design (exact design colours, no thread numbers)
 set "THREADS=madeira-polyneon"
 rem conversions at the same time: 0 = one per processor core
 set "JOBS=0"
+rem one ZIP per ready design for buyers (every format, colour chart PDF, preview): --pack; empty = no ZIPs
+set "PACK=--pack"
 
 setlocal
 if not exist "%SVG2PES_DIR%\svg2pes.py" set "SVG2PES_DIR=D:\svg2pes"
@@ -48,5 +50,5 @@ goto args
 :run
 if "%COLORS%"=="" set "COLORS=5"
 
-py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --sale --colors %COLORS% --hoops %HOOPS% --fabric %FABRIC% --threads %THREADS% --jobs %JOBS%
+py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --sale --colors %COLORS% --hoops %HOOPS% --fabric %FABRIC% --threads %THREADS% --jobs %JOBS% %PACK%
 pause

@@ -16,7 +16,7 @@ rem colour patches smaller than this many mm2 are specks
 set "MIN_AREA=1.5"
 rem patches narrower than this many mm everywhere are slivers
 set "MIN_WIDTH=1.0"
-rem thread brand: madeira-polyneon, madeira-rayon, floriani, or design (keep the colours)
+rem thread brand: madeira-polyneon, madeira-rayon, floriani, brother, isacord, dmc, or design (keep the colours)
 set "THREADS=madeira-polyneon"
 
 setlocal
