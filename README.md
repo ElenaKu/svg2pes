@@ -755,6 +755,12 @@ with the SVGs (it asks for the numbers of colours), drag a folder onto it, or gi
 colours as arguments: `cross_folder.bat "D:\my svgs" 3 4 6`. The bat calls `batch/cross_batch.py`,
 which runs several conversions at once.
 
+Every batch (`cross_folder.bat`, `sale_folder.bat`, `sketch_folder.bat`) makes each design twice:
+for light fabric and for dark fabric (`--fabric light dark`, the FABRIC line at the top of each bat).
+On dark fabric the white areas are sewn in white and dark outlines become cream; those files end in
+`_dark_<hoop>` (`drawing_cross-sale_5col_dark_4x4.pes`) and their previews are on charcoal. Set
+`FABRIC=light` for light fabric only; `view_results.bat` has a Fabric filter.
+
 Every batch (`cross_folder.bat`, `sale_folder.bat`, `sketch_folder.bat`) writes real thread
 numbers and names into the files: each colour becomes the nearest Madeira Polyneon 40 thread
 (`--threads madeira-polyneon`). Change the `THREADS` line at the top of the bat to
@@ -772,7 +778,7 @@ design: one within the limits goes into `drawing\ready\<FORMAT>\`, one that is n
 `drawing\review\<FORMAT>\`; previews stay in `drawing\preview\`. `qc.csv` in the folder lists
 every design with its numbers and the reason it is in review. Limits: `--qc-stitches 13000
 --qc-colors 8 --qc-trims 20 --qc-min-stitch 0.8`; `--qc` adds the check to any batch.
-`--styles` keeps only some styles, `--fabric dark` sews the white.
+`--styles` keeps only some styles.
 
 `batch/sketch_folder.bat` is the same for the Sketch styles "soft tatami" and "cross-hatching"
 only (`--sale --styles sketch-tatami sketch-crosshatch`); the STYLES and FABRIC lines at its top

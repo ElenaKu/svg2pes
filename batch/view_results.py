@@ -54,7 +54,7 @@ STYLE_NAMES = {'cross': 'Cross-stitch', 'cross-big': 'Big crosses', 'cross-small
                'cross-outline': 'With outline', 'cross-lines': 'Lines of crosses',
                'cross-sale': 'For sale', 'cross-sale-outline': 'For sale, outline', 'cross-sale-half': 'For sale, half crosses', 'sketch': 'Sketch', 'sketch-tatami': 'Sketch, soft tatami', 'sketch-crosshatch': 'Sketch, cross-hatching',
                'botanical-sketch': 'Botanical sketch'}
-TAG_RE = re.compile(r'^(?P<name>.+)_(?P<style>cross(?:-[a-z]+)*|sketch(?:-[a-z]+)*|botanical-sketch)(?:_(?P<colors>\d+)col)?(?:_(?P<shades>blend|nearest))?_(?P<hoop>\d+x\d+)$')
+TAG_RE = re.compile(r'^(?P<name>.+)_(?P<style>cross(?:-[a-z]+)*|sketch(?:-[a-z]+)*|botanical-sketch)(?:_(?P<colors>\d+)col)?(?:_(?P<shades>blend|nearest))?(?:_(?P<fabric>dark|fab[0-9a-f]{6}))?_(?P<hoop>\d+x\d+)$')
 
 
 class Store:
@@ -96,6 +96,7 @@ class Store:
                                      colors=int(m.group('colors')) if m and m.group('colors') else None,
                                      shades=(m.group('shades') or '') if m else '',
                                      hoop=m.group('hoop') if m else '',
+                                     fabric=fabric_of(m),
                                      cf=stem in in_sets or os.path.isdir(os.path.join(self.root, entry, CF_DIR, stem))))
             svg = entry + '.svg'
             deleted = os.path.join(self.root, entry, DELETED, 'preview')
@@ -185,14 +186,15 @@ class Store:
         pes = next((os.path.join(d, sub, f) for sub, f in self.files_of(d, tag) if f.lower().endswith('.pes')), None)
         return dict(svg=svg, style=m.group('style'), colors=int(m.group('colors')) if m.group('colors') else None,
                     shades={'blend': 'blend', 'nearest': 'merge'}.get(m.group('shades') or '', None),
-                    hoop=m.group('hoop'), threads=thread_brand(pes), out=os.path.join(d, CF_DIR, tag))
+                    hoop=m.group('hoop'), fabric=fabric_of(m) or 'light', threads=thread_brand(pes),
+                    out=os.path.join(d, CF_DIR, tag))
 
     def cf_defaults(self, design, tag):
         v = self.variant_info(design, tag)
         old = None
         if os.path.isdir(v['out']):
             old = sorted(os.listdir(v['out']))
-        return dict(threads=v['threads'], out=v['out'], existing=old)
+        return dict(threads=v['threads'], fabric=v['fabric'], out=v['out'], existing=old)
 
     def open_folder(self, path):
         """show a folder of this root in Explorer / Finder"""
@@ -206,6 +208,12 @@ class Store:
 
 
 _STATS = {}                     # (path, mtime, size) -> pes_stats
+
+
+def fabric_of(m):
+    """fabric of a batch variant from its name (cross_batch.py --fabric): '' light, 'dark', or '#rrggbb'"""
+    f = (m.group('fabric') or '') if m else ''
+    return '#' + f[3:] if f.startswith('fab') else f
 
 
 def pes_stats(path):
@@ -352,11 +360,11 @@ class CFJobs:
         if not hoops or not formats:
             raise ValueError('Choose at least one hoop size and one file format')
         threads_ = body.get('threads') or v['threads']
-        fabric = body.get('fabric') or 'light'
+        fabric = body.get('fabric') or v['fabric']
         look = body.get('look') or 'preview'
         if look not in ('preview', 'realistic'):
             raise ValueError('bad picture look')
-        if fabric not in FABRICS:
+        if fabric not in FABRICS and not re.fullmatch(r'#[0-9a-f]{6}', fabric):
             raise ValueError('bad fabric')
         spec = dict(svg=v['svg'], style=v['style'], colors=v['colors'], shades=v['shades'], threads=threads_,
                     fabric=fabric, look=look, hoops=hoops, formats=formats, out=v['out'],
@@ -591,7 +599,7 @@ button:disabled { opacity:.45; cursor:default; }
 <script>
 let data = null, cur = null, shown = [], lbi = -1, stats = {}, statsFor = null;
 const sel = new Set();                   // variants ticked for "Make CF packs"
-const F = { style: new Set(), colors: new Set(), shades: new Set(), hoop: new Set() };
+const F = { style: new Set(), colors: new Set(), shades: new Set(), fabric: new Set(), hoop: new Set() };
 let goodOnly = false;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -662,13 +670,15 @@ function show() {
   if (!d) { $('bar').innerHTML = '<h2>No results here</h2>'; $('grid').innerHTML =
     '<div class="empty">Run view_results.bat in the folder where you ran cross_folder.bat or sketch_folder.bat.</div>'; return; }
   const uniq = k => [...new Set(d.variants.map(v => v[k]).filter(v => v !== null && v !== ''))].sort((a, b) => a > b ? 1 : -1);
+  const fabrics = [...new Set(d.variants.map(v => v.fabric || 'light'))].sort();
   shown = d.variants.filter(v => (!F.style.size || F.style.has(v.style)) &&
     (!F.colors.size || F.colors.has(String(v.colors)) || v.colors === null) &&
     (!F.shades.size || F.shades.has(v.shades) || !v.shades) && (!F.hoop.size || F.hoop.has(v.hoop)) &&
+    (!F.fabric.size || F.fabric.has(v.fabric || 'light')) &&
     (!goodOnly || (stats[v.tag] || {}).good));
   $('bar').innerHTML = `<h2>${d.svg ? `<img src="/svg/${encodeURIComponent(d.svg)}" alt="">` : ''}${esc(d.name)}
     <span style="font-weight:400;color:var(--mute);font-size:13px">${shown.length} of ${d.variants.length} shown${d.deleted ? ', ' + d.deleted + ' deleted' : ''}</span></h2>
-    <div class="row">${chips('style', uniq('style'), 'Style')}${chips('colors', uniq('colors'), 'Colours')}${chips('shades', uniq('shades'), 'Lost colours')}${chips('hoop', uniq('hoop'), 'Hoop')}
+    <div class="row">${chips('style', uniq('style'), 'Style')}${chips('colors', uniq('colors'), 'Colours')}${chips('shades', uniq('shades'), 'Lost colours')}${fabrics.length > 1 ? chips('fabric', fabrics, 'Fabric') : ''}${chips('hoop', uniq('hoop'), 'Hoop')}
     <div class="grp"><b>Size</b><input type="range" id="sz" min="140" max="520" value="${parseInt(getComputedStyle($('grid')).getPropertyValue('--w')) || 240}"></div>
     <button id="undo"${data.can_undo ? '' : ' disabled'}>Undo delete</button>
     <div class="grp"><b>Check</b><span class="chip${goodOnly ? ' on' : ''}" id="goodonly" title="Likely good: at most ${data.max_trims} trims, no uncut jumps, at most ${data.limits.colors} colour blocks, at most ${num(data.limits.stitches)} stitches in a 4x4 hoop (more in bigger hoops), no stitches under ${data.limits.min_stitch} mm">Only good ones</span><span id="goodn" style="color:#2f7a45;font-size:12.5px;font-weight:600"></span></div>
@@ -677,7 +687,7 @@ function show() {
   $('grid').innerHTML = shown.map((v, i) => `<div class="card${sel.has(v.tag) ? ' sel' : ''}${(stats[v.tag] || {}).good ? ' good' : ''}"><img loading="lazy" src="${img(d.name, v.tag)}" data-i="${i}" alt="">
     <button class="del" data-t="${esc(v.tag)}" title="Delete this variant in every format">&times;</button>
     <button class="cf${v.cf ? ' made' : ''}" data-t="${esc(v.tag)}" title="${v.cf ? 'Creative Fabrica pack made: open it or make it again' : 'Export for Creative Fabrica'}">CF${v.cf ? ' &check;' : ''}</button>
-    <div class="lab"><label title="Tick to make Creative Fabrica packs of several variants at once"><input type="checkbox" class="pick" data-t="${esc(v.tag)}"${sel.has(v.tag) ? ' checked' : ''}>${esc(data.styles[v.style] || v.style || v.tag)}</label><span>${v.colors ? v.colors + ' col · ' : ''}${v.shades ? esc(v.shades) + ' · ' : ''}${esc(v.hoop)}</span></div>
+    <div class="lab"><label title="Tick to make Creative Fabrica packs of several variants at once"><input type="checkbox" class="pick" data-t="${esc(v.tag)}"${sel.has(v.tag) ? ' checked' : ''}>${esc(data.styles[v.style] || v.style || v.tag)}</label><span>${v.colors ? v.colors + ' col · ' : ''}${v.shades ? esc(v.shades) + ' · ' : ''}${v.fabric ? esc(v.fabric) + ' fabric · ' : ''}${esc(v.hoop)}</span></div>
     <div class="info" data-t="${esc(v.tag)}">${infoHtml(v.tag)}</div><div class="vd">${verdictHtml(v.tag)}</div></div>`).join('')
     || '<div class="empty">No variants match the filters.</div>';
   goodCount();
@@ -758,6 +768,7 @@ async function cfOpen(tags) {
     const bad = infos.filter(([, j]) => j.error);
     if (bad.length) { $('cfmsg').innerHTML = bad.map(([t, j]) => `<div class="err">${esc(many ? t + ': ' : '')}${esc(j.error)}</div>`).join(''); $('cfgo').disabled = true; return; }
     $('cfthreads').value = infos[0][1].threads;
+    if (infos[0][1].fabric === 'light' || infos[0][1].fabric === 'dark') $('cffabric').value = infos[0][1].fabric;
     cfOut = many ? infos[0][1].out.replace(/[\\/][^\\/]*$/, '') : infos[0][1].out;
     const old = infos.filter(([, j]) => j.existing && j.existing.length);
     if (!many && old.length) { $('cfmsg').innerHTML = 'A pack was made before. ' + cfFiles(old[0][1].out, old[0][1].existing) + 'Make pack again to replace it.'; $('cfopen').style.display = ''; }
