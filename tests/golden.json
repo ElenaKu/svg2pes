@@ -144,9 +144,9 @@
   "stdout": "d491e5cf71ac60d6"
  },
  "cli-style-sketch": {
-  "flower_layers_both.pes": "460091367878e2d6",
-  "flower_layers_both_preview.png": "320371cd50db01d4",
-  "stdout": "2fd9d72eca646aa2"
+  "flower_layers_both.pes": "766c71b03a4ebdd5",
+  "flower_layers_both_preview.png": "90078698790b770e",
+  "stdout": "7fb4f998c5d24e8e"
  },
  "cli-tiles": {
   "flower_layers_tileA1.pes": "495319d62d5a0ddc",
@@ -1272,55 +1272,55 @@
   "xxx": "74697a0d30e528e2"
  },
  "style-sketch": {
-  "dst": "aea106e350d2685d",
-  "exp": "2e7b2d26cbd55914",
-  "jef": "de3ca741dd2ab69e",
-  "json": "d41b3426b7965b5b",
-  "pec": "e7181d66354f3418",
-  "pes": "7445012151f0c94b",
+  "dst": "86fb924c2e69d90e",
+  "exp": "d99332517baec841",
+  "jef": "5696efd7ac03016d",
+  "json": "d569c7c67b24824a",
+  "pec": "eac2b6a25d979047",
+  "pes": "ba3a8b66f9a0fc58",
   "summary": {
    "colors": 6,
    "jumps": 11,
-   "stitches": 2193,
+   "stitches": 3266,
    "trims": 11
   },
-  "view": "065eabe5c5db4448",
-  "vp3": "c8b188c7671c075b",
-  "xxx": "9e465c8c44797a6c"
+  "view": "6154c8f97f1dc4c6",
+  "vp3": "a9caae154514bfb5",
+  "xxx": "9f00c04724dc6fea"
  },
  "style-sketch-crosshatch": {
-  "dst": "1afa6a58520b8f54",
-  "exp": "67613d58050b3d1f",
-  "jef": "7bc5a64532963278",
-  "json": "871a034d44106379",
-  "pec": "9cae99dd18ded543",
-  "pes": "bccae10537229fdb",
+  "dst": "e8166addf1d79e0a",
+  "exp": "72a490e46379b0ec",
+  "jef": "34bdcd57dd7a1e7d",
+  "json": "eacd2a961d252ed1",
+  "pec": "5580cd5b24584cd0",
+  "pes": "65653dc0ea5f6f4d",
   "summary": {
    "colors": 6,
    "jumps": 11,
-   "stitches": 2853,
+   "stitches": 3926,
    "trims": 11
   },
-  "view": "3205464f523b98cd",
-  "vp3": "3ac6cb6c2307aeb1",
-  "xxx": "d0bcd6fa3ab30dbd"
+  "view": "d8be040c1c773333",
+  "vp3": "c018ec5d88ed85ba",
+  "xxx": "40d3f9d98e656d90"
  },
  "style-sketch-tatami": {
-  "dst": "4650e33aa0aa6fdd",
-  "exp": "5742047aaec8be60",
-  "jef": "32a7f87a50830754",
-  "json": "99fbc5107755fd49",
-  "pec": "0196699b0bb39b42",
-  "pes": "25060b8ca4c15eb0",
+  "dst": "5a12de6d6558106c",
+  "exp": "04c6ace40bf8e1e8",
+  "jef": "3aaebc3a78f6d062",
+  "json": "52796fc1969243d8",
+  "pec": "fb6dda20bff82654",
+  "pes": "96e3aeab70703668",
   "summary": {
    "colors": 6,
    "jumps": 11,
-   "stitches": 3895,
+   "stitches": 4968,
    "trims": 11
   },
-  "view": "93df5cc37860ddb0",
-  "vp3": "2189e3bd4adb887a",
-  "xxx": "b9fc21b798c7fa01"
+  "view": "ac313f48172df125",
+  "vp3": "d92b5f1a0703b74e",
+  "xxx": "c54d3c4ab3c005f6"
  },
  "style-text-line": {
   "dst": "75f06d3cf76a7e3c",

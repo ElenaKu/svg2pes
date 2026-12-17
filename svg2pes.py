@@ -123,6 +123,11 @@ def build_parser():
     ap.add_argument('--passes', type=int, choices=[1, 2], default=1,
                     help='1: each line once, extra passes only where the route needs them (default). '
                          '2: redwork style, every line sewn exactly twice, so all lines look equally bold')
+    ap.add_argument('--line-weights', action=argparse.BooleanOptionalAction, default=False,
+                    help='three weights of line, from the drawing: fine detail lines (drawn thinner than the '
+                         'typical line, or short separate strokes) sewn once, the route not going back over them '
+                         'where it can avoid it; main contours in running stitch; wide shadow strokes in bean stitch '
+                         '(3 passes). With --line run')
     ap.add_argument('--line', choices=list(styles.LINE_STYLES), default='run',
                     help='line style: run = running stitch; triple = bean stitch (3 passes); stem = stem stitch; chain = chain stitch, a row of oval loops --line-width wide; satin = narrow satin of --line-width; satin-var = satin following the original line thickness; filigree = airy open satin about 2.5 x --line-width wide following the line thickness (best with --passes 2); zigzag, feather, blanket, wave = decorative')
     ap.add_argument('--tip-pearls', type=float, default=0.0,
