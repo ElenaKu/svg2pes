@@ -68,6 +68,7 @@ header .accepts span { font-weight: 400; color: var(--muted); font-size: 15px; }
 main { display: grid; grid-template-columns: 340px 1fr; gap: 18px; padding: 12px 24px 32px; align-items: start; }
 header .build { position: absolute; top: 6px; right: 10px; font: 11px ui-monospace, Menlo, Consolas, monospace; color: var(--muted); opacity: .45; text-decoration: none; }
 header .build:hover { opacity: 1; }
+header .legend { font-size: 14px; color: var(--accent); white-space: nowrap; }
 @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px 16px 24px; } header { padding: 16px 16px 4px; } }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .panel + .panel { margin-top: 14px; }
@@ -119,6 +120,20 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 #pickRow .hint { margin: 0; }
 #pickSw { display: inline-flex; gap: 3px; flex-wrap: wrap; }
 #pickSw i { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(0,0,0,.25); display: inline-block; }
+#textRow, #textPanel .row2 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+#textPanel { margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+#textPanel textarea { width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--field); color: var(--ink); font: inherit; font-size: 16px; resize: vertical; }
+#textPanel .lbl { display: flex; flex-direction: column; gap: 3px; font-size: 13px; font-weight: 550; }
+#textPanel #txtColourBox { flex: 0 0 64px; }
+#textPanel input[type=color] { width: 100%; height: 34px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
+#textPanel [hidden] { display: none; }
+#txtKnobs { flex-wrap: wrap; margin-top: 6px; }
+#txtKnobs > label { flex: 1 1 120px; }
+#txtKnobs input[type=range] { width: 100%; }
+#txtSample { margin-top: 6px; min-height: 1.3em; font-size: 30px; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere;
+  text-align: center; padding: 6px 8px; border-radius: 8px; background: #fff; border: 1px dashed var(--line); }
+#txtSample:empty { display: none; }
 #thumbLayers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 #thumbLayers button[aria-pressed=true] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
 .field { margin: 12px 0 0; }
@@ -178,6 +193,10 @@ button.small { padding: 4px 9px; font-size: 13px; }
 @keyframes s { to { transform: rotate(360deg); } }
 .player { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
 .player input[type=range] { flex: 1; accent-color: var(--accent); }
+.dens { display: flex; align-items: center; gap: 8px; }
+.dens input[type=range] { flex: 1; accent-color: var(--accent); direction: rtl; }
+.dens small { flex: none; color: var(--muted, #777); }
+.dens b { flex: none; min-width: 4.2em; text-align: right; font-variant-numeric: tabular-nums; }
 .player .num { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; min-width: 120px; text-align: right; }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 8px; }
 .legend i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
@@ -234,17 +253,29 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
 .credit { color: var(--muted); font-size: 13px; padding: 0 24px 28px; margin: 0; }
 @media (max-width: 900px) { #about { padding: 4px 16px 24px; } footer { padding: 0 16px 24px; } .credit { padding: 0 16px 24px; } }
 </style>
+<link rel="stylesheet" href="static/look.css">
+<script src="static/look.js"></script>
 </head>
 <body>
 <header>
   <h1>SVG → PES embroidery converter</h1>
   <p>Free and online: SVG line art to a Brother PES file in running stitch, with no jumps</p>
+  <a class="legend" href="legend.html" title="Every stitch the converter can sew, with a sewn sample of each">Stitch legend</a>
+  <span class="lookSwitch" role="group" aria-label="Look of the page">
+    <button type="button" data-look="classic" aria-pressed="true">Classic</button>
+    <button type="button" data-look="steps" aria-pressed="false" title="The same converter, laid out as three easy steps">Easy steps</button>
+  </span>
   <div class="accepts">Accepts <b>SVG</b> drawings and <b>XSD</b> cross-stitch charts <span>(Pattern Maker)</span>, opens <b>PES</b> to view</div>
   <!--BUILD-->
 </header>
+<ol id="stepper" aria-label="Steps">
+  <li><a href="#pFile"><span class="num">1</span><span class="txt"><b>Your drawing</b><small>A drawing, chart or PES file</small></span></a></li>
+  <li><a href="#pStyle"><span class="num">2</span><span class="txt"><b>Pick a look</b><small>Pick a stitch style</small></span></a></li>
+  <li><a href="#pResult"><span class="num">3</span><span class="txt"><b>Get your file</b><small>PES, DST, JEF and more</small></span></a></li>
+</ol>
 <main>
   <section>
-    <div class="panel">
+    <div class="panel" id="pFile">
       <h2>1. File</h2>
       <div id="drop" tabindex="0" role="button" aria-label="Choose an SVG file, a cross-stitch chart or a PES embroidery file">
         <strong id="fname">Drop an SVG, XSD or PES file here</strong>
@@ -259,6 +290,37 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <button class="small" type="button" data-shape="square">Square</button>
         <button class="small" type="button" data-shape="rhombus">Rhombus</button>
         <button class="small" type="button" data-shape="circle">Circle</button>
+      </div>
+      <div class="row2" id="textRow">
+        <span class="hint" style="margin:0">Or embroider words:</span>
+        <button class="small" type="button" id="textOpen" aria-expanded="false" aria-controls="textPanel">✍ Write text…</button>
+      </div>
+      <div id="textPanel" hidden>
+        <textarea id="txtText" rows="2" maxlength="500" placeholder="Your text. Enter starts a new line" aria-label="Text to embroider"></textarea>
+        <div class="row" style="margin-top:8px">
+          <label class="lbl">Font
+            <select id="txtFont" aria-describedby="txtFontNote"></select></label>
+          <label class="lbl" id="txtColourBox">Thread
+            <input type="color" id="txtColour" value="#1f2a44" aria-label="Thread colour of the letters"></label>
+        </div>
+        <input type="file" id="txtFontFile" accept=".ttf,.otf,.woff,font/ttf,font/otf,font/woff" hidden>
+        <div class="row2" style="margin-top:4px">
+          <span class="hint" id="txtFontNote" style="margin:0"></span>
+          <button class="small" type="button" id="txtOwnBtn" title="Use a font from your computer or phone: a TrueType or OpenType file (.ttf, .otf, .woff)">⬆ Upload your font…</button>
+        </div>
+        <div id="txtSample" aria-hidden="true"></div>
+        <div class="row" id="txtKnobs">
+          <label class="lbl" id="txtWeightBox" hidden>Weight <span id="txtWeightVal"></span>
+            <input type="range" id="txtWeight" min="100" max="900" step="50" value="400"></label>
+          <label class="lbl" id="txtAlignBox" hidden>Lines
+            <select id="txtAlign"><option value="center">centred</option><option value="left">left</option><option value="right">right</option></select></label>
+          <label class="lbl">Letter spacing
+            <input type="range" id="txtSpace" min="-10" max="40" step="1" value="0"></label>
+        </div>
+        <div class="row2" style="margin-top:8px">
+          <button class="primary" type="button" id="txtGo">Use this text</button>
+          <span class="hint" id="txtState" role="status" style="margin:0"></span>
+        </div>
       </div>
       <div id="chartPick">
         <div id="chartBox">
@@ -292,6 +354,11 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <button class="small" type="button" id="editBtn" title="Remove what should not be embroidered, or give chosen areas a stitch style of their own (appliqué, satin, tatami)">✂ Remove parts or set style…</button>
         <span class="hint" id="editNote"></span>
         <button class="small" type="button" id="editUndo" style="display:none" title="Go back to the file as it was uploaded">Use original</button>
+        <button class="small" type="button" id="partsBtn" title="Regroup the drawing: every part (a petal, a leaf, a stem) becomes one group of all its colour patches, instead of one group per colour. The picture does not change">🧩 Group into parts</button>
+        <button class="small" type="button" id="cleanBtn" title="Tidy the drawing for embroidery at the chosen size: colour specks under 1.5 mm² and slivers under 1 mm wide take the colour of their neighbour, every colour becomes its nearest real thread. Details drawn between the black lines are kept">🧹 Clean up for embroidery</button>
+        <span class="hint" id="partsNote"></span>
+        <button class="small" type="button" id="partsDl" style="display:none" title="Save the changed SVG, to open it in Inkscape">⬇ SVG</button>
+        <button class="small" type="button" id="partsUndo" style="display:none" title="Go back one step, to the drawing as it was before">Undo</button>
       </div>
       <div id="pickRow">
         <button class="small" type="button" id="pickBtn" title="Choose the thread colours yourself: tap the drawing with an eyedropper. Every part is sewn in the nearest picked thread">💧 Pick thread colours…</button>
@@ -305,7 +372,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <button class="small" type="button" id="keepRestore" hidden>Bring it back</button>
         <button class="small" type="button" id="keepForget" title="Remove the kept file, edits and results from this browser and start again">Forget my work</button></div>
     </div>
-    <div class="panel">
+    <div class="panel" id="pStyle">
       <h2>2. Style</h2>
       <div id="styles" role="radiogroup" aria-label="Embroidery style"></div>
       <div class="hint" id="styleAbout"></div>
@@ -330,6 +397,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <div class="hint">The design is sized to fit with a 2.5 mm margin on every side</div>
       </div>
       <div id="primary"></div>
+      <div id="densityBox"></div>
       <details>
         <summary>Fine-tune the style (advanced)</summary>
         <div class="hint">Every style already sets these. Change them only to adjust a style; the style
@@ -348,7 +416,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
           <button id="vRoute" aria-pressed="false">Route</button>
           <button id="vReal" aria-pressed="false" title="How it will look sewn: shiny thread on fabric">Realistic</button>
         </div>
-        <label id="fabricBox" hidden>fabric
+        <label id="fabricBox" title="The fabric under the stitches, in every view">fabric
           <select id="fabric">
             <option value="auto">as converted</option>
             <option value="white">white</option>
@@ -393,7 +461,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
       <div class="hint" id="allState" role="status"></div>
       <div id="allGrid"></div>
     </div>
-    <div class="panel">
+    <div class="panel" id="pResult">
       <h2>3. Result</h2>
       <ul class="msgs" id="msgs"></ul>
       <div id="colours" style="display:none"></div>

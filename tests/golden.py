@@ -28,6 +28,7 @@ ROOT = os.environ.get('SVG2PES_ROOT') or os.path.dirname(HERE)
 sys.path[:0] = [ROOT, os.path.join(ROOT, 'web')]
 FIXTURES = os.path.join(HERE, 'fixtures')
 DEFAULT_RECORD = os.path.join(HERE, 'golden.json')
+TEXT_FIXTURE = '<text>'          # made at run time: lettering.write_svg('Love', font='pacifico')
 
 VOLATILE = {'seconds'}          # stats that are timings, not results
 FORMATS = ('dst', 'jef', 'exp', 'vp3', 'xxx', 'pec')
@@ -64,7 +65,35 @@ SVG_CASES = [
     ('hoopings', 'flower_layers.svg', {'mode': 'both', 'hoopings': True, 'size': 160.0}),
     ('hoopings-cross', 'flower_layers.svg', {'mode': 'cross', 'hoopings': True, 'size': 150.0}),
     ('tiles-cross', 'flower_layers.svg', {'mode': 'cross', 'tiles': True, 'size': 150.0}),
+    # options added after the first refactoring (PRs #54-#141)
+    ('shades-merge', 'flower_layers.svg', {'mode': 'cross', 'colors': 3, 'shades': 'merge'}),
+    ('shades-blend', 'flower_layers.svg', {'mode': 'cross', 'colors': 3}),
+    ('cross-as', 'flower_layers.svg', {'mode': 'cross', 'cross_as': '#2e7d32=#66bb6a:half'}),
+    ('cross-half-cells', 'flower_layers.svg', {'mode': 'cross-outline', 'cross_half': 'auto', 'cross_order': 'cells'}),
+    ('thread-order', 'flower_layers.svg', {'mode': 'both', 'thread_order': '#000000,2'}),
+    ('random-satin', 'flower_layers.svg', {'line': 'satin', 'blob_width': 3.0, 'random_satin': 'medium'}),
+    ('line-chain', 'flower_layers.svg', {'mode': 'both', 'line': 'chain'}),
+    ('line-taper', 'flower_layers.svg', {'line': 'taper', 'blob_width': 3.0}),
+    ('handfill-base', 'flower_layers.svg', {'mode': 'handfill', 'base': 'light', 'base_tone': 'darker'}),
+    ('handfill-holes', 'flower_layers.svg', {'mode': 'both', 'under_lines': 'fill', 'white_inside': 'sew'}),
+    ('outline-same', 'flower_layers.svg', {'mode': 'both', 'outline_match': 'same'}),
+    ('outline-darker', 'flower_layers.svg', {'mode': 'both', 'outline_match': 'darker'}),
+    ('pick-colors', 'flower_layers.svg', {'mode': 'both', 'pick_colors': '#e05090,#40a050,#f0d020'}),
+    ('fabric-dark', 'flower_layers.svg', {'mode': 'both', 'fabric': 'dark'}),
+    ('max-trims-4', 'flower_layers.svg', {'mode': 'both', 'max_trims': 4}),
+    ('crewel-shade', 'flower_layers.svg', {'mode': 'crewel', 'crewel_shade': 3, 'base': 'light'}),
+    ('jacobean-part', 'flower_layers.svg', {'mode': 'jacobean', 'jacobean_by': 'part', 'seed': 3}),
+    ('lace-filigree', 'flower_layers.svg', {'mode': 'lace', 'lace_border': 'filigree'}),
+    ('area-fillings', 'flower_layers.svg', {'area_style': '#66bb6a=fluffy;#fdd835=trellis;#42a5f5=lace-net;#f06292=cross'}),
+    ('patch-outline', 'flower_layers.svg', {'patch': True, 'size': 60.0}),
+    ('patch-circle-fabric', 'flower_layers.svg', {'mode': 'both', 'patch': True, 'patch_shape': 'circle',
+                                                  'patch_base': 'fabric', 'patch_back': True, 'size': 60.0}),
+    ('patch-hooped', 'flower_layers.svg', {'patch': True, 'patch_base': 'hooped', 'patch_shape': 'rectangle', 'size': 60.0}),
+    ('plain-edges', 'flower_plain.svg', {'outline_source': 'edges'}),
+    ('fit-hoop', 'flower_layers.svg', {'mode': 'cross', 'fit_hoop': '5x7'}),
 ]
+# every ready-made style (presets.py) on the flower; text styles on a word (made by lettering.py)
+STYLE_INPUT = {'svg': 'flower_layers.svg', 'text': TEXT_FIXTURE}
 # modes run on every extra .svg / .xsd file
 EXTRA_SVG = [('outlines', {}), ('fill-auto', {'fill': 'auto'}), ('both', {'mode': 'both'}),
              ('cross', {'mode': 'cross'}), ('crewel', {'mode': 'crewel'}), ('jacobean', {'mode': 'jacobean'}),
@@ -82,6 +111,10 @@ CLI_CASES = [
     ('cli-dst', 'flower_layers.svg', ['--format', 'dst']),
     ('cli-hoopings', 'flower_layers.svg', ['--mode', 'both', '--hoopings', '--size', '160']),
     ('cli-tiles', 'flower_layers.svg', ['--mode', 'cross', '--tiles', '--size', '150']),
+    ('cli-style-sketch', 'flower_layers.svg', ['--style', 'sketch']),
+    ('cli-realistic', 'flower_layers.svg', ['--mode', 'both', '--realistic']),
+    ('cli-cf-pack', 'flower_layers.svg', ['--style', 'cross-small', '--cf-pack', '4x4,5x7']),
+    ('cli-patch', 'flower_layers.svg', ['--patch', '--size', '60']),
 ]
 
 
@@ -182,6 +215,10 @@ def run_all(extra=None, only=None):
     if extra is None:
         for name, fname, opts in SVG_CASES:
             go(name, web_case, os.path.join(FIXTURES, fname), opts)
+        import presets
+        for st in presets.STYLES:
+            if st['kind'] in STYLE_INPUT:
+                go('style-' + st['id'], web_case, _fixture(STYLE_INPUT[st['kind']]), presets.options(st['id']))
         for fname in ('flower_layers.svg', 'flower_plain.svg'):
             go('inspect-' + fname, inspect_case, os.path.join(FIXTURES, fname))
         for name, fname, args in CLI_CASES:
@@ -205,6 +242,16 @@ def run_all(extra=None, only=None):
 
 
 _TMP = tempfile.mkdtemp(prefix='golden_')
+
+
+def _fixture(fname):
+    if fname != TEXT_FIXTURE:
+        return os.path.join(FIXTURES, fname)
+    path = os.path.join(_TMP, 'love.svg')
+    if not os.path.exists(path):
+        import lettering
+        lettering.write_svg(path, 'Love', font='pacifico')
+    return path
 
 
 def _as_xsd(path):

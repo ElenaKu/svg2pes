@@ -68,10 +68,13 @@ const api = BROWSER ? {
     return wcall('convert', { svg: await fileData(f), options });
   },
   async view(f) { return wcall('view', { pes: new Uint8Array(await f.arrayBuffer()) }); },
+  async parts(f) { return wcall('parts', { svg: await f.text() }); },
+  async cleanup(f, req) { return wcall('cleanup', { svg: await f.text(), req }); },
   async export(req) { return wcall('export', { req }); },
   async recolour(req) { return wcall('recolour', { req }); },
   async reorder(req) { return wcall('reorder', { req }); },
   async cfpack(f, req) { return wcall('cfpack', { svg: await fileData(f), req }); },
+  async text(req, font) { return wcall('text', { req, font: font ? new Uint8Array(await font.arrayBuffer()) : null }); },
 } : {
   async options() { return (await fetch('api/options')).json(); },
   async inspect(f, layer, fills_layer, mode) {
@@ -84,12 +87,22 @@ const api = BROWSER ? {
     return post('api/convert', fd);
   },
   async view(f) { const fd = new FormData(); fd.append('file', f); return post('api/view', fd); },
+  async parts(f) { const fd = new FormData(); fd.append('file', f); return post('api/parts', fd); },
+  async cleanup(f, req) {
+    const fd = new FormData(); fd.append('file', f); fd.append('req', JSON.stringify(req));
+    return post('api/cleanup', fd);
+  },
   async export(req) { return postJson('api/export', req); },
   async recolour(req) { return postJson('api/recolour', req); },
   async reorder(req) { return postJson('api/reorder', req); },
   async cfpack(f, req) {
     const fd = new FormData(); fd.append('file', f); fd.append('req', JSON.stringify(req));
     return post('api/cfpack', fd);
+  },
+  async text(req, font) {
+    const fd = new FormData(); fd.append('req', JSON.stringify(req));
+    if (font) fd.append('font', font);
+    return post('api/text', fd);
   },
 };
 // cross-stitch charts (.xsd) are binary: sent to the worker as bytes, SVGs as text
@@ -151,8 +164,36 @@ function inputFor1(o) {
   }
   wrap.innerHTML = `<label for="${id}">${o.label}</label>`;
   wrap.appendChild(el);
+  if (PATCH_COLOURS.has(o.name)) colourPicker(wrap, el);
   if (o.hint) wrap.insertAdjacentHTML('beforeend', `<div class="hint">${o.hint}</div>`);
   return wrap;
+}
+
+// the patch's thread colours: a text field (auto / none / #rrggbb) with a colour picker beside it
+const PATCH_COLOURS = new Set(['patch_color', 'patch_border_color']);
+function colourPicker(wrap, el) {
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;gap:8px;align-items:center';
+  const pick = document.createElement('input');
+  pick.type = 'color'; pick.title = 'Pick a thread colour';
+  pick.style.cssText = 'width:44px;height:34px;padding:2px;flex:none';
+  const auto = document.createElement('button');
+  auto.type = 'button'; auto.className = 'small'; auto.textContent = 'auto';
+  el.style.flex = '1';
+  row.append(el, pick, auto);
+  wrap.appendChild(row);
+  const sync = () => { if (/^#[0-9a-f]{6}$/i.test(el.value.trim())) pick.value = el.value.trim(); };
+  pick.addEventListener('input', () => { el.value = pick.value; el.dispatchEvent(new Event('change', { bubbles: true })); });
+  auto.addEventListener('click', () => { el.value = 'auto'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+  el.addEventListener('input', sync); el.addEventListener('change', sync);
+  pick.value = el.id === 'opt_patch_color' ? '#f3ead8' : '#1f2a44';   // what auto usually gives
+  setTimeout(sync, 0);
+}
+// "Make it a patch": its shape and threads are shown only when it is ticked
+function patchFields() {
+  const on = $('opt_patch') && $('opt_patch').checked;
+  for (const n of ['patch_base', 'patch_back', 'patch_shape', 'patch_color', 'patch_border_color', 'patch_margin', 'patch_border'])
+    if ($('opt_' + n)) $('opt_' + n).closest('.field').style.display = on ? '' : 'none';
 }
 
 function bridgeField(o) {
@@ -204,9 +245,11 @@ function applyMode() {
   if ($('opt_cross_as')) $('opt_cross_as').closest('.field').style.display = 'none';         // set under the result
   if ($('opt_pick_colors')) $('opt_pick_colors').closest('.field').style.display = 'none';   // set by the eyedropper
   pickFields();
+  patchFields();
   chartStyleFields();
   styleNote();
   if ($('moreVar')) moreButton();
+  densityShown();
 }
 // "Stitch style for the chart" is shown only for charts; in a style other than cross-stitch the
 // cross-only fields are hidden, and the chart is sewn in one hooping (part or whole)
@@ -271,7 +314,8 @@ function styleValues(id) {
 function renderStyles() {
   const box = $('styles');
   box.innerHTML = '';
-  for (const s of styles.filter(s => s.kind === styleKind)) {
+  // text: the lettering styles first, then every drawing style (cross-stitch words, lace words...)
+  for (const s of styles.filter(s => s.kind === styleKind || (styleKind === 'text' && s.kind === 'svg'))) {
     const b = document.createElement('button');
     b.type = 'button'; b.dataset.style = s.id; b.title = s.about;
     if (styleSamples[s.id]) { b.className = 'pic'; b.innerHTML = `<img src="${CFG.static + styleSamples[s.id]}" alt="" loading="lazy"><span>${esc(s.name)}</span>`; }
@@ -293,6 +337,8 @@ function applyStyle(id) {
   styleId = id;
   const v = styleValues(id);
   for (const o of schema) if (!styleKeep.has(o.name)) setValue(o, v[o.name]);
+  // words keep the thread colour chosen for them in the text panel, whatever the style
+  if (styleKind === 'text' && $('opt_outline_color')) $('opt_outline_color').value = textColour();
   if (chart) setChartColors();
   store('style_' + styleKind, id);
   applyMode();
@@ -340,8 +386,18 @@ async function initOptions() {
   $('hoopCustom').style.display = $('hoop').value === 'custom' ? 'flex' : 'none';
   $('opt_size').addEventListener('input', () => { sizeTouched = true; chartLayout(); });
   // "several hoopings" and "separate squares" are two ways to sew a big design: one at a time
+  // a patch is sewn in one hooping: ticking it unticks "bigger than the hoop", and the other way round
+  if ($('opt_patch')) $('opt_patch').addEventListener('change', () => {
+    if ($('opt_patch').checked) {
+      const was = hoopings();
+      for (const id of ['opt_hoopings', 'opt_tiles']) if ($(id)) $(id).checked = false;
+      if (was) fitSize();
+    }
+    patchFields();
+  });
   for (const [id, other] of [['opt_hoopings', 'opt_tiles'], ['opt_tiles', 'opt_hoopings']]) if ($(id)) $(id).addEventListener('change', () => {
     if ($(id).checked && $(other)) $(other).checked = false;
+    if ($(id).checked && $('opt_patch')) { $('opt_patch').checked = false; patchFields(); }
     if (!hoopings()) fitSize();
     else if (!chart && $(id).checked) { const [W, H] = hoopField(); $('opt_size').value = Math.round(Math.max(W, H) * 1.8); sizeTouched = true; }
   });
@@ -351,6 +407,8 @@ async function initOptions() {
   if ($('opt_mode')) $('opt_mode').addEventListener('change', () => { const was = hoopings(); applyMode(); if (was && !hoopings()) fitSize(); inspect(); });
   if ($('opt_chart_style')) $('opt_chart_style').addEventListener('change', applyMode);
   for (const ev of ['input', 'change']) $('advanced').addEventListener(ev, styleNote);
+  // typed by hand in "Fine-tune": the density sliders follow (and appear when the base is turned on)
+  for (const n of ['opt_density', 'opt_base_spacing', 'opt_base']) if ($(n)) $(n).addEventListener('change', densityShown);
   applyMode();
   styleNote();
   fitSize();
@@ -429,12 +487,152 @@ document.querySelectorAll('#shapes button').forEach(b => b.addEventListener('cli
   pick(new File([svg], b.dataset.shape + '.svg', { type: 'image/svg+xml' }));
 }));
 
+// ------------------------------------------------------------------ text (lettering.py)
+// The user writes words and picks a font; Python (fontTools) turns them into an SVG of the
+// letters, which then becomes the file, with the lettering styles (satin, outlined, one line).
+// The sample under the font list shows the text in the chosen font at once, in the browser.
+let fonts = null, ownFont = null;
+const FONT_KINDS = { script: 'Script', sans: 'Sans serif', serif: 'Serif', hand: 'Handwriting' };
+const fontsBase = () => BROWSER ? new URL('fonts/', new URL(CFG.py, location.href)).href.replace(/py\/fonts\/$/, 'fonts/') : 'fonts/';
+async function loadFonts() {
+  if (fonts) return fonts;
+  const r = await fetch(fontsBase() + 'fonts.json', { cache: 'no-cache' });
+  if (!r.ok) throw new Error('fonts list: ' + r.status);
+  fonts = await r.json();
+  const sel = $('txtFont'); sel.innerHTML = '';
+  for (const [k, label] of Object.entries(FONT_KINDS)) {
+    const g = document.createElement('optgroup'); g.label = label;
+    for (const f of fonts.filter(f => f.kind === k)) g.appendChild(new Option(f.name, f.id));
+    sel.appendChild(g);
+  }
+  const g = document.createElement('optgroup'); g.label = 'Your own';
+  g.appendChild(new Option('Font file from this device (.ttf, .otf)…', '_own'));
+  sel.appendChild(g);
+  const saved = load('text') || {};
+  sel.value = fonts.some(f => f.id === saved.font) ? saved.font : 'great-vibes';
+  if (saved.text) $('txtText').value = saved.text;
+  if (saved.colour) $('txtColour').value = saved.colour;
+  if (saved.align) $('txtAlign').value = saved.align;
+  if (saved.space !== undefined) $('txtSpace').value = saved.space;
+  if (saved.weight) $('txtWeight').value = saved.weight;
+  return fonts;
+}
+// the thread colour of the words (the line styles sew them in the outline colour)
+function textColour() { return (load('text') || {}).colour || $('txtColour').value; }
+const faces = {};
+async function showFont() {
+  const sel = $('txtFont'), id = sel.value, f = (fonts || []).find(x => x.id === id);
+  const w = f && f.weight;
+  $('txtWeightBox').hidden = !w;
+  if (w) {
+    const wv = $('txtWeight');
+    wv.min = w[0]; wv.max = w[2];
+    if (+wv.value < w[0] || +wv.value > w[2]) wv.value = w[1];
+    $('txtWeightVal').textContent = wv.value;
+  }
+  $('txtFontNote').textContent = id === '_own' ? (ownFont ? 'your font: ' + ownFont.name : 'Choose a font file') : f ? f.note : '';
+  sampleText();
+  let family = null;
+  try {
+    if (id === '_own' && ownFont) {
+      family = 'svg2pes_own';
+      if (!faces[family] || faces[family]._file !== ownFont) {
+        const face = new FontFace(family, await ownFont.arrayBuffer());
+        await face.load(); document.fonts.add(face); face._file = ownFont; faces[family] = face;
+      }
+    } else if (f) {
+      family = 'svg2pes_' + f.id;
+      if (!faces[family]) {
+        const face = new FontFace(family, `url("${fontsBase() + encodeURIComponent(f.file)}")`, w ? { weight: `${w[0]} ${w[2]}` } : {});
+        faces[family] = face; await face.load(); document.fonts.add(face);
+      }
+    }
+  } catch (e) { family = null; }
+  if (sel.value !== id) return;
+  $('txtSample').style.fontFamily = family ? `"${family}", cursive` : '';
+  $('txtSample').style.fontWeight = w ? $('txtWeight').value : '';
+}
+function sampleText() {
+  const t = $('txtText').value.replace(/\s+$/, '');
+  $('txtSample').textContent = t;
+  $('txtSample').style.textAlign = $('txtAlign').value;
+  $('txtSample').style.letterSpacing = (+$('txtSpace').value / 100) + 'em';
+  $('txtAlignBox').hidden = !t.includes('\n');
+}
+$('textOpen').addEventListener('click', async () => {
+  const p = $('textPanel'), open = p.hidden;
+  p.hidden = !open; $('textOpen').setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  try { await loadFonts(); showFont(); $('txtText').focus(); }
+  catch (e) { $('txtState').textContent = 'Could not load the fonts: ' + e.message; }
+});
+$('txtFont').addEventListener('change', () => {
+  if ($('txtFont').value === '_own' && !ownFont) $('txtFontFile').click();
+  showFont();
+});
+$('txtFontFile').addEventListener('change', () => {
+  const f = $('txtFontFile').files[0];
+  if (f) {
+    ownFont = f;
+    $('txtFont').value = '_own';
+    const o = $('txtFont').querySelector('option[value="_own"]');
+    if (o) o.textContent = 'Your font: ' + f.name;
+  } else if (!ownFont && $('txtFont').value === '_own') $('txtFont').value = 'great-vibes';
+  $('txtFontFile').value = '';            // the same file can be chosen again
+  showFont();
+});
+$('txtOwnBtn').addEventListener('click', () => $('txtFontFile').click());
+$('txtFontNote').addEventListener('click', () => { if ($('txtFont').value === '_own') $('txtFontFile').click(); });
+$('txtText').addEventListener('input', sampleText);
+$('txtAlign').addEventListener('change', sampleText);
+$('txtSpace').addEventListener('input', sampleText);
+$('txtWeight').addEventListener('input', () => { $('txtWeightVal').textContent = $('txtWeight').value; $('txtSample').style.fontWeight = $('txtWeight').value; });
+$('txtGo').addEventListener('click', async () => {
+  const text = $('txtText').value, id = $('txtFont').value;
+  if (!text.trim()) { $('txtState').textContent = 'Write some text first.'; $('txtText').focus(); return; }
+  if (id === '_own' && !ownFont) { $('txtFontFile').click(); return; }
+  const f = (fonts || []).find(x => x.id === id);
+  const req = { text, font: id === '_own' ? '' : id, colour: $('txtColour').value, align: $('txtAlign').value,
+                letter_space: +$('txtSpace').value, weight: f && f.weight ? +$('txtWeight').value : null };
+  store('text', { text, font: id, colour: req.colour, align: req.align, space: req.letter_space, weight: $('txtWeight').value });
+  $('txtGo').disabled = true; $('txtState').textContent = 'Writing the letters…';
+  try {
+    // the browser version has no font files in its Python: the chosen font is fetched and handed over
+    let font = id === '_own' ? ownFont : null;
+    if (!font && BROWSER && f) {
+      const r = await fetch(fontsBase() + encodeURIComponent(f.file));
+      if (!r.ok) throw new Error(`Could not load the font ${f.name} (${r.status})`);
+      font = await r.blob();
+    }
+    const j = await api.text(req, font);
+    $('txtState').textContent = (j.notes || []).join(' ');
+    const name = (text.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30) || 'text') + '.svg';
+    // the thread of the letters in the line styles is the outline colour
+    sizeTouched = false;                   // the words fill the hoop
+    await pick(new File([j.svg], name, { type: 'image/svg+xml' }));
+    if ($('opt_outline_color')) $('opt_outline_color').value = req.colour;
+    $('textPanel').hidden = true; $('textOpen').setAttribute('aria-expanded', 'false');
+    $('textOpen').textContent = '✍ Change the text…';
+  } catch (e) {
+    $('txtState').textContent = e.message;
+  } finally { $('txtGo').disabled = false; }
+});
+
 async function pick(f) {
   let head = new Uint8Array(0);
   try { head = new Uint8Array(await f.slice(0, 65536).arrayBuffer()); } catch (e) { /* unreadable: inspect reports it */ }
   f._chart = head[0] === 0x10 && head[1] === 0x05;
+  // text written in the text panel (lettering.py marks its SVG): the lettering styles
+  f._text = !f._chart && new TextDecoder('utf-8', { fatal: false }).decode(head.slice(0, 2048)).includes('data-svg2pes="lettering"');
   // a PES embroidery file (by its first bytes: phones may drop the ending) is opened in the viewer
   f._pes = String.fromCharCode(...head.slice(0, 4)) === '#PES';
+  // a picture (PNG, JPG ...): traced into an SVG on a computer first (lineart, README "Pictures")
+  const sig = String.fromCharCode(...head.slice(0, 4));
+  if (sig === '\x89PNG' || (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) || sig === 'RIFF') {
+    setMsgs([['err', `“${esc(f.name)}” is a picture. This site converts SVG drawings: trace the picture into an SVG first ` +
+                     '(with the command line: <code>py svg2pes.py picture.png</code> makes <code>picture_lineart.svg</code>), then open that SVG here.']]);
+    return;
+  }
   if (!f._chart && !f._pes && head.length && !new TextDecoder('utf-8', { fatal: false }).decode(head).includes('<svg')) {
     setMsgs([['err', `“${esc(f.name)}” is not an SVG drawing, an XSD cross-stitch chart or a PES embroidery file. Choose an .svg, .xsd or .pes file.`]]);
     return;
@@ -461,7 +659,7 @@ async function pick(f) {
     workChanged(true);
     return viewPes(f);
   }
-  setStyleKind(isChart(f) ? 'chart' : 'svg');   // charts: the chart styles (cross-stitch, satin, stem)
+  setStyleKind(isChart(f) ? 'chart' : f._text ? 'text' : 'svg');   // charts: the chart styles (cross-stitch, satin, stem)
   if (isChart(f)) {
     $('thumbWrap').classList.remove('on'); $('thumbLayers').innerHTML = ''; thumbSvg = null;
   } else showThumb(f);
@@ -563,6 +761,8 @@ function editShown(on) {
   $('editNote').textContent = notes.length ? notes.join(', ') : chartState ? 'Parts of the chart erased' : '';
   $('editUndo').style.display = edited ? '' : 'none';
   pickShown();
+  densityShown();
+  partsShown();
 }
 function chartView(j) {          // inspect's chart answer, with the erased parts left out
   if (!chartState || !chartData || !window.Editor) return j;
@@ -596,6 +796,52 @@ $('editBtn').onclick = async () => {
     }
   } catch (e) { setMsgs([['err', 'Could not open the editor: ' + esc(e.message)]]); }
 };
+// SVG tools next to "Remove parts": "Group into parts" (parts.py) regroups the drawing by parts
+// (petal, leaf...), "Clean up for embroidery" (cleanup.py) joins specks and slivers to their
+// neighbours and moves the colours to real threads. The result becomes the file (a new pick);
+// it remembers the file it was made from (_prev) and what was done (_done), so "Undo" steps back
+// and "⬇ SVG" saves it. The editor's "Select same part" then picks a whole part.
+const SVG_TOOLS = {
+  parts: { btn: 'partsBtn', busy: '🧩 Grouping…', suffix: '_parts', label: 'Parts',
+           call: f => api.parts(f), note: j => `grouped into ${j.parts} parts` },
+  clean: { btn: 'cleanBtn', busy: '🧹 Cleaning up…', suffix: '_clean', label: 'Clean-up',
+           call: f => api.cleanup(f, { size: Number($('opt_size') && $('opt_size').value) || 95,
+                                       threads: ($('opt_threads') && $('opt_threads').value !== 'design') ? $('opt_threads').value : 'madeira-polyneon' }),
+           note: () => 'cleaned up for embroidery' },
+};
+function svgDone(o) { const d = []; for (let f = o; f && f._done; f = f._prev) d.unshift(f._done); return d; }
+function partsShown() {
+  const o = origFile, svg = !!(o && !isChart(o) && !o._pes), made = !!(o && o._prev);
+  const done = o ? svgDone(o) : [];
+  for (const [k, t] of Object.entries(SVG_TOOLS)) $(t.btn).style.display = svg && !done.some(d => d.tool === k) ? '' : 'none';
+  $('partsUndo').style.display = made ? '' : 'none';
+  $('partsNote').textContent = made ? done.map(d => d.note).join(', ').replace(/^./, c => c.toUpperCase()) : '';
+  $('partsDl').style.display = made ? '' : 'none';
+}
+for (const [k, t] of Object.entries(SVG_TOOLS)) $(t.btn).onclick = async () => {
+  if (!origFile || isChart(origFile)) return;
+  const b = $(t.btn), was = b.textContent;
+  b.disabled = true; b.textContent = t.busy;
+  try {
+    const src = origFile;
+    const j = await t.call(src);
+    const name = src.name.replace(/\.svg$/i, '') + t.suffix + '.svg';
+    const f = new File([j.svg], name, { type: 'image/svg+xml' });
+    f._prev = src; f._done = { tool: k, note: t.note(j) };
+    await pick(f);
+    setMsgs((j.notes || []).map(n => ['ok', t.label + ': ' + esc(n)]));
+  } catch (e) { setMsgs([['err', `${t.label}: ` + esc(e.message)]]); }
+  finally { b.disabled = false; b.textContent = was; partsShown(); }
+};
+$('partsDl').onclick = () => {
+  const o = origFile;
+  if (!o || !o._prev) return;
+  const a = document.createElement('a'), u = URL.createObjectURL(o);
+  a.href = u; a.download = o.name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 10000);
+};
+$('partsUndo').onclick = () => { if (origFile && origFile._prev) pick(origFile._prev); };
+
 $('editUndo').onclick = () => {
   if (chart && chartData) chartEdited({ state: null, text: '' });
   else svgEdited({ gone: new Set(), text: svgText });
@@ -604,6 +850,44 @@ $('editUndo').onclick = () => {
 // ------------------------------------------------------------------ thread colours by eyedropper
 // The user picks the thread colours on the drawing (editor.js Editor.picker): sent as pick_colors,
 // every colour area is then sewn in the nearest picked thread instead of the automatic choice.
+// "Tatami density" next to the style: a slider for the row spacing of the tatami blocks chosen with
+// Stitch styles (--density) and of the soft tatami base under the hatching (--base-spacing). It
+// writes the same fields as "Fine-tune the style", so they stay in step.
+const DENSITY_MM = [0.25, 0.9];             // closest / farthest rows the slider offers
+const BASE_DEFAULT = { light: 0.55, dense: 0.35 };   // handfill base types: spacing when the field is empty
+function densityRows() {
+  const rows = [];
+  const styled = (file && file._styled) || '';
+  if (/\b(tatami|satin)\b/.test(styled) && $('opt_density'))
+    rows.push({ id: 'opt_density', label: 'Tatami density (the blocks in tatami / satin)', def: 0.4 });
+  const base = $('opt_base'), f = base && base.closest('.field');
+  if (base && base.value !== 'none' && f && f.style.display !== 'none' && $('opt_base_spacing'))
+    rows.push({ id: 'opt_base_spacing', label: styled ? 'Soft tatami density (under the hatching)' : 'Soft tatami density',
+                def: BASE_DEFAULT[base.value] || 0.55 });
+  return rows;
+}
+function densityShown() {
+  const box = $('densityBox');
+  if (!box) return;
+  const rows = densityRows();
+  box.innerHTML = '';
+  for (const r of rows) {
+    const src = $(r.id), cur = src.value === '' ? r.def : Number(src.value);
+    const w = document.createElement('div'); w.className = 'field';
+    w.innerHTML = `<label for="${r.id}_rng">${esc(r.label)}</label>
+      <div class="dens"><small>lighter</small><input type="range" id="${r.id}_rng" min="${DENSITY_MM[0]}" max="${DENSITY_MM[1]}" step="0.05"><small>denser</small><b></b></div>
+      <div class="hint">Rows <span></span> mm apart. Closer rows cover the fabric better but add stitches; 0.4 mm is a usual machine tatami.</div>`;
+    const rng = w.querySelector('input'), out = w.querySelector('b'), mm = w.querySelector('.hint span');
+    const show = v => { out.textContent = Number(v).toFixed(2) + ' mm'; mm.textContent = Number(v).toFixed(2); };
+    rng.value = Math.min(DENSITY_MM[1], Math.max(DENSITY_MM[0], cur)); show(cur);
+    rng.addEventListener('input', () => {
+      src.value = rng.value; show(rng.value);
+      src.dispatchEvent(new Event('input', { bubbles: true }));    // "Changed by hand" note, saved options
+    });
+    box.appendChild(w);
+  }
+}
+
 function pickShown() {
   const on = $('editRow').classList.contains('on') && !!origFile && !isChart(origFile) && !(file && file._pes);
   $('pickRow').classList.toggle('on', on);
@@ -1149,6 +1433,7 @@ function showStats() {
     [int(s.jumps), 'jumps with trims'],
     [`${fmt(bw)} × ${fmt(bh)}`, 'size, mm'],
     ...(s.crosses ? [[int(s.crosses), `crosses of ${fmt(s.cross_mm)} mm, grid ${s.grid[0]} × ${s.grid[1]}`]] : []),
+    s.travel_mm === undefined ? ['–', 'travel, cm'] :
     s.crosses ? [fmt(s.travel_mm / 10, 0), 'travel between pieces, cm, all of it hidden under crosses']
       : [fmt(s.travel_mm / 10, 0), (result.orderReport ? 'travel, cm (in the order of the conversion)' : `travel, cm (${fmt((s.travel_hidden_mm || 0) / 10, 0)} of it under later colours)`)],
     [`${fmt(s.min_len)} / ${fmt(s.median_len)} / ${fmt(s.max_len)}`, 'stitch min / median / max, mm'],
@@ -1164,7 +1449,11 @@ function showStats() {
     [int(s.short_lt_1mm), 'stitches shorter than 1 mm'],
     [`≈ ${Math.max(1, Math.round(minutes))} min`, 'sewing time (600 st/min)'],
   ];
-  if (s.stops) tiles.push([int(s.stops), 'machine stops (appliqué)']);
+  if (s.stops) tiles.push([int(s.stops), s.patch ? 'machine stops (fabric / backing)' : 'machine stops (appliqué)']);
+  if (s.patch) tiles.push([`${fmt(s.patch.size_mm[0])} × ${fmt(s.patch.size_mm[1])}`,
+    `patch, mm: ${esc(s.patch.shape)}, ` + ({ fabric: 'fabric appliqué (2 stops: lay the fabric, trim it), border last',
+      hooped: 'on the hooped fabric, border last' }[s.patch.base] || 'stitched background first, border last')
+    + (s.patch.back ? '; stop before the border: backing under the hoop' : '')]);
   if (s.fillings) tiles.push([int(s.parts), 'parts: ' + Object.entries(s.fillings).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} ${v}`).join(', ')]);
   $('stats').innerHTML = tiles.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('')
     + threadTable(s.threads);
@@ -1685,7 +1974,8 @@ function fabricColour() {
 
 function draw() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = fabricColour(); ctx.fillRect(0, 0, cv.width, cv.height);
+  // the fabric picked above the picture shows in every view ("as converted": the design's --fabric)
+  ctx.fillStyle = $('fabric').value === 'auto' ? fabricColour() : realFabric(); ctx.fillRect(0, 0, cv.width, cv.height);
   if (!result) return;
   const { k, ox, oy } = transform();
   const real = view === 'real' && window.Realistic && !tapOn;
@@ -1717,6 +2007,13 @@ function draw() {
     ctx.strokeStyle = '#d6d0c8'; ctx.lineWidth = 0.6 * dpr / k;
     ctx.beginPath(); ctx.moveTo(cw / 2 - 4, ch / 2); ctx.lineTo(cw / 2 + 4, ch / 2);
     ctx.moveTo(cw / 2, ch / 2 - 4); ctx.lineTo(cw / 2, ch / 2 + 4); ctx.stroke();
+  }
+  const pf = result.stats && result.stats.patch;
+  if (pf && pf.outline && pf.background && view !== 'route') {
+    // a patch of fabric (appliqué): the fabric under the stitches
+    ctx.beginPath();
+    pf.outline.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    ctx.closePath(); ctx.fillStyle = pf.background; ctx.globalAlpha = real ? 0.85 : 1; ctx.fill(); ctx.globalAlpha = 1;
   }
   if (maskImg && !real && ($('showSrc').checked || view === 'route')) {
     ctx.globalAlpha = view === 'route' ? 0.13 : 0.35;
@@ -1809,7 +2106,7 @@ function legend() {
 function setView(v) {
   view = v;
   $('vThread').setAttribute('aria-pressed', v === 'thread'); $('vRoute').setAttribute('aria-pressed', v === 'route');
-  $('vReal').setAttribute('aria-pressed', v === 'real'); $('fabricBox').hidden = v !== 'real';
+  $('vReal').setAttribute('aria-pressed', v === 'real');
   draw();
 }
 $('vThread').onclick = () => setView('thread');

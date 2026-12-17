@@ -22,14 +22,22 @@ from raster import remove_small_holes, remove_small_objects
 # ----------------------------------------------------------------------------
 # 2. centre lines
 # ----------------------------------------------------------------------------
-def centerline(mask, ppmm, blob_w_mm, speck_mm, thread_mm=0.4):
-    """returns skeleton of the thin lines + outline contours of solid blobs"""
+def centerline(mask, ppmm, blob_w_mm, speck_mm, thread_mm=0.4, dots_mm=0.0):
+    """returns skeleton of the thin lines + outline contours of solid blobs.
+    dots_mm: separate roundish pieces no longer than this (the dot of an i, a full stop) are
+    blobs too, whatever their width (lettering)"""
     import cv2
     mask = remove_small_holes(mask, max_size=int((0.35 * ppmm) ** 2))
     mask = remove_small_objects(mask, max_size=int((speck_mm * ppmm) ** 2))
     r = max(1, int(round(blob_w_mm * ppmm / 2)))
     thick = ndi.binary_opening(mask, structure=disk(r))
     thick = remove_small_objects(thick, max_size=int((blob_w_mm * ppmm) ** 2))
+    if dots_mm > 0:
+        lab, n = ndi.label(mask)
+        for i, sl in enumerate(ndi.find_objects(lab), 1):
+            h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+            if max(h, w) <= dots_mm * ppmm and min(h, w) >= 0.5 * max(h, w):
+                thick[sl] |= lab[sl] == i
     loops = []
     labels, n_labels = ndi.label(thick)
     if thick.any():
@@ -391,7 +399,6 @@ def stitches_for(p, Lmax, Lmin, tol, corner_deg):
     sd = np.linspace(0, L, m)
     q = interp(p, cl, sd)
     w = max(1, int(round(0.5 / (L / (m - 1)))))
-    hd = np.arctan2(*(np.roll(q, -1, 0) - q)[:-1].T[::-1])
     cuts = [0]
     if m > 2 * w + 2:
         ang = np.zeros(m)
@@ -883,7 +890,19 @@ def build_graph(args):
         sk = skeletonize(mask)
         med = float(np.median(2 * dt[sk])) if sk.any() else 0.5
         blob_w = min(max(blob_w, 2.2 * med), styles.TAPER_BLOB)
-    skel, loops, labels, n_labels = centerline(mask, ppmm, blob_w, args.speck)
+    bold = False
+    if getattr(args, 'line', 'run') == 'letter':
+        # lettering satin follows every stroke of the letters (centre line, true width). A bold
+        # font's strokes are too wide for satin columns round its tight curves: the letters are
+        # filled (satin or tatami by width) inside a running-stitch edge instead
+        dt = ndi.distance_transform_edt(mask) / ppmm
+        sk = skeletonize(mask)
+        med = float(np.median(2 * dt[sk])) if sk.any() else 0.5
+        bold = med > styles.LETTER_BOLD
+        if bold:
+            blob_w = 0.9
+    dots = 2.5 * max(1.0, med) if getattr(args, 'line', 'run') == 'letter' and not bold else 0.0
+    skel, loops, labels, n_labels = centerline(mask, ppmm, blob_w, args.speck, dots_mm=dots)
     G = skeleton_graph(skel)
     for c, lab in loops:
         n0 = tuple(c[0])
@@ -918,7 +937,8 @@ def build_graph(args):
             d['pts'] = q
         if getattr(args, 'line_weights', False):
             assign_weights(G, mask, ppmm)
-        return dict(G=G, mask=mask, skel=skel, labels=labels, n_labels=n_labels, w_mm=w_mm, h_mm=h_mm, ppmm=ppmm)
+        return dict(G=G, mask=mask, skel=skel, labels=labels, n_labels=n_labels, w_mm=w_mm, h_mm=h_mm, ppmm=ppmm,
+                    letter_bold=bold)
     for u, v, k, d in G.edges(keys=True, data=True):
         p = smooth(d['pts'], args.smooth * ppmm / 10)
         p[0] = d['pts'][0]; p[-1] = d['pts'][-1]
@@ -930,7 +950,8 @@ def build_graph(args):
             d['pts'] = chaikin(d['pts'], 2)
     if getattr(args, 'line_weights', False):
         assign_weights(G, mask, ppmm)
-    return dict(G=G, mask=mask, skel=skel, labels=labels, n_labels=n_labels, w_mm=w_mm, h_mm=h_mm, ppmm=ppmm)
+    return dict(G=G, mask=mask, skel=skel, labels=labels, n_labels=n_labels, w_mm=w_mm, h_mm=h_mm, ppmm=ppmm,
+                letter_bold=bold)
 
 
 def sew_graph(args, g, G, thread=(0, 0, 0), name='Black', hide=None, start_xy=None):
@@ -939,6 +960,11 @@ def sew_graph(args, g, G, thread=(0, 0, 0), name='Black', hide=None, start_xy=No
     hide: see add_bridges (long bridges only where covered); start_xy: start near this point (mm)"""
     ppmm, mask, skel, labels, n_labels = g['ppmm'], g['mask'], g['skel'], g['labels'], g['n_labels']
     w_mm, h_mm = g['w_mm'], g['h_mm']
+    if g.get('letter_bold') and getattr(args, 'line', 'run') == 'letter':
+        args = argparse.Namespace(**vars(args))      # bold letters: filled, see build_graph
+        args.line = 'run'
+        if args.fill == 'none':
+            args.fill = 'auto'
     n_pieces0 = nx.number_connected_components(G)
     nbr, comps = add_bridges(G, args.bridge, 1.0, getattr(args, 'bridge_cuts', 0),
                              cut_min=getattr(args, 'bridge_cut_min', VISIBLE_BRIDGE), hide=hide,
@@ -964,7 +990,7 @@ def sew_graph(args, g, G, thread=(0, 0, 0), name='Black', hide=None, start_xy=No
     stitch_pts = []   # for preview: (x, y, kind)
     prev_end = None; prev_pts = None
     line_style = getattr(args, 'line', 'run')
-    fill_on = args.fill != 'none' or line_style == 'taper'
+    fill_on = args.fill != 'none' or line_style in ('taper', 'letter')   # dots of letters: satin
     fill_mode = args.fill if args.fill != 'none' else 'auto'   # taper: solid spots get a satin/tatami fill
     pearl_max = 0.0 if fill_on else getattr(args, 'pearl', 0.0)
     regions = fills.mask_regions(labels, n_labels, ppmm) if (fill_on or pearl_max > 0) else {}
@@ -972,7 +998,7 @@ def sew_graph(args, g, G, thread=(0, 0, 0), name='Black', hide=None, start_xy=No
     pearls = {lab for lab, pg in regions.items() if styles.pearl_ok(pg, pearl_max)} if pearl_max > 0 else set()
     filled = set()
     width_at, wscale = None, 1.0
-    if line_style in ('satin-var', 'filigree', 'taper'):
+    if line_style in ('satin-var', 'filigree', 'taper', 'letter'):
         dt = ndi.distance_transform_edt(mask) / ppmm          # half thickness, mm
         dtm = ndi.maximum_filter(dt, size=3)
         sk = skel if skel.any() else mask
@@ -980,6 +1006,8 @@ def sew_graph(args, g, G, thread=(0, 0, 0), name='Black', hide=None, start_xy=No
         wscale = args.line_width * (styles.FILIGREE_SCALE if line_style == 'filigree' else 1.0) / med
         if line_style == 'taper':
             wscale = 1.0 / med     # relative thickness: the median line is 1
+        if line_style == 'letter':
+            wscale = 1.0           # the true thickness (lettering)
 
         def width_at(x, y):
             r = min(max(int(round(y * ppmm)), 0), dtm.shape[0] - 1)

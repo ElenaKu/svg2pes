@@ -12,10 +12,9 @@ How the thread runs (the structure of a classic machine cross-stitch file):
     "/" is sewn as three full diagonal stitches and the top leg "\\" as three
     more, so every arm looks like a 3-strand floss; the fourth pass is the
     thread travelling on to the next cross;
-  * every cross reaches --cross-overlap mm past its cell on each side, so the
-    crosses overlap their neighbours a little and the fabric pulling in under
-    the stitches does not open bare lines along the cell edges (each cross has
-    its own needle holes, 2 x overlap apart from the neighbours' holes);
+  * all crosses, of every colour, are sewn exactly on one grid: neighbouring
+    crosses share their corner holes and the three passes of a leg go into the
+    same holes (--cross-overlap / --cross-spread can move them apart instead);
     --cross-underlay adds a "+" under every cross for the bare spots at the
     middles of the cell edges;
   * crosses of one colour that touch (share an edge or a corner) are sewn in
@@ -60,7 +59,7 @@ import svg2pes
 OPTION_DESTS = ('cross', 'cross_passes', 'cross_overlap', 'cross_spread', 'cross_underlay', 'cross_cover',
                 'cross_travel', 'cross_min_piece', 'cross_min_stitch', 'cross_background', 'cross_max_trims', 'cross_small_line',
                 'chart_colors', 'chart_region', 'chart_blends', 'chart.chart_erase', 'shades', 'cross_as',
-                'cross_merge_de', 'cross_drop_white', 'cross_min_island', 'cross_half')
+                'cross_merge_de', 'cross_min_colour', 'cross_drop_white', 'cross_min_island', 'cross_half', 'cross_order')
 # handfill options this mode uses too
 SHARED_DESTS = ('fills_layer', 'colors', 'min_area', 'grow', 'seed')
 OWN_COST = 0.2      # travel over crosses of the same colour (same holes) costs this per cell, under later colours 1
@@ -77,17 +76,24 @@ def add_arguments(ap):
                    help='times every arm of a cross is covered: auto = by cross size (default): crosses of '
                         '2 mm and more are bold, smaller ones light, so small holes are not punched over and over; '
                         '4 = each arm sewn 3x plus one pass of the travelling thread, bold like floss; 2 = light, each arm once')
-    g.add_argument('--cross-overlap', type=float, default=0.2,
+    g.add_argument('--cross-overlap', type=float, default=0.0,
                    help='bold crosses (see --cross-passes; light crosses are sewn exactly on the grid, in shared '
                         'holes, with no tiny steps between crosses): '
                         'every cross reaches this far, mm, past its grid cell on each side, so neighbouring '
                         'crosses overlap: the fabric pulls in under dense stitching and without overlap thin '
                         'bare lines open along the cell edges. Also gives the four crosses around a grid corner '
-                        'four needle holes instead of one shared, much punched hole (default 0.2; 0 = off)')
-    g.add_argument('--cross-spread', type=float, default=0.3,
+                        'four needle holes instead of one shared, much punched hole (default 0 = off: neighbouring '
+                        'crosses share their corner holes, all on one grid; 0.2 = the old look)')
+    g.add_argument('--cross-spread', type=float, default=0.0,
                    help='bold crosses: the three passes of each leg lie side by side this far apart, mm, instead '
                         'of in the same holes, so every leg is wider (like floss strands) and covers more fabric. '
-                        'Legs about 1 mm wide; at most 1/5 of the cross size (default 0.3; 0 = crisp thin legs, all passes in the same holes)')
+                        'Legs about 1 mm wide; at most 1/5 of the cross size (default 0 = crisp legs, all passes in the same holes; 0.3 = the old look)')
+    g.add_argument('--cross-order', choices=['rows', 'cells'], default='rows',
+                   help='order of the crosses inside one piece of a colour: rows = row by row (default): along '
+                        'each row the "/" legs of all its crosses, then straight back along the same row the '
+                        '"\\" legs that close them, the next row starting where the last one ended, so the fabric '
+                        'is pulled evenly and the crosses register on the grid; cells = cross by cross (each cross '
+                        'finished before the next, in a branching walk over the piece, as before)')
     g.add_argument('--cross-underlay', action=argparse.BooleanOptionalAction, default=False,
                    help='sew a small "+" under every cross (edge middle to edge middle, in the same colour, only '
                         'towards neighbours of the same colour): an "x" leaves the fabric bare at the middles of '
@@ -144,18 +150,23 @@ def add_arguments(ap):
                         'each arm covered half as often: a lighter tone of #to; crosses smaller than 2 mm are '
                         'light already, then it is the same as full) or half (a half cross "/", only one leg: '
                         'lighter still). E.g. "#f4a0b0=#e03050:half". The website sets it from the thread colours')
-    g.add_argument('--cross-merge-de', type=float, default=0.0,
+    g.add_argument('--cross-merge-de', type=float, default=5.0,
                    help='drawings: colours of the crosses closer than this colour difference (Delta E in Lab) are '
-                        'made one thread, the colour with more crosses wins. 12 = shades a buyer hardly tells '
-                        'apart become one thread (default 0 = off)')
+                        'made one thread, the colour with more crosses wins: two threads nobody can tell apart '
+                        'cost a thread change and trims. 12 = shades a buyer hardly tells apart become one thread '
+                        '(default 5; 0 = off)')
+    g.add_argument('--cross-min-colour', type=int, default=15,
+                   help='drawings: a colour with fewer crosses than this is sewn in the most alike colour next to '
+                        'it: a thread change for a handful of crosses is not worth it (default 15; 0 = keep every '
+                        'colour)')
     g.add_argument('--cross-drop-white', action=argparse.BooleanOptionalAction, default=False,
                    help='drawings: no crosses in white and light cream (lightness L* over 88, almost no colour): '
                         'the fabric shows there instead (default off)')
-    g.add_argument('--cross-min-island', type=int, default=0,
+    g.add_argument('--cross-min-island', type=int, default=4,
                    help='drawings: pieces of one colour with fewer crosses than this (crosses touching at a side '
                         'or a corner count as one piece) are cleaned up before sewing: a piece mostly on bare '
                         'fabric is left out, a piece inside other colours takes the most common colour around '
-                        'it. Removes single-cross noise and the trims it costs (default 0 = off; 4 is a good value)')
+                        'it. Removes single-cross noise (confetti) and the trims it costs (default 4; 0 = off)')
     g.add_argument('--cross-half', choices=['off', 'auto'], default='off',
                    help='half crosses for quiet colours: auto = light, pastel and grey colours (leaves, haze, '
                         'shadows, background) are sewn as half crosses, a single leg along the top leg "\\" '
@@ -523,6 +534,96 @@ def sew_piece(own, done, start, entry, passes, kinds=None, geo=None, offs=None, 
 EDGE_COST = 1.5
 
 
+def row_runs(own):
+    """rows of crosses: [(row, first col, last col)] of every run of touching cells of a row"""
+    runs = []
+    for j in range(own.shape[0]):
+        row = np.concatenate([[False], own[j], [False]]).astype(np.int8)
+        d = np.diff(row)
+        for a, b in zip(np.flatnonzero(d == 1).tolist(), np.flatnonzero(d == -1).tolist()):
+            runs.append((j, a, b - 1))
+    return runs
+
+
+def run_sequence(j, i0, i1, legs, turned=False):
+    """A row of crosses (row j, cells i0..i1) sewn the way a hand embroiderer does it:
+    there along the row the "/" legs, back along the same row the "\\" legs on top.
+    Each leg is `legs` stitches (odd) between its two corners; between two crosses the thread
+    goes corner -> centre -> corner along the next cross's other leg (covered by it later on the
+    way there, already under it on the way back), so every half-arm gets legs + 1 passes, like a
+    cross of the cross-by-cross walk (the first cross's two left half-arms only `legs`).
+    Starts at the bottom left corner of the row and ends at its top left corner; turned: the
+    same turned 180 degrees (starts top right, ends bottom right), which keeps "/" and "\\"
+    as they are."""
+    t = lambda k: (2 * k, 2 * j)
+    b = lambda k: (2 * k, 2 * j + 2)
+    c = lambda k: (2 * k + 1, 2 * j + 1)
+    seq = [b(i0)]
+    for k in range(i0, i1 + 1):                    # there: "/" of cell k is b(k) - t(k + 1)
+        for n in range(legs):
+            seq.append(t(k + 1) if n % 2 == 0 else b(k))
+        if k < i1:
+            seq += [c(k + 1), b(k + 1)]
+    seq += [c(i1), b(i1 + 1)]
+    for k in range(i1, i0 - 1, -1):                # back: "\\" of cell k is t(k) - b(k + 1)
+        for n in range(legs):
+            seq.append(t(k) if n % 2 == 0 else b(k + 1))
+        if k > i0:
+            seq += [c(k - 1), b(k)]
+    if turned:
+        sx, sy = 2 * i0 + 2 * i1 + 2, 4 * j + 2
+        seq = [(sx - x, sy - y) for x, y in seq]
+    return seq
+
+
+def rows_ok(own, passes, kinds=None, geo=None, underlay=False):
+    """can this piece be sewn row by row (whole crosses, one cross thickness, on the grid)?"""
+    if underlay or (geo and any(geo)):
+        return False
+    if kinds is not None and (kinds[own] != FULL).any():
+        return False
+    if not np.isscalar(passes):
+        v = np.unique(passes[own])
+        if len(v) != 1:
+            return False
+        passes = int(v[0])
+    return int(passes) in (2, 4)
+
+
+def sew_piece_rows(own, done, entry, passes):
+    """Row by row walk over the touching cells of `own` (one piece) from grid corner `entry`
+    (see run_sequence): the next row is always the one whose start is nearest, so the rows
+    follow one another up or down the piece; the thread gets to it along the legs of the
+    piece's crosses (hidden_path). Marks the cells in `done`; returns the points from `entry`."""
+    if not np.isscalar(passes):
+        passes = int(np.unique(passes[own])[0])
+    legs = int(passes) - 1
+    runs = row_runs(own & ~done)
+    out = [entry]
+    pos = entry
+    while runs:
+        best = None
+        for n, (j, i0, i1) in enumerate(runs):
+            for turned, st in ((False, (2 * i0, 2 * j + 2)), (True, (2 * i1 + 2, 2 * j))):
+                d = (st[0] - pos[0]) ** 2 + (st[1] - pos[1]) ** 2
+                key = (d, j, i0, turned)
+                if best is None or key < best[0]:
+                    best = (key, n, turned, st)
+        _, n, turned, st = best
+        j, i0, i1 = runs.pop(n)
+        if st != pos:
+            # along the crosses of the piece: not yet sewn ones cover the thread, sewn ones
+            # take it in their own holes
+            cost = np.where(own, np.where(done, 1.5, 1.0), np.inf)
+            path = hidden_path(pos, cost, {st}, math.inf)
+            out += path if path else [st]
+        done[j, i0:i1 + 1] = True
+        seq = run_sequence(j, i0, i1, legs, turned)
+        out += seq[1:]
+        pos = seq[-1]
+    return out
+
+
 def hidden_path(p, cost, targets, budget, kinds=None, edge_ok=None):
     """Cheapest walk from grid corner p to a corner in `targets`, moving corner ->
     centre -> corner through cells with a finite cost[row, col] (cells of crosses
@@ -668,14 +769,58 @@ def merge_specks(cells, min_cells):
     return cells
 
 
-def colour_route(cells, colour, later, pos, passes, budget, kinds=None, geo=None, underlay=False, own=None):
+# sew_cells: pieces of one colour that cost less than this (crosses x colour difference to the
+# colour around them) take that colour, tried in turn until the trims fit --cross-max-trims
+MERGE_COSTS = (25, 50, 100, 200, 400)
+
+
+def merge_cheap_pieces(cells, lab, limit):
+    """Fewer pieces for fewer trims, losing as little of the picture as possible: a piece of one
+    colour whose crosses x colour difference (Delta E) to the most alike colour touching it is
+    under limit takes that colour. A big piece of a near-identical grey goes before a small piece
+    of a dark line on a light leaf. The last piece of a colour is kept (no colour disappears);
+    pieces alone on the fabric stay."""
+    cells = cells.copy()
+    ring = np.ones((3, 3), int)
+    for _ in range(3):
+        changed = False
+        for c in np.unique(cells[cells >= 0]).tolist():
+            comp, n = ndi.label(cells == c, structure=ring)
+            if n <= 1:
+                continue
+            sizes = np.bincount(comp.ravel())
+            cand = []
+            for idx in range(1, n + 1):
+                m = comp == idx
+                around = cells[ndi.binary_dilation(m, structure=ring) & ~m]
+                around = np.unique(around[(around >= 0) & (around != c)])
+                if not len(around):
+                    continue
+                de = np.sqrt(((lab[around] - lab[c]) ** 2).sum(-1))
+                k = int(np.argmin(de))
+                cand.append((sizes[idx] * float(de[k]), idx, int(around[k])))
+            left = n
+            for cost, idx, to in sorted(cand):
+                if cost >= limit or left <= 1:
+                    break
+                cells[comp == idx] = to
+                left -= 1
+                changed = True
+        if not changed:
+            break
+    return cells
+
+
+def colour_route(cells, colour, later, pos, passes, budget, kinds=None, geo=None, underlay=False, own=None,
+                 order='cells'):
     """All crosses of one colour as pieces of continuous thread:
     [[(point, kind, shift), ...], ...], kind 'start', 'cross' or 'travel'; shift: small
     offset of the point in half-cell units (see cell_offsets). pos: last point or None.
     own: the cells of the thread when it is not just cells == colour (blends);
     passes: one number or one per cell.
     kinds: FULL / FWD / BACK per cell (half crosses on hooping seams), None = all full;
-    travel crosses a half cross only along its other leg (see hidden_path)."""
+    travel crosses a half cross only along its other leg (see hidden_path).
+    order: 'rows' sews every piece that allows it row by row (sew_piece_rows), 'cells' cross by cross."""
     rows, cols = cells.shape
     own = cells == colour if own is None else own
     half = np.zeros(cells.shape, bool) if kinds is None else np.isin(kinds, SEAM)
@@ -719,7 +864,12 @@ def colour_route(cells, colour, later, pos, passes, budget, kinds=None, geo=None
             piece = [(entry, 'start', (0.0, 0.0))]
             pieces.append(piece)
         offs = []
-        pts = sew_piece(comp == comp[start[1], start[0]], done, start, entry, passes, kinds, geo, offs, underlay)
+        mine = comp == comp[start[1], start[0]]
+        if order == 'rows' and rows_ok(mine, passes, kinds, geo, underlay):
+            pts = sew_piece_rows(mine, done, entry, passes)
+            offs = [(0.0, 0.0)] * len(pts)
+        else:
+            pts = sew_piece(mine, done, start, entry, passes, kinds, geo, offs, underlay)
         if piece[-1][1] == 'start':
             piece[-1] = (entry, 'start', offs[0])
         piece += [(q, 'cross', o) for q, o in zip(pts[1:], offs[1:])]
@@ -729,6 +879,7 @@ def colour_route(cells, colour, later, pos, passes, budget, kinds=None, geo=None
 
 # a thread change (the machine stops, the thread is changed by hand) counts as this many trims
 STOP_COST = 2.0
+GREEDY_MAX = 16     # colour_order: greedy order for up to this many colours (above: light to dark)
 
 
 def backstitch_cells(lines, knots, shape):
@@ -816,7 +967,7 @@ def colour_order(cells, light_to_dark, passes, budget, max_search=6, kinds=None,
     needs = needs or {}
     if k <= 1:
         return light_to_dark
-    if k > max_search or budget <= 0:
+    if budget <= 0 or (k > max_search and (needs or k > GREEDY_MAX)):
         return order_for_backstitch(light_to_dark, needs, solo) if needs else light_to_dark
     rank = {c: n for n, c in enumerate(light_to_dark)}
     full = frozenset(light_to_dark)
@@ -834,6 +985,23 @@ def colour_order(cells, light_to_dark, passes, budget, max_search=6, kinds=None,
                 p_c, k_c = masks[c][1](later)
                 memo[key] = len(colour_route(cells, c, lm, None, p_c, budget, k_c, own=masks[c][0])[0])
         return memo[key]
+
+    if k > max_search:
+        # too many colours for the exact search: greedy from the end. The last colour can hide
+        # nothing, so it is the one in the fewest pieces on its own; then the one in the fewest
+        # pieces with those after it, and so on: the most fragmented colours go first and hide
+        # their travel under all the rest. On a tie the darker goes later. Kept only when it
+        # needs fewer trims than light to dark
+        tail, rest = [], list(light_to_dark)
+        while rest:
+            later = frozenset(tail)
+            c = min(rest, key=lambda c: (pieces(c, later), -rank[c]))
+            tail.insert(0, c)
+            rest.remove(c)
+
+        def cost(order):
+            return sum(pieces(c, frozenset(order[i + 1:])) for i, c in enumerate(order))
+        return tail if cost(tail) < cost(list(light_to_dark)) else list(light_to_dark)
 
     # best[R] = (cost, order) for sewing the set R first, everything else after it
     best = {frozenset(): (0.0, [])}
@@ -954,13 +1122,20 @@ def build(args):
     grid, gx, gy = cell_grid(cl, len(palette), ppmm, cell, w_mm, h_mm, cover)
     grid = fill_small_holes(grid)
     if getattr(args, 'cross_background', 'sew') == 'auto' and not common.fabric_dark(getattr(args, 'fabric', 'light')):
-        grid = drop_background(grid, palette, background_colour(args.input))
+        # a background that is a colour of the picture (sewn as a fill) is not the fabric
+        bg = None if handfill.background_sewn(args.input, args.fills_layer) else background_colour(args.input)
+        grid = drop_background(grid, palette, bg)
+    drawn = palette             # the colours of the label map cl
     grid, palette = clean_grid(grid, palette, args)
     if not (grid >= 0).any():
         raise SystemExit('nothing to embroider in the fills layer (try a smaller --cross)')
     grid, palette, blends = svg_shades(grid, palette, args)
     args.half_colours = half_colours(grid, palette, args)
-    return sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, cl.shape, blends=blends)
+    res = sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, cl.shape, blends=blends)
+    fab = common.fabric_rgb(getattr(args, 'fabric', 'light'))
+    shown = np.where(res[4][..., None], res[5], np.array(fab, np.uint8))     # the crosses on the fabric
+    res[3]['readability'] = round(readability(cl, drawn, shown, ppmm, cell, fab), 3)
+    return res
 
 
 # --cross-drop-white: colours lighter than this L* with less chroma than WHITE_CHROMA are fabric
@@ -988,13 +1163,39 @@ def merge_close_colours(grid, palette, de):
         grid[grid == lose] = keep
 
 
+ISLAND_GAP = 2      # clean_islands: a small group with other crosses this many cells away is not alone
+
+
+def _bridge(filled, piece, ring):
+    """does the piece join crosses that fall apart without it (a part of a thin line)?"""
+    lab, _ = ndi.label(filled & ~piece, structure=np.ones((3, 3), int))
+    return len(np.unique(lab[ring & filled])) > 1
+
+
 def clean_islands(grid, min_cells):
-    """pieces of one colour (8-connected) smaller than min_cells crosses: left out when most of
-    the cells around them are bare fabric, else they take the most common colour around them"""
+    """Confetti clean-up. Groups of crosses alone on the fabric (any colours, touching at a side or
+    a corner, no other crosses within ISLAND_GAP cells) smaller than min_cells are left out: each would cost a jump and a trim and reads as
+    noise. A piece of one colour smaller than min_cells that touches crosses of other colours
+    takes the most common colour around it; when it lies mostly on bare fabric (a speck on the
+    edge of the motif) it is left out, unless the crosses on both sides of it would fall apart
+    without it (a thin stem drawn in two greys becomes one grey instead of breaking)."""
     if min_cells <= 1:
         return grid
     grid = grid.copy()
     ring = np.ones((3, 3), int)
+    comp, n = ndi.label(grid >= 0, structure=ring)
+    if n:
+        sizes = np.bincount(comp.ravel())
+        drop = []
+        for idx in np.flatnonzero(sizes < min_cells):
+            if idx == 0:
+                continue
+            m = comp == idx
+            # a piece of a broken line (a stem the grid cut) has crosses one or two cells away: kept
+            if not ((grid >= 0) & ~m & ndi.binary_dilation(m, structure=ring, iterations=ISLAND_GAP)).any():
+                drop.append(idx)
+        if len(drop) < n:                               # never the whole design
+            grid[np.isin(comp, drop)] = -1
     for _ in range(3):
         changed = False
         for c in np.unique(grid[grid >= 0]).tolist():
@@ -1008,10 +1209,13 @@ def clean_islands(grid, min_cells):
                 m = comp == idx
                 if not (grid[m] == c).all():
                     continue
-                around = grid[ndi.binary_dilation(m, structure=ring) & ~m]
+                ringm = ndi.binary_dilation(m, structure=ring) & ~m
+                around = grid[ringm]
                 other = around[(around >= 0) & (around != c)]
-                if (around < 0).sum() * 2 >= len(around) or not len(other):
-                    grid[m] = -1                        # on the edge: the fabric shows there
+                if not len(other):
+                    continue
+                if (around < 0).sum() * 2 >= len(around) and not _bridge(grid >= 0, m, ringm):
+                    grid[m] = -1                # a speck on the edge of the motif: the fabric shows there
                 else:
                     grid[m] = np.bincount(other).argmax()
                 changed = True
@@ -1035,7 +1239,62 @@ def clean_grid(grid, palette, args):
     n = int(getattr(args, 'cross_min_island', 0) or 0)
     if n > 1:
         grid = fill_small_holes(clean_islands(grid, n))     # no single bare cells left inside an area
+    m = int(getattr(args, 'cross_min_colour', 0) or 0)
+    if m > 0:
+        grid = rare_colours(grid, palette, m)
     return grid, palette
+
+
+def rare_colours(grid, palette, min_cells):
+    """a colour with fewer than min_cells crosses takes, all its crosses at once, the most alike
+    colour touching it (or the most alike colour of the design when none touches it), fewest
+    crosses first: a thread change for a handful of crosses is not worth it. One colour is
+    always kept."""
+    grid = grid.copy()
+    lab = common.rgb_to_lab(np.array(palette, float))
+    count = np.bincount(grid[grid >= 0], minlength=len(palette))
+    ring = np.ones((3, 3), bool)
+    for c in np.argsort(count, kind='stable').tolist():
+        if not 0 < count[c] < min_cells or (count > 0).sum() <= 1:
+            continue
+        m = grid == c
+        near = np.unique(grid[ndi.binary_dilation(m, structure=ring) & ~m])
+        near = [int(x) for x in near if x >= 0 and x != c and count[x] > 0]
+        pool = near or [x for x in range(len(palette)) if x != c and count[x] > 0]
+        t = min(pool, key=lambda x: (float(np.linalg.norm(lab[x] - lab[c])), x))
+        grid[m] = t
+        count[t] += count[c]
+        count[c] = 0
+    return grid
+
+
+READABLE_DE = 10.0      # colour difference that makes an edge of the picture
+READABLE_MIN = 0.80     # below this the crosses lose too much of the drawing (see readability)
+
+
+def readability(cl, palette, rgb, ppmm, cell, fabric=(255, 255, 255)):
+    """How much of the drawing survives as crosses: the share of the drawing's colour edges (two
+    colours that differ by more than READABLE_DE, or a colour and the fabric) that have an edge
+    between crosses within one cross of them. Small details (an eye, a thin stem, a letter) that
+    the grid loses take their edges with them. cl: label map of the fills (-1 = fabric), rgb: the
+    crosses on the fabric as a picture in the same frame. 1 = every edge kept."""
+    pal = np.vstack([np.array(palette, float), np.array(fabric, float)])
+    src = common.rgb_to_lab(pal)[np.where(cl >= 0, cl, len(pal) - 1)]
+    cols, inv = np.unique(rgb.reshape(-1, 3), axis=0, return_inverse=True)
+    dst = common.rgb_to_lab(cols.astype(float))[inv.ravel()].reshape(rgb.shape)
+
+    def edges(lab):
+        e = np.zeros(lab.shape[:2], bool)
+        dx = np.sqrt(((lab[:, 1:] - lab[:, :-1]) ** 2).sum(-1)) > READABLE_DE
+        dy = np.sqrt(((lab[1:] - lab[:-1]) ** 2).sum(-1)) > READABLE_DE
+        e[:, 1:] |= dx
+        e[1:] |= dy
+        return e
+    es, ed = edges(src), edges(dst)
+    if not es.any():
+        return 1.0
+    dist = ndi.distance_transform_edt(~ed)
+    return float((dist[es] <= cell * ppmm).mean())
 
 
 # --cross-half auto: a colour is quiet (half crosses) when it is grey (chroma under HALF_GREY) or
@@ -1109,21 +1368,25 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
            min(max(0.0, float(getattr(args, 'cross_spread', 0) or 0)), 0.2 * cell) / half_cell)
     underlay = bool(getattr(args, 'cross_underlay', False))
     min_stitch = max(0.0, float(getattr(args, 'cross_min_stitch', 0.0) or 0.0))
-    # tries in order until the trims fit: longer hidden travel first, then merging small pieces
-    tries = [(travel, min_piece)]
+    # tries in order until the trims fit: longer hidden travel first, then merging the pieces that
+    # change the picture least (merge_cheap_pieces), then (charts) longer travel still
+    tries = [(travel, min_piece, 0)]
     if max_trims > 0:
-        tries += [(t, min_piece) for t in (2 * travel, 4 * travel) if t > 0]
+        tries += [(t, min_piece, 0) for t in (2 * travel, 4 * travel) if t > 0]
         if keep_crosses:
-            tries += [(8 * travel, min_piece)] if travel > 0 else []
+            tries += [(8 * travel, min_piece, 0)] if travel > 0 else []
         else:
-            tries += [(max(4 * travel, 10.0), mp) for mp in range(min_piece + 1, min_piece + 6)]
+            far = max(8 * travel, 10.0)
+            tries += [(far, min_piece, 0)] + [(far, min_piece, lim) for lim in MERGE_COSTS]
     bs_cells = backstitch_cells(lines, knots, grid.shape)
 
     def mm(q, o=(0.0, 0.0)):
         return (gx + (q[0] + o[0]) * half_cell, gy + (q[1] + o[1]) * half_cell)
 
-    for travel_mm, mp in tries:
+    for travel_mm, mp, merge_cost in tries:
         cells = merge_specks(grid, mp)
+        if merge_cost:
+            cells = merge_cheap_pieces(cells, lab, merge_cost)
         present = [c for c in range(len(palette)) if (cells == c).any()]
         # threads: a plain colour is one thread; a blend is sewn by each of its threads with 2 passes.
         # Every thread is sewn once, over all its crosses (plain and blend shares) - colours of the
@@ -1202,7 +1465,8 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
             for u in order[ti + 1:]:
                 later |= masks[u][0]
             p_t, k_t = masks[t][1](set(order[ti + 1:]))
-            pieces, pos = colour_route(cells, None, later, pos, p_t, budget, k_t, geo, underlay, own=masks[t][0])
+            pieces, pos = colour_route(cells, None, later, pos, p_t, budget, k_t, geo, underlay, own=masks[t][0],
+                                       order=getattr(args, 'cross_order', 'rows'))
             blocks.append((t, th_rgb[t], th_name[t], pieces, 'cross'))
             # its back stitches in the same thread, when every cross under them is sewn already
             if t in needs and needs[t] <= set(order[:ti + 1]):
@@ -1240,7 +1504,7 @@ def sew_cells(args, grid, palette, cell, passes, ppmm, gx, gy, w_mm, h_mm, shape
 
     stats.update(cross_overlap=round(geo[0] * half_cell, 3), cross_spread=round(geo[1] * half_cell, 3),
                  cross_underlay=underlay)
-    stats.update(cross_travel_used=travel_mm, cross_min_piece_used=mp)
+    stats.update(cross_travel_used=travel_mm, cross_min_piece_used=mp, cross_merge_cost_used=merge_cost)
     # back stitches that could not follow their crosses: at the end, light to dark
     rest_l = [l for l in lines if l[4] not in merged]
     rest_k = [q for q in knots if q[2] not in merged]
@@ -1617,6 +1881,10 @@ def run_cli(args):
           f"every arm covered {stats['cross_passes']}x")
     print(f"  {stats['stitches']} stitches, {stats['colors']} colours, jumps+trims inside colours: "
           f"{stats['jumps']}, hidden travel {stats['travel_hidden_mm'] / 10:.1f} cm")
+    if 'readability' in stats:
+        print(f"  readability {stats['readability']:.2f} (share of the drawing's edges kept by the crosses"
+              + ('; LOW: details are lost at this size, try a bigger hoop or smaller crosses)'
+                 if stats['readability'] < READABLE_MIN else ')'))
     if 'outline_jumps' in stats:
         print(f"  outlines on top ({outline_line(args)}): {stats['outline_mm'] / 10:.1f} cm, jumps+trims {stats['outline_jumps']}")
     for p in stats['palette']:
@@ -1624,9 +1892,12 @@ def run_cli(args):
               + (f"  {p['name']}" if p.get('name') else ''))
     pesio.print_threads(stats)
     if args.preview:
-        handfill.preview(sp, ti, pal, mask.shape, min(float(args.ppmm), 12.0), args.preview, fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
-                         title=f"{os.path.basename(args.output)}: {stats['stitches']} st, "
-                               f"{stats['crosses']} crosses, {stats['colors']} colours, {stats['jumps']} trims")
+        plain = getattr(args, 'preview_plain', False)
+        handfill.preview(sp, ti, pal, mask.shape, min(float(args.ppmm), 12.0), args.preview,
+                         fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
+                         title=None if plain else f"{os.path.basename(args.output)}: {stats['stitches']} st, "
+                               f"{stats['crosses']} crosses, {stats['colors']} colours, {stats['jumps']} trims",
+                         crop_mm=3.0 if plain else None)
         print(f"preview {args.preview}")
 
 

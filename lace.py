@@ -183,7 +183,6 @@ def lattice_segments(poly, spacing, angle_deg, tie=False):
     minx, miny, maxx, maxy = poly.bounds
     O = np.array([0.0, 0.0])                # global origin: neighbouring pieces share the net
     corners = np.array([[minx, miny], [maxx, miny], [minx, maxy], [maxx, maxy]])
-    D = math.hypot(maxx - minx, maxy - miny) + 2 * L
     out = []
     for fam, (u, w) in enumerate(((uA, uB), (uB, uA))):
         # line j of this family: O + j*L*w + t*u ; crossings at t = i*L (+ phase)
@@ -753,10 +752,7 @@ def convert(svg_path, **options):
     """library entry point (same shape as handfill.convert)"""
     opts, args = svg2pes.mode_args(svg_path, options)
     pat, sp, ti, stats, mask, rgb = build_fit(args)
-    data = pesio.pes_bytes(pat, stats, opts['threads'])
-    return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti,
-                palette=[p['hex'] for p in stats['palette']], mask=mask, rgb=rgb,
-                ppmm=min(float(opts['ppmm']), 12.0))
+    return pesio.mode_result(pat, stats, opts['threads'], sp, ti, mask, rgb, min(float(opts['ppmm']), 12.0))
 
 
 def run_cli(args):
@@ -775,7 +771,7 @@ def run_cli(args):
     pesio.print_threads(stats)
     if args.preview:
         ppmm = min(float(args.ppmm), 12.0)
-        handfill.preview(sp, ti, pal, mask.shape, ppmm, args.preview, fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
+        handfill.preview(sp, ti, pal, mask.shape, ppmm, args.preview, fabric=common.preview_fabric(args),
                          title=f"{os.path.basename(args.output)}: {stats['stitches']} st, "
                                f"{stats['colors']} colours, {stats['trims']} trims")
         print(f"preview {args.preview}")

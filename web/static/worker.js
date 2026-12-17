@@ -10,6 +10,7 @@
 //   {id, cmd: 'reorder', req}            (same as POST /api/reorder)
 //   {id, cmd: 'view', pes}               PES bytes for the viewer (same as POST /api/view)
 //   {id, cmd: 'cfpack', svg, req}        Creative Fabrica listing pack (same as POST /api/cfpack)
+//   {id, cmd: 'text', req, font}         text in a font as an SVG (same as POST /api/text); font: bytes
 // svg is the SVG text, or a Uint8Array with a Pattern Maker .xsd chart.
 // Replies: {id, ok: true, result} | {id, ok: false, error}; while loading also
 // {progress: 'text', pct: 0..100}.
@@ -62,6 +63,10 @@ def _call(fn, *a):
         return json.dumps({'ok': False, 'error': e.message})
 
 _inspect = core.inspect
+_parts = core.group_parts
+
+def _cleanup(path, raw):
+    return core.clean_svg(path, json.loads(raw))
 _view = core.view_pes
 
 def _export(raw):
@@ -75,6 +80,13 @@ def _reorder(raw):
 
 def _cf_pack(path, raw):
     return core.cf_pack(path, json.loads(raw))
+
+def _text(raw, font_path):
+    data = None
+    if font_path:
+        with open(font_path, 'rb') as f:
+            data = f.read()
+    return core.make_text(json.loads(raw), data)
 
 def _clean_and_convert(path, raw):
     return core.convert(path, core.clean_options(json.loads(raw)))
@@ -140,6 +152,10 @@ onmessage = async ({ data: m }) => {
         if (String.fromCharCode(...pes.slice(0, 4)) !== '#PES') throw new Error('This does not look like a PES embroidery file');
         py.FS.writeFile('/tmp/in.pes', pes);
         result = call('_view', '/tmp/in.pes');
+      } else if (m.cmd === 'cleanup') {
+        result = call('_cleanup', writeSvg(m.svg), JSON.stringify(m.req || {}));
+      } else if (m.cmd === 'parts') {
+        result = call('_parts', writeSvg(m.svg));
       } else if (m.cmd === 'convert') {
         result = call('_clean_and_convert', writeSvg(m.svg), JSON.stringify(m.options || {}));
       } else if (m.cmd === 'recolour') {
@@ -148,6 +164,16 @@ onmessage = async ({ data: m }) => {
         result = call('_reorder', JSON.stringify(m.req || {}));
       } else if (m.cmd === 'cfpack') {
         result = call('_cf_pack', writeSvg(m.svg), JSON.stringify(m.req || {}));
+      } else if (m.cmd === 'text') {
+        // fontTools is only needed for lettering: loaded the first time text is written
+        if (!py._fonttools) { await py.loadPackage('fonttools'); py._fonttools = true; }
+        let fontPath = '';
+        if (m.font instanceof Uint8Array) {
+          if (m.font.length > 30 * 1024 * 1024) throw new Error('The font file is larger than 30 MB');
+          py.FS.writeFile('/tmp/font.bin', m.font);
+          fontPath = '/tmp/font.bin';
+        }
+        result = call('_text', JSON.stringify(m.req || {}), fontPath);
       } else if (m.cmd === 'export') {
         result = call('_export', JSON.stringify(m.req || {}));
       } else {

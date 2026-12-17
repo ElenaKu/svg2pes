@@ -8,6 +8,7 @@ browser-only version (web/static/worker.js, Pyodide) published on GitHub Pages.
 
 Endpoints
   GET  /                 the single-page UI (web/static/index.html)
+  GET  /legend.html      the stitch legend (legend.py), sewn on first request
   GET  /api/options      converter options, generated from svg2pes.build_parser()
   POST /api/inspect      multipart `file`: layers found in the SVG + design aspect ratio
   POST /api/view         multipart `file` with a PES: stitch path, threads, statistics
@@ -124,6 +125,56 @@ async def api_convert(file: UploadFile = File(...), options: str = Form('{}')):
         os.unlink(path)
 
 
+@app.post('/api/parts')
+async def api_parts(file: UploadFile = File(...)):
+    """the SVG regrouped by parts of the drawing: {svg, parts, notes}"""
+    path = await _save_upload(file)
+    try:
+        async with _jobs:
+            return JSONResponse(await _call(core.group_parts, path))
+    finally:
+        os.unlink(path)
+
+
+@app.post('/api/cleanup')
+async def api_cleanup(file: UploadFile = File(...), req: str = Form('{}')):
+    """the SVG tidied for embroidery: req JSON {size, threads, min_area, min_width}; {svg, notes}"""
+    try:
+        body = json.loads(req)
+        assert isinstance(body, dict)
+    except (ValueError, AssertionError):
+        raise HTTPException(400, 'req must be a JSON object')
+    path = await _save_upload(file)
+    try:
+        async with _jobs:
+            return JSONResponse(await _call(core.clean_svg, path, body))
+    finally:
+        os.unlink(path)
+
+
+@app.post('/api/text')
+async def api_text(req: str = Form('{}'), font: UploadFile | None = File(None)):
+    """text written in a font, as an SVG drawing: req JSON {text, font, weight, align, line_gap,
+    letter_space, colour}; font: the user's own .ttf / .otf file (optional). {svg, notes}"""
+    try:
+        body = json.loads(req)
+        assert isinstance(body, dict)
+    except (ValueError, AssertionError):
+        raise HTTPException(400, 'req must be a JSON object')
+    data = None
+    if font is not None:
+        data = await font.read(30 * 1024 * 1024 + 1)
+    async with _jobs:
+        return JSONResponse(await _call(core.make_text, body, data))
+
+
+@app.get('/fonts/fonts.json')
+def font_list():
+    """the fonts that come with svg2pes, for the page's text panel"""
+    import lettering
+    return JSONResponse(lettering.font_list())
+
+
 @app.post('/api/view')
 async def api_view(file: UploadFile = File(...)):
     path = await _save_upload(file)
@@ -173,4 +224,33 @@ def index():
     return FileResponse(STATIC / 'index.html')
 
 
+LEGEND = Path(tempfile.gettempdir()) / 'svg2pes_legend'
+
+
+def _legend_page():
+    """the stitch legend (legend.py), sewn once per server start (about half a minute)"""
+    page = LEGEND / 'legend.html'
+    if not page.exists():
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        import legend
+        LEGEND.mkdir(parents=True, exist_ok=True)
+        legend.write(str(LEGEND))
+    return page
+
+
+@app.get('/legend.html')
+async def legend_page():
+    return FileResponse(await run_in_threadpool(_legend_page))
+
+
+@app.get('/legend/{name}')
+def legend_picture(name: str):
+    f = LEGEND / 'legend' / Path(name).name
+    if not f.is_file():
+        raise HTTPException(404)
+    return FileResponse(f)
+
+
 app.mount('/static', StaticFiles(directory=STATIC), name='static')
+app.mount('/fonts', StaticFiles(directory=STATIC.parent.parent / 'fonts'), name='fonts')

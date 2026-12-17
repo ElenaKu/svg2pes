@@ -1253,7 +1253,7 @@ def build(args):
         a2.outline_fabric_trim = True  # a line never jumps across bare fabric on top: a trim there
         stats['colors'] = stats['blocks']
         stats['jumps'] = stats['trims']
-        rgb = _rgb(cl, palette)
+        rgb = common.paint_labels(cl, palette)
         # after all the areas, one block per thread (same: the area's own thread again)
         cuts = max(0, args.max_trims - stats['trims']) if getattr(args, 'max_trims', 0) else 0
         _, st_o = outlinecolour.append(a2, pat, sp, ti_, stats, rgb, cl >= 0, cuts)
@@ -1295,13 +1295,6 @@ def build(args):
     return pat, sp, ti_, pal_hex, stats, cl, palette, T
 
 
-def _rgb(cl, palette):
-    rgb = np.full(cl.shape + (3,), 255, np.uint8)
-    for c in range(len(palette)):
-        rgb[cl == c] = palette[c]
-    return rgb
-
-
 def build_fit(args):
     """build() within the trim budget (--max-trims): small colour pieces merged when needed"""
     import budget
@@ -1316,9 +1309,8 @@ def convert(svg_path, **options):
     """library entry point (same shape as handfill.convert)"""
     opts, args = svg2pes.mode_args(svg_path, options)
     pat, sp, ti_, pal_hex, stats, cl, palette, T = build_fit(args)
-    data = pesio.pes_bytes(pat, stats, opts['threads'])
-    return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti_, palette=pal_hex,
-                mask=cl >= 0, rgb=_rgb(cl, palette), ppmm=8)
+    return pesio.mode_result(pat, stats, opts['threads'], sp, ti_, cl >= 0, common.paint_labels(cl, palette), 8,
+                             palette=pal_hex)
 
 
 def run_cli(args):
@@ -1331,7 +1323,7 @@ def run_cli(args):
           f"{stats['blocks']} colour blocks {' '.join(pal_hex)}")
     print(f"  trims (besides colour changes): {stats['trims']}, knots {stats['knot_mm2']} mm2, "
           f"max stitch {stats['max_len']:.1f} mm, {stats['seconds']} s")
-    print(f"  open fillings mm2: " + ', '.join(f"{k} {stats[k + '_mm2']}" for k in PATTERN_CHOICES[1:-1]))
+    print("  open fillings mm2: " + ', '.join(f"{k} {stats[k + '_mm2']}" for k in PATTERN_CHOICES[1:-1]))
     print(f"  needle: at most {stats['needle_hits_max']} hits in one 0.3 mm spot, "
           f"{stats['spots_hit_6plus']} spots hit 6+ times (knot centres)")
     pesio.print_threads(stats)
@@ -1339,7 +1331,7 @@ def run_cli(args):
         base = os.path.splitext(args.preview or out)[0]
         if base.endswith('_preview'):
             base = base[:-8]
-        handfill.preview(sp, ti_, pal_hex, cl.shape, 8, base + '_preview.png', fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
+        handfill.preview(sp, ti_, pal_hex, cl.shape, 8, base + '_preview.png', fabric=common.preview_fabric(args),
                          title=f"{os.path.basename(out)}: {stats['stitches']} st, {stats['blocks']} colour blocks, "
                                f"{stats['trims']} trims")
         directions_png(cl, palette, T, 8, base + '_directions.png')
@@ -1367,16 +1359,7 @@ def directions_png(cl, palette, T, ppmm, path, step_mm=1.6, scale=10):
 
 
 def main():
-    ap = svg2pes.build_parser()
-    ap.description = __doc__
-    args = ap.parse_args()
-    args.mode = 'crewel'
-    tmp = svg2pes.prepare_layers(args)
-    try:
-        run_cli(args)
-    finally:
-        if tmp:
-            os.remove(tmp)
+    svg2pes.module_main('crewel', __doc__)
 
 
 if __name__ == '__main__':

@@ -355,6 +355,9 @@ def clean(svg_path, size_mm, colors, close_mm=0.45, ink_area=1.5, ink_size=2.5, 
     with open(out_path, 'w', encoding='utf-8') as f:
         f.write('\n'.join(parts))
     rep['colours'] = len(palette)
+    # cleaned SVG unit (mm) = (source SVG unit - origin) * scale: a frame given in source units
+    # (areas.py, hooping.py) is mapped with it
+    rep['to_clean'] = (float(ox), float(oy), float(s_mm))
     return out_path, rep
 
 

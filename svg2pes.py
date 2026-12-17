@@ -30,6 +30,7 @@ Requires: pip install pyembroidery scikit-image opencv-python-headless
 """
 import argparse
 import os
+import sys
 
 import pyembroidery as pe
 
@@ -54,8 +55,8 @@ def output_format(args):
 def build_parser():
     """all converter options; the web UI builds its form from this parser"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('input', help='SVG drawing, or a Pattern Maker cross-stitch chart (.xsd), '
-                    'or a ready-made lace frame: oval, square, rhombus, circle'); ap.add_argument('output', nargs='?', help='default: same name as input, with the extension of --format')
+    ap.add_argument('input', nargs='?', help='SVG drawing, or a picture (PNG, JPG: traced to SVG with lineart first), or a Pattern Maker cross-stitch chart (.xsd), '
+                    'or a ready-made lace frame: oval, square, rhombus, circle (with --text: leave it out)'); ap.add_argument('output', nargs='?', help='default: same name as input, with the extension of --format')
     ap.add_argument('--format', choices=list(pesio.FORMATS), default=None,
                     help='output file format: ' + '; '.join(pesio.FORMATS.values()) +
                          '. Default: the extension of the output file, else pes')
@@ -145,6 +146,9 @@ def build_parser():
     ap.add_argument('--no-underlay', action='store_true', help='no underlay under fills')
     ap.add_argument('--preview', help='preview PNG path (default: <output>_preview.png)')
     ap.add_argument('--no-preview', action='store_true')
+    ap.add_argument('--preview-plain', action='store_true',
+                    help='machine cross-stitch: the preview without the line of text and the colour swatches, cut '
+                         'to the design with a small margin of fabric: a picture ready for a listing')
     ap.add_argument('--realistic', nargs='?', const='auto', metavar='FABRIC',
                     help='also save a photo-like picture of the sewn design (<output>_realistic.png) '
                          'on this fabric: white, linen, black, denim, red, green or #rrggbb '
@@ -178,6 +182,12 @@ def build_parser():
     cfpack.add_arguments(ap)
     import sewingorder
     sewingorder.add_arguments(ap)
+    import picture
+    picture.add_arguments(ap)
+    import lettering
+    lettering.add_arguments(ap)
+    import patch
+    patch.add_arguments(ap)
     return ap
 
 
@@ -185,38 +195,65 @@ def default_options():
     """{dest: default} for every converter option (no input/output)"""
     ap = build_parser()
     return {a.dest: a.default for a in ap._actions
-            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'realistic', 'save_layers', 'format', 'style',
-                              'fit_hoop', 'cf_pack', 'cf_formats', 'cf_title', 'thread_order')}
+            if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'preview_plain', 'realistic', 'save_layers', 'format', 'style',
+                              'fit_hoop', 'cf_pack', 'cf_formats', 'cf_title', 'thread_order',
+                              'upscayl', 'trace_colors', 'retrace')}
 
 
-# output file suffix of each --mode (command line, when no output name is given)
-MODE_SUFFIX = {'outlines': '.pes', 'handfill': '_hand.pes', 'both': '_both.pes', 'cross': '_cross.pes',
-               'cross-outline': '_cross_outline.pes', 'cross-lines': '_cross_lines.pes',
-               'crewel': '_crewel.pes', 'jacobean': '_jacobean.pes', 'lace': '_lace.pes',
-               'botanical': '_botanical.pes'}
+# every --mode: the module that sews it (imported only when used; None = outlines.py, sewn here),
+# the output file suffix on the command line when no output name is given, and whether it can be
+# split over several hoopings (--hoopings) / separate squares (--tiles)
+MODES = {
+    'outlines': dict(module=None, suffix='.pes'),
+    'handfill': dict(module='handfill', suffix='_hand.pes'),
+    'both': dict(module='handfill', suffix='_both.pes'),
+    'cross': dict(module='crossstitch', suffix='_cross.pes'),
+    'cross-outline': dict(module='crossstitch', suffix='_cross_outline.pes'),
+    'cross-lines': dict(module='crossstitch', suffix='_cross_lines.pes'),
+    'crewel': dict(module='crewel', suffix='_crewel.pes'),
+    'jacobean': dict(module='jacobean', suffix='_jacobean.pes', one_hooping='a la Jacobean is'),
+    'lace': dict(module='lace', suffix='_lace.pes', one_hooping='lace mode is'),
+    'botanical': dict(module='botanical', suffix='_botanical.pes', one_hooping='botanical sketch is'),
+}
+MODE_SUFFIX = {m: v['suffix'] for m, v in MODES.items()}
 
 
 def mode_module(mode):
     """the module that sews a --mode (imported only when used); None for the outline mode"""
-    if mode == 'crewel':
-        import crewel
-        return crewel
-    if mode == 'jacobean':
-        import jacobean
-        return jacobean
-    if mode == 'lace':
-        import lace
-        return lace
-    if mode == 'botanical':
-        import botanical
-        return botanical
-    if mode in ('cross', 'cross-outline', 'cross-lines'):
-        import crossstitch
-        return crossstitch
-    if mode in ('handfill', 'both'):
-        import handfill
-        return handfill
-    return None
+    name = MODES.get(mode, {}).get('module')
+    if not name:
+        return None
+    # plain import statements: the site build finds the modules to load by reading them
+    import botanical, crewel, crossstitch, handfill, jacobean, lace  # noqa: E401,F401
+    return sys.modules[name]
+
+
+def configure(opts):
+    """module-wide settings of one conversion, from an options dict or argparse namespace:
+    random satin, the picked thread colours, the tie-in length and the short-stitch limit"""
+    get = common.option_getter(opts)
+    import randsatin
+    randsatin.configure_from(opts)
+    import handfill
+    handfill.configure_from(opts)        # --pick-colors: the user's thread colours
+    pesio.TIE_MM = float(get('tie_len') or 0.7)
+    pesio.DROP_SHORT = float(get('drop_short') or 0.0)
+
+
+def check_combination(args):
+    """command line: refuse options that do not go together (SystemExit with the reason)"""
+    import chart
+    one = MODES.get(args.mode, {}).get('one_hooping')
+    if one and (args.hoopings or args.tiles):
+        what = '--hoopings / --tiles' if args.mode != 'lace' else '--hoopings' if args.hoopings else '--tiles'
+        raise SystemExit(f'{one} sewn in one hooping: leave out {what}')
+    if args.tiles and args.hoopings:
+        raise SystemExit('choose one: --hoopings (one fabric, re-hooped) or --tiles (separate squares sewn together)')
+    if args.patch and (args.tiles or args.hoopings):
+        raise SystemExit('a patch is sewn in one hooping: leave out --hoopings / --tiles')
+    if (args.tiles or args.hoopings) and chart.is_chart(args.input) and args.chart_style != 'cross':
+        raise SystemExit('a chart in several hoopings or squares is sewn as cross-stitch only: '
+                         'leave out --chart-style, or sew a part of the chart (--chart-region)')
 
 
 def mode_args(path, options):
@@ -256,12 +293,12 @@ def convert(svg_path, **options):
     if unknown:
         raise ValueError(f'unknown option(s): {", ".join(sorted(unknown))}')
     opts.update(options)
-    import randsatin
-    randsatin.configure_from(opts)
-    import handfill
-    handfill.configure_from(opts)        # --pick-colors: the user's thread colours
-    pesio.TIE_MM = float(opts.get('tie_len') or 0.7)
-    pesio.DROP_SHORT = float(opts.get('drop_short') or 0.0)
+    if opts.get('patch'):
+        # a patch: background under the design, satin border round it (patch.py)
+        import patch
+        import chart
+        return patch.run(lambda p, o: convert(p, **o), svg_path, opts, chart.is_chart(svg_path))
+    configure(opts)
     import crossstitch
     import chart
     if chart.is_chart(svg_path):
@@ -286,10 +323,21 @@ def convert(svg_path, **options):
         import sketchprep
         opts['outline_color'] = common.outline_for_fabric(opts.get('outline_color'), opts.get('fabric'))
         clean, rep = sketchprep.clean_for(opts, src)
+        to_clean = None
         if clean:
             if tmp:
                 os.remove(tmp)
             tmp = src = clean
+            if opts.get('bbox') is not None or opts.get('extra_silhouette'):
+                # the frame came in the source SVG's units (areas sewn in a style of their own):
+                # into the cleaned SVG's units, and the result's frame back again
+                to_clean = rep['to_clean']
+                opts = dict(opts)
+                opts['bbox'] = _to_clean_bbox(opts['bbox'], to_clean)
+                if opts.get('extra_silhouette'):
+                    ox, oy, sc = to_clean
+                    import numpy as np
+                    opts['extra_silhouette'] = [(np.asarray(r, float) - (ox, oy)) * sc for r in opts['extra_silhouette']]
             if rep.get('white_sewn_mm2'):       # dark fabric: white is a thread of its own
                 opts['colors'] = int(opts.get('colors') or 5) + 1
         mod = mode_module(opts['mode'])
@@ -306,7 +354,19 @@ def convert(svg_path, **options):
     res['stats']['layer_notes'] = notes
     if res['stats'].get('frame') is None and getattr(raster.FRAME, 'last', None) is not None:
         res['stats']['frame'] = raster.FRAME.last
+    if to_clean is not None and res['stats'].get('frame') is not None:
+        ox, oy, sc = to_clean
+        xc, yc, fs = res['stats']['frame']
+        res['stats']['frame'] = (xc / sc + ox, yc / sc + oy, fs * sc)
     return res
+
+
+def _to_clean_bbox(bbox, to_clean):
+    """(x0, y0, x1, y1) in source SVG units -> units of the --clean-svg SVG"""
+    if bbox is None:
+        return None
+    ox, oy, sc = to_clean
+    return ((bbox[0] - ox) * sc, (bbox[1] - oy) * sc, (bbox[2] - ox) * sc, (bbox[3] - oy) * sc)
 
 
 def prepare_layers(args):
@@ -332,14 +392,50 @@ def parse_args(argv=None):
     """command line options; --style sets the defaults, options given by hand win over it"""
     ap = build_parser()
     pre, _ = ap.parse_known_args(argv)
+    if pre.text is not None and not pre.style:
+        pre.style = 'text-satin'          # words: satin letters unless a style is named
     if pre.style:
         import presets
         ap.set_defaults(**presets.options(pre.style))
     return ap.parse_args(argv)
 
 
+def text_input(args):
+    """--text: the text written in --font becomes the drawing (lettering.py), a temp SVG.
+    The one file name given is then the output. Returns the temp file or None."""
+    if args.text is None:
+        if not args.input:
+            raise SystemExit('give an SVG drawing, a picture (PNG, JPG), a .xsd chart, a lace frame name, or --text "..."')
+        return None
+    import lettering
+    import tempfile
+    if args.input and not args.output:
+        args.output, args.input = args.input, None
+    if args.input:
+        raise SystemExit('with --text give only the output file, not a drawing')
+    try:
+        svg, notes = lettering.text_svg(args.text, font=args.font, weight=args.text_weight,
+                                        align=args.text_align, line_gap=args.line_gap,
+                                        letter_space=args.letter_space, colour=args.text_color)
+    except lettering.LetteringError as e:
+        raise SystemExit(f'error: {e}')
+    for n in notes:
+        print('  ' + n)
+    fd, tmp = tempfile.mkstemp(suffix='.svg', prefix='text_')
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        f.write(svg)
+    if not args.output:
+        import re
+        args.output = (re.sub(r'[^A-Za-z0-9]+', '_', args.text.replace('\\n', ' ')).strip('_')[:40] or 'text') + '.pes'
+    args.input = tmp
+    return tmp
+
+
 def main():
     args = parse_args()
+    text_tmp = text_input(args)
+    import picture
+    picture.cli_input(args)      # PNG / JPG: traced to <name>_lineart.svg by lineart first
     import lace
     args.input, shape_tmp = lace.shape_file(args.input)
     if shape_tmp:
@@ -362,8 +458,9 @@ def main():
     try:
         _main(args)
     finally:
-        if shape_tmp:
-            os.remove(shape_tmp)
+        for tmp in (shape_tmp, text_tmp):
+            if tmp:
+                os.remove(tmp)
     if args.thread_order:
         if args.hoopings or args.tiles:
             raise SystemExit('--thread-order works on a design in one hooping: leave out --hoopings / --tiles')
@@ -384,27 +481,10 @@ def main():
 
 
 def _main(args):
-    import randsatin
-    randsatin.configure_from(args)
-    import handfill
-    handfill.configure_from(args)        # --pick-colors: the user's thread colours
-    pesio.TIE_MM = float(getattr(args, 'tie_len', 0.7) or 0.7)
-    pesio.DROP_SHORT = float(getattr(args, 'drop_short', 0) or 0.0)
-    if (args.hoopings or args.tiles) and args.mode == 'jacobean':
-        raise SystemExit('a la Jacobean is sewn in one hooping: leave out --hoopings / --tiles')
-    if (args.hoopings or args.tiles) and args.mode == 'botanical':
-        raise SystemExit('botanical sketch is sewn in one hooping: leave out --hoopings / --tiles')
-    if args.hoopings and args.mode == 'lace':
-        raise SystemExit('lace mode is sewn in one hooping: leave out --hoopings')
-    if args.tiles and args.mode == 'lace':
-        raise SystemExit('lace mode is sewn in one hooping: leave out --tiles')
-    if args.tiles and args.hoopings:
-        raise SystemExit('choose one: --hoopings (one fabric, re-hooped) or --tiles (separate squares sewn together)')
+    configure(args)
+    check_combination(args)
     import chart
     import crossstitch
-    if (args.tiles or args.hoopings) and chart.is_chart(args.input) and args.chart_style != 'cross':
-        raise SystemExit('a chart in several hoopings or squares is sewn as cross-stitch only: '
-                         'leave out --chart-style, or sew a part of the chart (--chart-region)')
     if args.tiles:
         # separate squares, each on its own fabric, joined by hand (tiles.py)
         import tiles
@@ -413,6 +493,16 @@ def _main(args):
         # a design bigger than the hoop: one PES per hooping and a plan (hooping.py)
         import hooping
         return hooping.run_cli(args)
+    if args.patch:
+        # a patch round the design (patch.py): converted as a whole, written here
+        if chart.is_chart(args.input):
+            args.mode = 'cross'
+        cli_paths(args, '_patch.pes')
+        if args.fit_hoop and not chart.is_chart(args.input):
+            import hooping
+            args.size = hooping.fit_size(args, args.input, args.fit_hoop)
+            print(f'--fit-hoop {args.fit_hoop}: patch size {args.size:.1f} mm on the long side')
+        return run_areas(args)
     if chart.is_chart(args.input):
         # a hand cross-stitch chart (.xsd): machine cross-stitch, or another --chart-style
         args.mode = 'cross'
@@ -455,6 +545,21 @@ def _main(args):
             os.remove(tmp)
 
 
+def module_main(mode, doc):
+    """`python <mode module>.py drawing.svg [options]`: the same as svg2pes.py --mode <mode>, with
+    that module's help text (the SVG's missing layers made as in svg2pes.py)"""
+    ap = build_parser()
+    ap.description = doc
+    args = ap.parse_args()
+    args.mode = mode
+    tmp = prepare_layers(args)
+    try:
+        mode_module(mode).run_cli(args)
+    finally:
+        if tmp:
+            os.remove(tmp)
+
+
 def run_areas(args):
     """CLI: a design with areas in a stitch style of their own (areas.py)"""
     import handfill
@@ -466,13 +571,17 @@ def run_areas(args):
     print(f'PES: {args.output}')
     for b in st.get('area_blocks', []):
         print(f"area: {b['color']} {b['style']}")
+    if st.get('patch'):
+        p = st['patch']
+        print(f"patch: {p['shape']} {p['size_mm'][0]:.1f} x {p['size_mm'][1]:.1f} mm, "
+              f"background {p['background'] or 'none (fabric)'}, border {p['border']}")
     print(f"stitches: {st['stitches']}, colours: {st['colors']}, trims: {st['trims']}, "
           f"machine stops: {st.get('stops', 0)}, size {st['bbox_mm'][0]:.1f} x {st['bbox_mm'][1]:.1f} mm")
     pesio.print_threads(st)
     if args.preview:
         shape = (res['rgb'] if 'rgb' in res else res['mask']).shape[:2]
         handfill.preview(res['stitch_pts'], res['thread_idx'], res['palette'], shape,
-                         res.get('ppmm') or args.ppmm, args.preview, fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
+                         res.get('ppmm') or args.ppmm, args.preview, fabric=common.preview_fabric(args),
                          title=f"{os.path.basename(args.output)}: {st['stitches']} st, {st['colors']} colours, "
                                f"{st['trims']} trims")
         print(f'preview: {args.preview}')
@@ -498,5 +607,5 @@ def run_outlines(args, name):
     pesio.print_threads(stats)
 
 
-if __name__ == '__main__':
+if __name__ == '__main__':     # required: lineart (picture input) starts worker processes ("spawn" on Windows)
     main()

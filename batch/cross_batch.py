@@ -2,7 +2,7 @@
 thread colours, two hoops and every machine format (used by cross_folder.bat).
 
     py batch/cross_batch.py FOLDER --colors 3 4 6 [--hoops 4x4 5x7] [--formats pes dst ...]
-                            [--shades blend|merge|both] [--threads madeira-polyneon|madeira-rayon|floriani|design]
+                            [--shades blend|merge|both] [--fabric light dark] [--threads madeira-polyneon|madeira-rayon|floriani|brother|isacord|dmc|design]
 
 For drawing.svg the results go into FOLDER/drawing/, one subfolder per format:
     drawing/PES/drawing_cross_4col_5x7.pes
@@ -18,13 +18,23 @@ numbers and why it is in review. --qc / --no-qc turn the check on or off for any
 --shades: colours that lose their own thread take the nearest thread (merge, the default:
 every cross is one thread, files for sale), are kept as blends of two threads sewn over the
 same crosses (blend), or both versions are made (both: file names end in _blend / _nearest).
+--fabric light dark: every design is made for light fabric and again for dark fabric (white areas
+sewn in white, dark outlines in cream, charcoal preview); the dark files end in _dark_<hoop>.
 --threads: every colour becomes the nearest thread of this brand, with its number and name in
 the file (default madeira-polyneon; design = the exact design colours, no thread numbers).
+--hoops auto: 4x4 for a design the crosses keep readable at that size, 5x7 when its readability
+(the share of the drawing's edges the crosses keep, see crossstitch.readability) is under 0.8.
+--pack: one ZIP per design for buyers, drawing/ready/ZIP/<file>.zip (drawing/ZIP/ without the
+check): every format with clean names and the design name in the files, a colour chart PDF and a
+preview picture on the fabric (cfpack.design_zip).
+The check (qc.py) also tests the size against the hoop, the longest stitch, needle holes hit more
+than 8 times and, for crosses, crosses off the common grid and grid cells sewn in two colours.
 """
 import argparse
 import concurrent.futures as cf
 import glob
 import os
+import re
 import subprocess
 import sys
 import time
@@ -43,6 +53,8 @@ FIT_JOBS = 1     # tries of the trim budget at the same time per design: 1 while
 ONE_COLOUR = ('cross-lines',)
 FIXED_THREADS = ('botanical-sketch',)    # its own six rose threads: no --colors
 DEFAULT_THREADS = 'madeira-polyneon'     # thread brand written into the files (numbers and names)
+PACK = False     # --pack: a ZIP for buyers per design
+AUTO_HOOPS = ('4x4', '5x7')     # --hoops auto: the small hoop, and the one for designs it makes unreadable
 
 
 SALE_STYLES = ('sketch', 'sketch-tatami', 'sketch-crosshatch', 'cross-sale', 'cross-sale-outline', 'cross-sale-half')
@@ -61,22 +73,78 @@ def cross_styles(sale=False):
 SHADE_TAGS = {'blend': 'blend', 'merge': 'nearest'}
 
 
-def jobs(svg, colours, hoops, shades='merge', sale=False, styles=None):
+def fabric_tag(fabric):
+    """the part of a file name that tells the fabric: nothing for light fabric, _dark for dark
+    fabric, _fab<rrggbb> for a fabric colour of its own"""
+    f = str(fabric).strip().lower()
+    if f in ('', 'light'):
+        return ''
+    if f == 'dark':
+        return '_dark'
+    return '_fab' + f.lstrip('#')
+
+
+def check_fabric(fabric):
+    """light, dark or #rrggbb (the # may be left out: a bat file eats it less easily)"""
+    f = str(fabric).strip().lower()
+    if f in ('light', 'dark'):
+        return f
+    if re.fullmatch(r'#?[0-9a-f]{6}', f):
+        return '#' + f.lstrip('#')
+    raise SystemExit(f'--fabric: light, dark or #rrggbb, not {fabric!r}')
+
+
+def jobs(svg, colours, hoops, shades='merge', sale=False, styles=None, fabrics=('light',)):
     name = os.path.splitext(os.path.basename(svg))[0]
     out = os.path.join(os.path.dirname(svg), name)
     for style in (styles or cross_styles(sale)):
         for k in ([None] if style in ONE_COLOUR + FIXED_THREADS else colours):
             for sh in (['blend'] if not k else ['blend', 'merge'] if shades == 'both' else [shades]):
-                for hoop in hoops:
-                    tag = (f'{name}_{style}' + (f'_{k}col' if k else '')
-                           + (f'_{SHADE_TAGS[sh]}' if k and shades == 'both' else '') + f'_{hoop}')
-                    yield svg, out, tag, style, k, hoop, sh
+                for fabric in fabrics:
+                    for hoop in hoops:
+                        tag = (f'{name}_{style}' + (f'_{k}col' if k else '')
+                               + (f'_{SHADE_TAGS[sh]}' if k and shades == 'both' else '')
+                               + fabric_tag(fabric) + f'_{hoop}')
+                        yield svg, out, tag, style, k, hoop, sh, fabric
 
 
-def run(job, formats, check=False, limits=None, fabric='light', brand=DEFAULT_THREADS):
+def svg2pes_cmd(job, hoop, pes, brand):
+    svg, out, tag, style, k, _, shades, fabric = job
+    cmd = [sys.executable, SVG2PES, svg, pes, '--style', style, '--fit-hoop', hoop,
+           '--fabric', fabric, '--fit-jobs', str(FIT_JOBS), '--threads', brand]
+    if k:
+        cmd += ['--colors', str(k)]
+        if style not in SALE_STYLES:        # the sale styles always take the nearest thread
+            cmd += ['--shades', shades]
+    return cmd
+
+
+def readability_of(text):
+    """the readability the converter printed (machine cross-stitch), or None"""
+    m = re.search(r'readability ([0-9.]+)', text or '')
+    return float(m.group(1)) if m else None
+
+
+def pick_hoop(job, brand):
+    """--hoops auto: the small hoop, unless the design made for it loses too much of the drawing
+    (readability under crossstitch.READABLE_MIN): then the big one"""
+    import tempfile
+    import crossstitch
+    small, big = AUTO_HOOPS
+    with tempfile.TemporaryDirectory() as tmp:
+        r = subprocess.run(svg2pes_cmd(job, small, os.path.join(tmp, 'probe.pes'), brand) + ['--no-preview'],
+                           capture_output=True, text=True)
+    score = readability_of(r.stdout)
+    return big if score is not None and score < crossstitch.READABLE_MIN else small
+
+
+def run(job, formats, check=False, limits=None, brand=DEFAULT_THREADS):
     """make one design; with check, measure it (qc.py) and put its files into ready/ or review/.
     Returns (tag, error lines or None, qc row or None)"""
-    svg, out, tag, style, k, hoop, shades = job
+    svg, out, tag, style, k, hoop, shades, fabric = job
+    if hoop == 'auto':
+        hoop = pick_hoop(job, brand)
+        tag = re.sub(r'_auto$', '_' + hoop, tag)
     pes_dir = os.path.join(out, 'PES')
     if check:
         # made in a scratch folder first, then moved into ready/ or review/
@@ -85,13 +153,7 @@ def run(job, formats, check=False, limits=None, fabric='light', brand=DEFAULT_TH
     os.makedirs(pes_dir, exist_ok=True)
     os.makedirs(prev_dir, exist_ok=True)
     pes = os.path.join(pes_dir, tag + '.pes')
-    cmd = [sys.executable, SVG2PES, svg, pes, '--style', style, '--fit-hoop', hoop,
-           '--preview', os.path.join(prev_dir, tag + '.png'), '--fabric', fabric, '--fit-jobs', str(FIT_JOBS),
-           '--threads', brand]
-    if k:
-        cmd += ['--colors', str(k)]
-        if style not in SALE_STYLES:        # the sale styles always take the nearest thread
-            cmd += ['--shades', shades]
+    cmd = svg2pes_cmd(job, hoop, pes, brand) + ['--preview', os.path.join(prev_dir, tag + '.png')]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0 or not os.path.exists(pes):
         return tag, (r.stderr or r.stdout).strip().splitlines()[-1:] or ['failed'], None
@@ -99,7 +161,8 @@ def run(job, formats, check=False, limits=None, fabric='light', brand=DEFAULT_TH
     base = out
     if check:
         m = qc.measure(pes)
-        bad = qc.check(m, limits)
+        m['readability'] = readability_of(r.stdout)
+        bad = qc.check(m, limits, hoop=hoop)
         place = 'review' if bad else 'ready'
         row = dict(design=os.path.basename(out), file=tag, result=place, **m, why='; '.join(bad))
         base = os.path.join(out, place)
@@ -127,12 +190,23 @@ def run(job, formats, check=False, limits=None, fabric='light', brand=DEFAULT_TH
             data = pesio.export(f.read(), fmt)
         with open(os.path.join(d, f'{tag}.{fmt}'), 'wb') as f:
             f.write(data)
+    if PACK and (row is None or row['result'] == 'ready'):
+        import cfpack
+        import common
+        zdir = os.path.join(base, 'ZIP')
+        os.makedirs(zdir, exist_ok=True)
+        with open(pes, 'rb') as f:
+            data = cfpack.design_zip(f.read(), pesio.design_name(tag), hoop, formats,
+                                     fabric=common.fabric_rgb(fabric), fabric_name=fabric)
+        with open(os.path.join(zdir, tag + '.zip'), 'wb') as f:
+            f.write(data)
     if 'pes' not in formats:
         os.remove(pes)
     return tag, None, row
 
 
-QC_COLUMNS = ['design', 'file', 'result', 'stitches', 'colors', 'trims', 'min_stitch', 'short', 'why']
+QC_COLUMNS = ['design', 'file', 'result', 'width', 'height', 'stitches', 'colors', 'trims', 'min_stitch', 'short',
+              'max_stitch', 'needle_hits', 'cross_mm', 'crosses', 'off_grid', 'two_colour', 'readability', 'why']
 
 
 def write_qc(folder, rows):
@@ -184,9 +258,18 @@ def main():
     ap.add_argument('--threads', choices=threads.CHOICES, default=DEFAULT_THREADS,
                     help='thread brand: every colour becomes the nearest thread of this brand, with its number '
                          f'and name in the file (default {DEFAULT_THREADS}); design = exact design colours, no numbers')
-    ap.add_argument('--hoops', nargs='+', default=None, help='hoops (default 4x4 5x7; 4x4 with --sale)')
-    ap.add_argument('--fabric', default='light',
-                    help='fabric: light (default; white areas left bare), dark (white areas sewn in white) or #rrggbb')
+    ap.add_argument('--hoops', nargs='+', default=None,
+                    help='hoops (default 4x4 5x7; 4x4 with --sale); auto = 4x4, or 5x7 for a design whose details '
+                         'the 4x4 crosses lose (readability under 0.8)')
+    ap.add_argument('--pack', action='store_true',
+                    help='also one ZIP per design for buyers (<design>/ready/ZIP/): every format with clean names, '
+                         'a colour chart PDF and a preview on the fabric')
+    ap.add_argument('--qc-needle-hits', type=int, default=qc.LIMITS['needle_hits'],
+                    help='QC: most stitches into one needle hole (default 8)')
+    ap.add_argument('--fabric', nargs='+', default=['light'],
+                    help='fabrics, each its own set of files: light (default; white areas left bare), dark (white '
+                         'areas sewn in white, dark outlines in cream; file names end in _dark_<hoop>) or #rrggbb; '
+                         'e.g. --fabric light dark')
     ap.add_argument('--formats', nargs='+', choices=list(pesio.FORMATS), default=list(pesio.FORMATS),
                     help='output formats (default: all)')
     ap.add_argument('--jobs', '--workers', dest='jobs', type=int, default=0,
@@ -195,8 +278,12 @@ def main():
     a = ap.parse_args()
     a.colors = a.colors or ([5] if a.sale else [4])
     a.hoops = a.hoops or (['4x4'] if a.sale else ['4x4', '5x7'])
+    a.fabric = list(dict.fromkeys(check_fabric(f) for f in a.fabric))
     check = a.sale if a.qc is None else a.qc
-    limits = dict(stitches=a.qc_stitches, colors=a.qc_colors, trims=a.qc_trims, min_stitch=a.qc_min_stitch)
+    limits = dict(stitches=a.qc_stitches, colors=a.qc_colors, trims=a.qc_trims, min_stitch=a.qc_min_stitch,
+                  needle_hits=a.qc_needle_hits)
+    global PACK
+    PACK = a.pack
     svgs = sorted(glob.glob(os.path.join(os.path.abspath(a.folder), '*.svg')))
     if not svgs:
         raise SystemExit(f'no SVG files in {os.path.abspath(a.folder)}')
@@ -205,10 +292,10 @@ def main():
         bad = [s for s in a.styles if s not in presets.names()]
         if bad:
             raise SystemExit(f'unknown style(s): {" ".join(bad)}; known: {" ".join(presets.names())}')
-    todo = [j for s in svgs for j in jobs(s, a.colors, a.hoops, a.shades, a.sale, a.styles)]
+    todo = [j for s in svgs for j in jobs(s, a.colors, a.hoops, a.shades, a.sale, a.styles, a.fabric)]
     print(f'{len(svgs)} SVG file(s), {len(todo)} designs, styles: {", ".join(a.styles or cross_styles(a.sale))}, '
           f'colours: {" ".join(map(str, a.colors))}' + ('' if a.sale else f' ({a.shades})') + f', hoops: {" ".join(a.hoops)}, '
-          f'formats: {" ".join(f.upper() for f in a.formats)}, threads: {a.threads}')
+          f'fabrics: {" ".join(a.fabric)}, formats: {" ".join(f.upper() for f in a.formats)}, threads: {a.threads}')
     jobs_n = a.jobs if a.jobs > 0 else (os.cpu_count() or 2)
     print(f'{jobs_n} conversions at the same time (--jobs); each line appears when its design is ready')
     failed, rows = [], []
@@ -216,7 +303,7 @@ def main():
     # every conversion is its own python process (svg2pes.py); threads here only start and
     # wait for them, so the work really runs on all processor cores
     with cf.ThreadPoolExecutor(jobs_n) as ex:
-        futs = [ex.submit(run, j, a.formats, check, limits, a.fabric, a.threads) for j in todo]
+        futs = [ex.submit(run, j, a.formats, check, limits, a.threads) for j in todo]
         for n, fut in enumerate(cf.as_completed(futs), 1):
             tag, err, row = fut.result()
             el = time.time() - t0

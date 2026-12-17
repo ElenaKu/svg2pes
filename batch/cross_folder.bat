@@ -1,7 +1,7 @@
 @echo off
 rem Converts every SVG in a folder to machine cross-stitch:
 rem   all 5 cross-stitch styles x the numbers of colours you type x hoops 4x4 and 5x7,
-rem   in every format (PES, DST, JEF, EXP, VP3, XXX, PEC).
+rem   for light and dark fabric, in every format (PES, DST, JEF, EXP, VP3, XXX, PEC).
 rem For drawing.svg the results go into the folder "drawing" next to it,
 rem one subfolder per format (drawing\PES, drawing\DST, ...) plus drawing\preview.
 rem
@@ -15,8 +15,12 @@ set "SVG2PES_DIR=%~dp0.."
 set "HOOPS=4x4 5x7"
 rem colours without their own thread: merge (nearest thread, one thread per cross), blend (two threads mixed) or both
 set "SHADES=merge"
+rem fabrics, each its own set of files: light = white areas left bare,
+rem dark = white areas sewn in white thread, dark outlines in cream (files end in _dark_4x4);
+rem "light dark" makes both, "light" only light fabric
+set "FABRIC=light dark"
 rem thread brand written into the files (numbers and names): madeira-polyneon, madeira-rayon,
-rem floriani, or design (exact design colours, no thread numbers)
+rem floriani, brother, isacord, dmc, or design (exact design colours, no thread numbers)
 set "THREADS=madeira-polyneon"
 rem conversions at the same time: 0 = one per processor core
 set "JOBS=0"
@@ -47,5 +51,5 @@ goto args
 if "%COLORS%"=="" set /p "COLORS=Numbers of thread colours, separated by spaces (e.g. 3 4 6) [4]: "
 if "%COLORS%"=="" set "COLORS=4"
 
-py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --colors %COLORS% --hoops %HOOPS% --shades %SHADES% --threads %THREADS% --jobs %JOBS%
+py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --colors %COLORS% --hoops %HOOPS% --shades %SHADES% --fabric %FABRIC% --threads %THREADS% --jobs %JOBS%
 pause

@@ -161,11 +161,34 @@ def _color(el):
 
 def fill_groups(svg_path, layer='fills', tol=0.5):
     """[(rgb, [polygon (N,2) array, ...]), ...] in painting order, one entry per
-    path inside <g id=layer>, coloured by the nearest fill attribute/style."""
+    path inside <g id=layer>, coloured by the nearest fill attribute/style. A background
+    that is a colour of the picture comes first (see sewn_background)."""
     return raster.cached_read('fill_groups', svg_path, (layer, tol), _fill_groups)
 
 
+def background_sewn(svg_path, layer='fills', tol=0.5):
+    """True when the drawing's background layer is sewn as a colour (sewn_background)"""
+    return raster.cached_read('background_sewn', svg_path, (layer, tol), _background_sewn)
+
+
+def _background_sewn(svg_path, layer, tol):
+    if layer == 'background':
+        return False
+    try:
+        groups = raster.cached_read('layer_groups', svg_path, (layer, tol), _layer_groups)
+    except SystemExit:
+        return False
+    return bool(sewn_background(ET.parse(svg_path).getroot(), groups, tol))
+
+
 def _fill_groups(svg_path, layer, tol):
+    out = raster.cached_read('layer_groups', svg_path, (layer, tol), _layer_groups)
+    if layer != 'background':
+        out = sewn_background(ET.parse(svg_path).getroot(), out, tol) + out
+    return out
+
+
+def _layer_groups(svg_path, layer, tol):
     from svgelements import Path, Matrix
     root = ET.parse(svg_path).getroot()
     out = []
@@ -207,6 +230,99 @@ def _fill_groups(svg_path, layer, tol):
     return out
 
 
+# The "background" layer is normally the paper: it is not sewn. But a traced picture that fills
+# its whole rectangle often has one of its real colours there (a dark silhouette, the ground),
+# with the other colours cut out on top of it. That colour is sewn like a fill when it is not
+# paper-like (pale and grey), shows in more than BG_MIN_VISIBLE of the picture, and the fills
+# reach the edge of the picture along at least BG_MIN_EDGE of it (the picture is full-bleed, so
+# the background is not a margin around a motif).
+BG_PAPER_L, BG_PAPER_CHROMA = 88.0, 12.0
+BG_MIN_VISIBLE = 0.02
+BG_MIN_EDGE = 0.5
+
+
+def _background_shapes(root, tol):
+    """[(rgb, [polygon, ...]), ...] of the paths and rects in <g id="background">"""
+    from svgelements import Path, Matrix
+    out = []
+
+    def walk(el, m, inside, col):
+        t = el.get('transform')
+        if t:
+            m = Matrix(t) * m
+        c = _color(el)
+        if c is not None:
+            col = c
+        tag = common.local_tag(el.tag)
+        if tag == 'g' and el.get('id') == 'background':
+            inside = True
+        d = None
+        if inside and col not in (None, 'none'):
+            if tag == 'path':
+                d = el.get('d')
+            elif tag == 'rect':
+                try:
+                    x, y = float(el.get('x') or 0), float(el.get('y') or 0)
+                    w, h = float(el.get('width') or 0), float(el.get('height') or 0)
+                except ValueError:
+                    w = h = 0
+                if w > 0 and h > 0:
+                    d = f'M {x},{y} h {w} v {h} h {-w} Z'
+        if d:
+            p = Path(d) * m
+            p.reify()
+            polys = []
+            for sp in p.as_subpaths():
+                sp = Path(sp)
+                L = sp.length(error=1e-3)
+                if L and L > 1e-6:
+                    n = max(4, int(L / tol))
+                    polys.append(np.asarray(sp.npoint(np.linspace(0, 1, n)), float).reshape(-1, 2))
+            if polys:
+                out.append((col, polys))
+        for ch in el:
+            walk(ch, m, inside, col)
+
+    walk(root, Matrix(), False, None)
+    return out
+
+
+def sewn_background(root, groups, tol=0.5):
+    """the background shapes to sew as fills (see BG_MIN_EDGE), or []"""
+    try:
+        bg = _background_shapes(root, tol)
+    except Exception:  # noqa: BLE001 - an odd background is simply not sewn, as before
+        return []
+    if not bg:
+        return []
+    keep = []
+    for col, _ in bg:
+        L, a, b = common.rgb_to_lab(col)[0]
+        keep.append(not (L > BG_PAPER_L and math.hypot(a, b) < BG_PAPER_CHROMA))
+    if not any(keep):
+        return []
+    allp = np.vstack([p for _, ps in bg for p in ps])
+    x0, y0 = allp.min(0); x1, y1 = allp.max(0)
+    if x1 - x0 <= 0 or y1 - y0 <= 0:
+        return []
+    s = 300.0 / max(x1 - x0, y1 - y0)
+    w, h = max(2, int(round((x1 - x0) * s))), max(2, int(round((y1 - y0) * s)))
+    lab = np.full((h, w), -1, np.int32)          # painting order: which background shows where
+    for i, (_, ps) in enumerate(bg):
+        lab[raster.fill_nonzero(ps, x0, y0, s, w, h)] = i
+    covered = np.zeros((h, w), bool)
+    for _, ps in groups:
+        covered |= raster.fill_nonzero(ps, x0, y0, s, w, h)
+    edge = np.zeros((h, w), bool)
+    edge[[0, -1], :] = True; edge[:, [0, -1]] = True
+    edge &= lab >= 0
+    if not edge.any() or covered[edge].mean() < BG_MIN_EDGE:
+        return []
+    shown = (lab >= 0) & ~covered
+    out = [g for i, g in enumerate(bg) if keep[i] and (shown & (lab == i)).sum() >= BG_MIN_VISIBLE * w * h]
+    return out
+
+
 # ----------------------------------------------------------------------------
 # 2. colour reduction
 # ----------------------------------------------------------------------------
@@ -229,7 +345,7 @@ def parse_picked(text):
 
 def configure_from(opts):
     """--pick-colors from an options dict or argparse namespace"""
-    get = opts.get if isinstance(opts, dict) else (lambda k, d=None: getattr(opts, k, d))
+    get = common.option_getter(opts)
     global PICKED
     PICKED = parse_picked(get('pick_colors', ''))
 
@@ -1157,8 +1273,9 @@ def build(args):
 # 6. preview
 # ----------------------------------------------------------------------------
 def preview(stitch_pts, thread_idx, palette_hex, shape, ppmm, path, scale=14, title=None,
-            fabric=None):
-    """thread-like preview: every stitch drawn as an antialiased 0.35 mm line"""
+            fabric=None, crop_mm=None):
+    """thread-like preview: every stitch drawn as an antialiased 0.35 mm line.
+    crop_mm: cut the picture to the stitches with this margin of fabric, mm (None = the whole frame)"""
     import cv2
     from PIL import Image, ImageDraw
     h, w = shape
@@ -1178,6 +1295,11 @@ def preview(stitch_pts, thread_idx, palette_hex, shape, ppmm, path, scale=14, ti
             cv2.line(img, prev, p, dark, thick, cv2.LINE_AA, sh)
             cv2.line(img, prev, p, c, max(1, thick - 2), cv2.LINE_AA, sh)
         prev = p
+    if crop_mm is not None:
+        ys, xs = np.nonzero((img != np.array(fabric[::-1], np.uint8)).any(-1))
+        if len(xs):
+            m = int(round(crop_mm * s))
+            img = img[max(0, ys.min() - m):ys.max() + m + 1, max(0, xs.min() - m):xs.max() + m + 1]
     im = Image.fromarray(img[:, :, ::-1])
     if title:
         pad = 40
@@ -1285,10 +1407,7 @@ def convert(svg_path, **options):
     stitch_pts, thread_idx, palette, mask, rgb)"""
     opts, args = svg2pes.mode_args(svg_path, options)
     pat, sp, ti, stats, mask, rgb = _build_any(args)
-    data = pesio.pes_bytes(pat, stats, opts['threads'])
-    return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti,
-                palette=[p['hex'] for p in stats['palette']], mask=mask, rgb=rgb,
-                ppmm=min(float(opts['ppmm']), 12.0))
+    return pesio.mode_result(pat, stats, opts['threads'], sp, ti, mask, rgb, min(float(opts['ppmm']), 12.0))
 
 
 def run_cli(args):
@@ -1311,18 +1430,14 @@ def run_cli(args):
     pesio.print_threads(stats)
     if args.preview:
         ppmm = min(float(args.ppmm), 12.0)
-        preview(sp, ti, pal, mask.shape, ppmm, args.preview, fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
+        preview(sp, ti, pal, mask.shape, ppmm, args.preview, fabric=common.preview_fabric(args),
                 title=f"{os.path.basename(args.output)}: {stats['stitches']} st, "
                       f"{stats['colors']} colours, {stats['jumps']} trims")
         print(f"preview {args.preview}")
 
 
 def main():
-    ap = svg2pes.build_parser()
-    ap.description = __doc__
-    args = ap.parse_args()
-    args.mode = 'handfill'
-    run_cli(args)
+    svg2pes.module_main('handfill', __doc__)
 
 
 if __name__ == '__main__':

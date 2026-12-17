@@ -280,9 +280,7 @@ def convert(path, **options):
     """library entry point (same shape as handfill.convert)"""
     opts, args = svg2pes.mode_args(path, options)
     pat, sp, ti, stats, mask, rgb, ppmm = build_chart_style(args)
-    data = pesio.pes_bytes(pat, stats, opts['threads'])
-    return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti,
-                palette=[p['hex'] for p in stats['palette']], mask=mask, rgb=rgb, ppmm=ppmm)
+    return pesio.mode_result(pat, stats, opts['threads'], sp, ti, mask, rgb, ppmm)
 
 
 def run_cli(args):
@@ -299,7 +297,7 @@ def run_cli(args):
         print(f"    {p['hex']}  {p.get('name', '')}")
     pesio.print_threads(stats)
     if args.preview:
-        handfill.preview(sp, ti, [p['hex'] for p in stats['palette']], mask.shape, ppmm, args.preview, fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
+        handfill.preview(sp, ti, [p['hex'] for p in stats['palette']], mask.shape, ppmm, args.preview, fabric=common.preview_fabric(args),
                          title=f"{os.path.basename(args.output)}: {stats['stitches']} st, "
                                f"{stats['colors']} colours, {stats['jumps']} trims")
         print(f"preview {args.preview}")
