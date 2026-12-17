@@ -175,6 +175,8 @@ def build_parser():
     sewingorder.add_arguments(ap)
     import lettering
     lettering.add_arguments(ap)
+    import patch
+    patch.add_arguments(ap)
     return ap
 
 
@@ -253,6 +255,11 @@ def convert(svg_path, **options):
     if unknown:
         raise ValueError(f'unknown option(s): {", ".join(sorted(unknown))}')
     opts.update(options)
+    if opts.get('patch'):
+        # a patch: background under the design, satin border round it (patch.py)
+        import patch
+        import chart
+        return patch.run(lambda p, o: convert(p, **o), svg_path, opts, chart.is_chart(svg_path))
     import randsatin
     randsatin.configure_from(opts)
     import handfill
@@ -455,6 +462,8 @@ def _main(args):
         raise SystemExit('lace mode is sewn in one hooping: leave out --tiles')
     if args.tiles and args.hoopings:
         raise SystemExit('choose one: --hoopings (one fabric, re-hooped) or --tiles (separate squares sewn together)')
+    if args.patch and (args.tiles or args.hoopings):
+        raise SystemExit('a patch is sewn in one hooping: leave out --hoopings / --tiles')
     import chart
     import crossstitch
     if (args.tiles or args.hoopings) and chart.is_chart(args.input) and args.chart_style != 'cross':
@@ -468,6 +477,16 @@ def _main(args):
         # a design bigger than the hoop: one PES per hooping and a plan (hooping.py)
         import hooping
         return hooping.run_cli(args)
+    if args.patch:
+        # a patch round the design (patch.py): converted as a whole, written here
+        if chart.is_chart(args.input):
+            args.mode = 'cross'
+        cli_paths(args, '_patch.pes')
+        if args.fit_hoop and not chart.is_chart(args.input):
+            import hooping
+            args.size = hooping.fit_size(args, args.input, args.fit_hoop)
+            print(f'--fit-hoop {args.fit_hoop}: patch size {args.size:.1f} mm on the long side')
+        return run_areas(args)
     if chart.is_chart(args.input):
         # a hand cross-stitch chart (.xsd): machine cross-stitch, or another --chart-style
         args.mode = 'cross'
@@ -521,6 +540,10 @@ def run_areas(args):
     print(f'PES: {args.output}')
     for b in st.get('area_blocks', []):
         print(f"area: {b['color']} {b['style']}")
+    if st.get('patch'):
+        p = st['patch']
+        print(f"patch: {p['shape']} {p['size_mm'][0]:.1f} x {p['size_mm'][1]:.1f} mm, "
+              f"background {p['background'] or 'none (fabric)'}, border {p['border']}")
     print(f"stitches: {st['stitches']}, colours: {st['colors']}, trims: {st['trims']}, "
           f"machine stops: {st.get('stops', 0)}, size {st['bbox_mm'][0]:.1f} x {st['bbox_mm'][1]:.1f} mm")
     pesio.print_threads(st)
