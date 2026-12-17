@@ -212,7 +212,7 @@ PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stitch legend: every stitch of the SVG to PES converter</title>
-<meta name="description" content="Every stitch the free SVG to PES embroidery converter can sew, with a sewn sample of each: line stitches, satin and tatami fills, hand-stitch fillings, Jacobean fillings, lace and cross stitch.">
+<meta name="description" content="Every stitch the SVG to PES embroidery converter can sew, with a sewn sample of each: line stitches, satin and tatami fills, hand-stitch fillings, Jacobean fillings, lace and cross stitch.">
 <link rel="canonical" href="https://elenaku.github.io/svg2pes/legend.html">
 <meta name="theme-color" content="#c2185b">
 <style>
