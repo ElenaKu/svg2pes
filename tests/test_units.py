@@ -1146,3 +1146,31 @@ def test_patch_any_design():
         assert pat.threadlist[-1].hex_color().lower() == p['border'].lower()
         assert len(res['thread_idx']) == len(res['stitch_pts'])
         assert max(res['thread_idx']) < len(res['palette'])
+
+
+def test_batch_makes_dark_fabric_files(tmp_path):
+    """the folder bats make every design for light and dark fabric: the dark files end in
+    _dark_<hoop>, the results viewer reads the fabric back from the name"""
+    import shutil
+    sys.path.insert(0, os.path.join(ROOT, 'batch'))
+    import cross_batch
+    import view_results
+    svg = str(tmp_path / 'flower.svg')
+    shutil.copy(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), svg)
+    todo = list(cross_batch.jobs(svg, [4], ['4x4'], styles=['cross-sale'], fabrics=['light', 'dark']))
+    assert [j[2] for j in todo] == ['flower_cross-sale_4col_4x4', 'flower_cross-sale_4col_dark_4x4']
+    for job in todo:
+        tag, err, _ = cross_batch.run(job, ['pes'])
+        assert err is None, err
+        assert os.path.exists(os.path.join(str(tmp_path), 'flower', 'PES', tag + '.pes'))
+    store = view_results.Store(str(tmp_path))
+    vs = {v['tag']: v for v in store.listing()['designs'][0]['variants']}
+    assert vs['flower_cross-sale_4col_dark_4x4']['fabric'] == 'dark'
+    assert vs['flower_cross-sale_4col_dark_4x4']['hoop'] == '4x4'
+    assert vs['flower_cross-sale_4col_4x4']['fabric'] == ''
+    assert store.variant_info('flower', 'flower_cross-sale_4col_dark_4x4')['fabric'] == 'dark'
+    assert cross_batch.check_fabric('1F2A44') == '#1f2a44' and cross_batch.fabric_tag('#1f2a44') == '_fab1f2a44'
+    for b in ('cross_folder', 'sale_folder', 'sketch_folder'):
+        with open(os.path.join(ROOT, 'batch', b + '.bat')) as f:
+            t = f.read()
+        assert 'set "FABRIC=light dark"' in t and '--fabric %FABRIC%' in t
