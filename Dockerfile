@@ -7,10 +7,13 @@ WORKDIR /app
 
 COPY requirements.txt ./
 COPY web/requirements.txt web/
-RUN pip install --no-cache-dir -r web/requirements.txt
+# lineart (private repo, command-line picture input) is left out of the web server
+RUN grep -v '^lineart' requirements.txt > /tmp/req.txt && sed -i 's#\.\./requirements.txt#/tmp/req.txt#' web/requirements.txt \
+    && pip install --no-cache-dir -r web/requirements.txt
 
 COPY *.py ./
 COPY web/ web/
+COPY fonts/ fonts/
 
 RUN useradd --create-home --uid 1000 app
 USER app

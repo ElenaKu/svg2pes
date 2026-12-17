@@ -427,9 +427,7 @@ def _spiral(poly, cur, spacing, step=1.0):
             if b is not None:
                 start = np.array(nearest_points(b, Point(pts[-1]))[0].coords[0])
         cur = np.array(out[-1][:2])
-        rest = g
     else:
-        rest = poly
         g = None
     if g is not None and not g.is_empty:
         more, cur = _contour(g.buffer(spacing / 2), cur, spacing, step)
@@ -442,7 +440,6 @@ def _spiral(poly, cur, spacing, step=1.0):
 
 def _pattern_lines(poly, mode, spacing):
     """pattern line pieces (shapely LineStrings) clipped to poly"""
-    from shapely.geometry import MultiLineString
     minx, miny, maxx, maxy = poly.bounds
     lines = []
     if mode == 'waves':

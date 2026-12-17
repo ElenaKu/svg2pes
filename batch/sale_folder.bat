@@ -13,16 +13,20 @@ rem
 rem Change these lines if needed:
 set "SVG2PES_DIR=%~dp0.."
 set "HOOPS=4x4"
-rem fabric: light = white areas left bare, dark = white areas sewn in white thread
-set "FABRIC=light"
+rem fabrics, each its own set of files: light = white areas left bare,
+rem dark = white areas sewn in white thread, dark outlines in cream (files end in _dark_4x4);
+rem "light dark" makes both, "light" only light fabric
+set "FABRIC=light dark"
 rem thread brand written into the files (numbers and names): madeira-polyneon, madeira-rayon,
-rem floriani, or design (exact design colours, no thread numbers)
+rem floriani, brother, isacord, dmc, or design (exact design colours, no thread numbers)
 set "THREADS=madeira-polyneon"
 rem conversions at the same time: 0 = one per processor core
 set "JOBS=0"
 rem designs already made by an earlier run: ask = ask each time, yes = make them again
 rem and overwrite the files, no = skip them (only the missing ones are made)
 set "OVERWRITE=ask"
+rem one ZIP per ready design for buyers (every format, colour chart PDF, preview): --pack; empty = no ZIPs
+set "PACK=--pack"
 
 setlocal
 if not exist "%SVG2PES_DIR%\svg2pes.py" set "SVG2PES_DIR=D:\svg2pes"
@@ -49,5 +53,5 @@ goto args
 :run
 if "%COLORS%"=="" set "COLORS=5"
 
-py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --sale --colors %COLORS% --hoops %HOOPS% --fabric %FABRIC% --threads %THREADS% --jobs %JOBS% --overwrite %OVERWRITE%
+py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --sale --colors %COLORS% --hoops %HOOPS% --fabric %FABRIC% --threads %THREADS% --jobs %JOBS% --overwrite %OVERWRITE% %PACK%
 pause

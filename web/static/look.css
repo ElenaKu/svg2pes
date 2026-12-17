@@ -1,0 +1,99 @@
+/* Two looks of the same page: "Classic" (index.html's own styles) and "Easy steps".
+   Easy steps only restyles the page and adds the three-step bar on top; every control,
+   id and behaviour is the same, so app.js does not know which look is on.
+   look.js sets <html data-look="steps"> and keeps the choice in this browser. */
+
+/* the look switch, shown in both looks */
+.lookSwitch { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 99px;
+  background: var(--panel); font-size: 13px; vertical-align: middle; }
+.lookSwitch button { border: 0; border-radius: 99px; padding: 4px 11px; background: transparent; color: var(--muted); font-size: 13px; }
+.lookSwitch button[aria-pressed=true] { background: var(--ink); color: var(--panel); }
+#stepper { display: none; }
+
+/* ---------- Easy steps ---------- */
+html[data-look="steps"] {
+  --bg: #f5f0e6; --panel: #fffdf8; --ink: #2a2522; --muted: #6e655c; --line: #e4dccd;
+  --accent: #1f5f5b; --accent-ink: #ffffff; --ok: #1f5f5b; --warn: #9a5b00; --err: #b3261e;
+  --canvas: #f8f4ec; --field: #ffffff; --soft: #e5f0ee; --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  color-scheme: light;
+}
+html[data-look="steps"] body { background: var(--bg); color: var(--ink); }
+html[data-look="steps"] header,
+html[data-look="steps"] main,
+html[data-look="steps"] #stepper,
+html[data-look="steps"] #about,
+html[data-look="steps"] footer,
+html[data-look="steps"] .credit { max-width: 1240px; margin-left: auto; margin-right: auto; }
+html[data-look="steps"] header { padding-top: 22px; align-items: center; }
+html[data-look="steps"] header h1 { font-family: var(--serif); font-size: 26px; font-weight: 600; }
+html[data-look="steps"] header .accepts { font-size: 15px; font-weight: 500; color: var(--muted); margin-top: 2px; }
+html[data-look="steps"] header .accepts b { background: var(--soft); color: var(--accent); font-size: 14px; }
+html[data-look="steps"] header .accepts span { font-size: 14px; }
+html[data-look="steps"] header .legend { color: var(--accent); }
+
+/* the three steps */
+html[data-look="steps"] #stepper { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+  list-style: none; padding: 14px 24px 4px; margin-top: 0; margin-bottom: 0; }
+#stepper a { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 14px; min-height: 44px;
+  background: var(--panel); border: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+#stepper a:hover { border-color: var(--accent); }
+#stepper .num { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  border: 2px solid #cfc5b4; font-weight: 700; color: var(--muted); }
+#stepper .txt { min-width: 0; }
+#stepper b { display: block; font-weight: 600; }
+#stepper small { display: block; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#stepper li.done .num { background: var(--accent); border-color: var(--accent); color: #fff; font-size: 0; }
+#stepper li.done .num::after { content: ""; width: 12px; height: 7px; border: solid #fff; border-width: 0 0 2.5px 2.5px;
+  transform: translate(0, -2px) rotate(-45deg); }
+#stepper li.now a { background: var(--accent); border-color: var(--accent); color: #fff; }
+#stepper li.now .num { background: #fff; border-color: #fff; color: var(--accent); }
+#stepper li.now small { color: #cfe3e1; }
+
+/* two equal columns: file and style on the left, picture and result on the right */
+@media (min-width: 901px) {
+  html[data-look="steps"] main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+}
+html[data-look="steps"] .panel { border-radius: 20px; padding: 20px; box-shadow: 0 1px 2px rgba(60, 45, 20, .05); }
+html[data-look="steps"] .panel + .panel { margin-top: 18px; }
+html[data-look="steps"] .panel > h2,
+html[data-look="steps"] #about h2 { font-family: var(--serif); font-size: 24px; font-weight: 600; text-transform: none;
+  letter-spacing: 0; color: var(--ink); margin-bottom: 12px; }
+html[data-look="steps"] #about h2 { font-size: 22px; }
+
+/* buttons, fields */
+html[data-look="steps"] button { border-radius: 12px; }
+html[data-look="steps"] button.small { border-radius: 99px; padding: 6px 12px; background: var(--panel); border-color: #d8cfbf; }
+html[data-look="steps"] button.primary { border-radius: 14px; padding: 14px; font-size: 16px; }
+html[data-look="steps"] .dl button.go { border-radius: 14px; padding: 12px 18px; }
+html[data-look="steps"] input[type=number], html[data-look="steps"] input[type=text], html[data-look="steps"] select { border-radius: 10px; }
+html[data-look="steps"] #drop { border-radius: 16px; padding: 34px 14px; background: var(--canvas); border-color: #d8cfbf; }
+html[data-look="steps"] #drop strong { font-family: var(--serif); font-size: 19px; font-weight: 600; }
+html[data-look="steps"] #thumb { border-radius: 14px; }
+
+/* the styles as big cards */
+html[data-look="steps"] #styles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+html[data-look="steps"] #styles:has(.pic) { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+html[data-look="steps"] #styles button { padding: 12px 14px; border-radius: 14px; background: var(--panel); border: 2px solid var(--line); }
+html[data-look="steps"] #styles button.pic { padding: 0; border-radius: 16px; background: var(--panel); }
+html[data-look="steps"] #styles button.pic img { background: #efe7d8; }
+html[data-look="steps"] #styles button.pic span { padding: 9px 10px 11px; font-size: 13.5px; font-weight: 600; text-align: left; }
+html[data-look="steps"] #styles button:hover { border-color: #b9ad97; }
+html[data-look="steps"] #styles button[aria-checked=true] { background: var(--soft); color: var(--ink); border-color: var(--accent); }
+html[data-look="steps"] #styles button.pic[aria-checked=true] span { background: var(--accent); color: #fff; }
+html[data-look="steps"] #styleAbout { font-size: 14px; color: var(--muted); }
+
+/* the picture */
+html[data-look="steps"] #stage { border-radius: 16px; }
+html[data-look="steps"] .tabs button[aria-pressed=true],
+html[data-look="steps"] #thumbLayers button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+html[data-look="steps"] .spin { border-top-color: var(--accent); }
+html[data-look="steps"] .stat { border-radius: 14px; background: var(--soft); border-color: transparent; }
+html[data-look="steps"] .stat span { color: #3f5a57; }
+html[data-look="steps"] #allGrid button, html[data-look="steps"] #varGrid button { border-radius: 14px; }
+
+@media (max-width: 900px) {
+  html[data-look="steps"] #stepper { padding: 10px 16px 0; gap: 8px; }
+  #stepper a { flex-direction: column; text-align: center; gap: 6px; padding: 10px 6px; }
+  #stepper small { display: none; }
+  html[data-look="steps"] .panel { padding: 16px; }
+}

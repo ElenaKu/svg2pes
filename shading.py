@@ -13,7 +13,6 @@ planned: the long-and-short of crewel.py then sews every tone as a colour of its
 The stitch directions are found from the label map BEFORE this split (crewel.build does that), so
 the stitches still run along the petal, across the tone borders, as in long-and-short shading.
 """
-import math
 
 import numpy as np
 from scipy import ndimage as ndi

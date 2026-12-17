@@ -106,6 +106,8 @@ def main(out):
         html = html.replace('<!--BUILD-->', stamp, 1)
         # a new build must not run with an old page script from the browser cache
         html = html.replace('src="static/app.js"', 'src="static/app.js?v=%s"' % sha[:12], 1)
+        html = html.replace('href="static/look.css"', 'href="static/look.css?v=%s"' % sha[:12], 1)
+        html = html.replace('src="static/look.js"', 'src="static/look.js?v=%s"' % sha[:12], 1)
     with open(os.path.join(out, 'index.html'), 'w', encoding='utf-8') as f:
         f.write(html)
     shutil.copy(os.path.join(ROOT, 'web/static/og.png'), static)
@@ -116,6 +118,8 @@ def main(out):
     shutil.copy(os.path.join(ROOT, 'web/static/editor.js'), static)
     shutil.copy(os.path.join(ROOT, 'web/static/realistic.js'), static)
     shutil.copy(os.path.join(ROOT, 'web/static/app.js'), static)
+    shutil.copy(os.path.join(ROOT, 'web/static/look.js'), static)
+    shutil.copy(os.path.join(ROOT, 'web/static/look.css'), static)
     with open(os.path.join(static, 'config.js'), 'w') as f:
         f.write("window.SVG2PES = { backend: 'browser', py: 'py/', static: 'static/' };\n")
     for src in SOURCES:
@@ -128,15 +132,29 @@ def main(out):
     import core
     with open(os.path.join(static, 'options.json'), 'w', encoding='utf-8') as f:
         json.dump(core.options_payload(), f, ensure_ascii=False)
+    write_fonts(out)
     write_samples(static)
     write_legend(out)
     open(os.path.join(out, '.nojekyll'), 'w').close()
     print('built', out)
 
 
+def write_fonts(out):
+    """the lettering fonts (fonts/, with their licences) and fonts.json, the list the page's
+    text panel shows; the page loads a font file only when it is chosen"""
+    import lettering
+    dst = os.path.join(out, 'fonts')
+    os.makedirs(dst, exist_ok=True)
+    for name in os.listdir(lettering.FONT_DIR):
+        if name.lower().endswith(('.ttf', '.otf', '.txt', '.md')):
+            shutil.copy(os.path.join(lettering.FONT_DIR, name), dst)
+    lettering.write_list(os.path.join(dst, 'fonts.json'))
+
+
 # "Choose a look" samples: the test flower sewn in each look, made at every build so the
 # pictures always match the current stitching. Only looks that give a good file in one click.
 SAMPLE_SVG = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
+SAMPLE_TEXT = 'Ab'          # the text styles: this word in the default font
 
 
 def write_samples(static):
@@ -153,8 +171,9 @@ def write_samples(static):
     with tempfile.TemporaryDirectory() as tmp:
         def one(sid):
             pes, png = os.path.join(tmp, sid + '.pes'), os.path.join(tmp, sid + '.png')
-            r = subprocess.run([sys.executable, os.path.join(ROOT, 'svg2pes.py'), SAMPLE_SVG, pes,
-                                '--preview', png, '--size', '80', '--style', sid], capture_output=True, text=True)
+            src = [SAMPLE_SVG, pes] if presets.BY_ID[sid]['kind'] == 'svg' else ['--text', SAMPLE_TEXT, pes]
+            r = subprocess.run([sys.executable, os.path.join(ROOT, 'svg2pes.py')] + src +
+                               ['--preview', png, '--size', '80', '--style', sid], capture_output=True, text=True)
             if not os.path.exists(png):          # crewel and Jacobean name their preview after the PES
                 png = os.path.splitext(pes)[0] + '_preview.png'
             if r.returncode or not os.path.exists(png):
@@ -169,7 +188,7 @@ def write_samples(static):
             im.thumbnail((240, 240))
             im.save(os.path.join(folder, sid + '.jpg'), quality=85)
             made[sid] = 'samples/%s.jpg' % sid
-        ids = [s['id'] for s in presets.STYLES if s['kind'] == 'svg']
+        ids = [s['id'] for s in presets.STYLES if s['kind'] in ('svg', 'text')]
         with ThreadPoolExecutor(os.cpu_count() or 2) as ex:
             list(ex.map(one, ids))
     with open(os.path.join(static, 'samples.json'), 'w', encoding='utf-8') as f:

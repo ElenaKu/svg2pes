@@ -964,9 +964,7 @@ def convert(svg_path, **options):
     import svg2pes
     opts, args = svg2pes.mode_args(svg_path, options)
     pat, sp, ti, stats, mask, rgb = _fit(args)
-    data = pesio.pes_bytes(pat, stats, opts['threads'])
-    return dict(pes=data, stats=stats, stitch_pts=sp, thread_idx=ti, palette=[p['hex'] for p in stats['palette']],
-                mask=mask, rgb=rgb, ppmm=PPMM)
+    return pesio.mode_result(pat, stats, opts['threads'], sp, ti, mask, rgb, PPMM)
 
 
 def run_cli(args):
@@ -987,7 +985,7 @@ def run_cli(args):
         print(f"  to keep within --max-trims: {stats['fit']}")
     pesio.print_threads(stats)
     if args.preview:
-        handfill.preview(sp, ti, pal, mask.shape, PPMM, args.preview, fabric=common.fabric_rgb(getattr(args, 'fabric', 'light')),
+        handfill.preview(sp, ti, pal, mask.shape, PPMM, args.preview, fabric=common.preview_fabric(args),
                          title=f"{os.path.basename(args.output)}: {stats['stitches']} st, "
                                f"{len(set(pal))} threads, {stats['trims']} trims")
         print(f"preview {args.preview}")

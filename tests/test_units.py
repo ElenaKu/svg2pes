@@ -89,7 +89,8 @@ def test_route_does_not_depend_on_the_hash_seed(tmp_path):
     src = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
     digests = set()
     for seed in ('0', '5'):          # seed 5 gave another route before the fix
-        out = tmp_path / f'o{seed}.dst'
+        (tmp_path / seed).mkdir()
+        out = tmp_path / seed / 'o.dst'          # one file name: the design name in the file comes from it
         env = dict(os.environ, PYTHONHASHSEED=seed)
         subprocess.run([sys.executable, os.path.join(ROOT, 'svg2pes.py'), src, str(out), '--no-preview',
                         '--format', 'dst'], check=True, env=env, capture_output=True)
@@ -582,18 +583,20 @@ def test_drop_short_and_qc():
     import pesio
     import qc
     pat = pe.EmbPattern()
-    for x in (0, 30, 33, 36, 70, 72):          # 0.1 mm units: 3 mm, 0.3, 0.3, 3.4, 0.2
+    # 0.1 mm units: tie-in 3 mm, 3 mm, then 0.3, 0.3, 3.4, 0.2 in the middle, tie-off 3 mm, 3 mm
+    for x in (-60, -30, 0, 30, 33, 36, 70, 72, 102, 132):
         pat.add_stitch_absolute(pe.STITCH, x, 0)
     pat.add_command(pe.TRIM)
     pat.add_stitch_absolute(pe.JUMP, 200, 0)
     pat.add_stitch_absolute(pe.STITCH, 200, 0)
-    pat.add_stitch_absolute(pe.STITCH, 230, 0)
+    pat.add_stitch_absolute(pe.STITCH, 203, 0)       # a short tie stitch: not counted
+    pat.add_stitch_absolute(pe.STITCH, 233, 0)
     pat.add_command(pe.END)
     m = qc.measure(pat)
     assert m['trims'] == 1 and m['colors'] == 1 and m['short'] == 3 and qc.check(m)
     pesio.drop_short(pat, 0.8)
     xs = [s[0] for s in pat.stitches if s[2] == pe.STITCH]
-    assert xs[0] == 0 and xs[-3] == 72 and xs[-2:] == [200, 230]
+    assert xs[0] == -60 and 132 in xs and xs[-1] == 233
     m = qc.measure(pat)
     assert m['short'] == 0 and m['min_stitch'] >= 0.8 and not qc.check(m)
 
@@ -772,7 +775,7 @@ def test_results_viewer_makes_a_creative_fabrica_pack(tmp_path):
     jobs = view_results.CFJobs(store)
     jid = jobs.start(dict(design='flower', tag=tag, hoops=['4x4'], formats=['pes', 'dst']))
     for _ in range(600):
-        if jobs.status(jid)['state'] != 'working':
+        if jobs.status(jid)['state'] not in ('working', 'waiting'):
             break
         time.sleep(0.5)
     st = jobs.status(jid)
@@ -887,6 +890,30 @@ def test_picked_thread_colours_replace_the_automatic_choice():
     assert len(pal) == 2 and handfill.PICKED is None
 
 
+def test_cross_rows_cover_every_half_arm_and_end_on_top():
+    """--cross-order rows: a row of crosses gets every half-arm legs + 1 times (the first
+    cross's left half-arms legs times), "/" before "\\", and stays on the arms"""
+    import collections
+    import crossstitch as cs
+    for turned in (False, True):
+        seq = cs.run_sequence(3, 2, 6, 3, turned)
+        cnt = collections.Counter()
+        last = {}
+        for t, (a, b) in enumerate(zip(seq, seq[1:])):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            assert abs(dx) == abs(dy) and abs(dx) in (1, 2)
+            n = abs(dx)
+            for k in range(n):
+                p = (a[0] + k * dx // n, a[1] + k * dy // n)
+                q = (p[0] + dx // n, p[1] + dy // n)
+                cnt[tuple(sorted([p, q]))] += 1
+                centre = p if p[0] % 2 else q
+                last[centre] = '/' if dx * dy < 0 else '\\'
+        assert len(cnt) == 5 * 4
+        assert sorted(collections.Counter(cnt.values()).items()) == [(3, 2), (4, 18)]
+        assert set(last.values()) == {'\\'}
+
+
 def test_legend_has_every_stitch():
     """the stitch legend (legend.py) shows every line style, black-area fill and area stitch:
     a new stitch must get a legend entry"""
@@ -912,6 +939,447 @@ def test_legend_page_sews_samples(tmp_path, monkeypatch):
     page = (tmp_path / 'legend.html').read_text(encoding='utf-8')
     for i in items:
         assert (tmp_path / i['img']).is_file() and i['img'] in page
+
+
+def test_hoopings_on_the_site_with_a_base_layer():
+    """the site's 'base' option (layer under hand stitches) must not clash with the file name
+    hooping.convert / tiles.convert take as their second argument"""
+    import core
+    for key in ('hoopings', 'tiles'):
+        o = core.clean_options({key: True, 'size': 150, 'mode': 'handfill', 'base': 'light', 'name': 'flw'})
+        assert o.get('base') == 'light'
+        r = core.convert(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), o)
+        assert len(r['hoopings']['parts']) > 1 and r['hoopings']['parts'][0]['file'].startswith('flw_')
+
+
+def test_results_viewer_shows_colours_and_trims_and_makes_several_packs(tmp_path):
+    """view_results.py: every card gets the PES numbers (colours, trims as qc.py counts them, stitches,
+    size), and ticked variants each get their own Creative Fabrica pack, CF_PARALLEL at a time"""
+    import shutil
+    import time
+    sys.path.insert(0, os.path.join(ROOT, 'batch'))
+    import cross_batch
+    import qc
+    import view_results
+    svg = str(tmp_path / 'flower.svg')
+    shutil.copy(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), svg)
+    tags = []
+    for job in cross_batch.jobs(svg, [4], ['4x4'], styles=['cross-sale', 'cross-small']):
+        tag, err, _ = cross_batch.run(job, ['pes'])
+        assert err is None
+        tags.append(tag)
+    store = view_results.Store(str(tmp_path))
+    st = store.stats('flower')
+    assert sorted(st) == sorted(tags)
+    for tag in tags:
+        pes = os.path.join(str(tmp_path), 'flower', 'PES', tag + '.pes')
+        m = qc.measure(pes)
+        assert (st[tag]['trims'], st[tag]['blocks'], st[tag]['stitches']) == (m['trims'], m['colors'], m['stitches'])
+        assert 1 <= st[tag]['colors'] <= st[tag]['blocks'] and st[tag]['w_mm'] > 0
+    assert store.listing()['max_trims'] == 10
+    jobs = view_results.CFJobs(store, parallel=1)
+    ids = [jobs.start(dict(design='flower', tag=t, hoops=['4x4'], formats=['pes'], name='flower_' + t[7:])) for t in tags]
+    assert jobs.status(ids[1])['state'] in ('waiting', 'working')
+    for _ in range(600):
+        if all(jobs.status(i)['state'] not in ('working', 'waiting') for i in ids):
+            break
+        assert sum(jobs.status(i)['state'] == 'working' for i in ids) <= 1
+        time.sleep(0.2)
+    for i, t in zip(ids, tags):
+        s = jobs.status(i)
+        assert s['state'] == 'done', s
+        assert any(f.startswith('flower_' + t[7:]) for f in s['files'])
+    assert all(v['cf'] for v in store.listing()['designs'][0]['variants'])
+
+
+def test_parts_groups_every_petal_and_keeps_the_picture(tmp_path):
+    """parts.py: one group per closed area of the line art, every colour patch kept"""
+    import xml.etree.ElementTree as ET
+    import parts
+    for name, n in (('flower_plain.svg', 10), ('flower_layers.svg', 10)):
+        out = str(tmp_path / name)
+        notes = parts.regroup(os.path.join(ROOT, 'tests', 'fixtures', name), out)
+        root = ET.parse(out).getroot()
+        groups = [g for g in root.iter('{http://www.w3.org/2000/svg}g') if (g.get('id') or '').startswith('part-')]
+        assert len(groups) == n, notes
+        pink = [g for g in groups if any(p.get('fill') == '#f06292' for p in g)]
+        assert len(pink) == 6                       # six petals, each its own part
+        assert all(len({p.get('fill') for p in g}) == 1 for g in pink)
+    ids = {g.get('id') for g in root.iter('{http://www.w3.org/2000/svg}g')}
+    assert 'outlines' in ids and 'background' in ids
+
+
+def test_site_groups_an_svg_into_parts():
+    """web/core.group_parts (the site's "Group into parts" button) answers the regrouped SVG"""
+    import core
+    j = core.group_parts(os.path.join(ROOT, 'tests', 'fixtures', 'flower_plain.svg'))
+    assert j['parts'] == 10 and '<g id="part-01"' in j['svg'] and j['notes']
+    for name in ('app.js', 'worker.js', 'index.html', 'editor.js'):
+        js = open(os.path.join(ROOT, 'web', 'static', name), encoding='utf-8').read()
+        assert 'part' in js
+    assert "'parts'" in open(os.path.join(ROOT, 'web', 'static', 'worker.js'), encoding='utf-8').read()
+
+
+def test_cleanup_joins_specks_and_slivers_and_moves_colours_to_threads(tmp_path):
+    """cleanup.py: a speck island disappears into its neighbour, a sliver takes its neighbour's
+    colour, a strip between black lines stays, colours become Madeira threads; core.clean_svg too"""
+    import xml.etree.ElementTree as ET
+    import cleanup
+    import core
+    src = tmp_path / 'in.svg'
+    src.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+        '<path fill="#e03030" d="M0,0 H60 V60 H0 Z M30,30 V31 H31 V30 Z"/>'     # red with a hole for the speck
+        '<path fill="#3050e0" d="M30,30 H31 V31 H30 Z"/>'                         # speck: 1x1 units = ~0.9 mm2
+        '<path fill="#d04848" d="M60,0 H60.6 V60 H60 Z"/>'                        # sliver 0.6 units wide
+        '<path fill="#30e050" d="M60.6,0 H100 V60 H60.6 Z"/>'
+        '<path fill="#000000" d="M0,70 H100 V72 H0 Z"/>'                          # black line
+        '<path fill="#f8f0d0" d="M0,72 H100 V72.6 H0 Z"/>'                        # strip between lines
+        '<path fill="#000000" d="M0,72.6 H100 V75 H0 Z"/>'
+        '<path fill="#e03030" d="M0,75 H100 V100 H0 Z"/>'
+        '</svg>')
+    out = tmp_path / 'out.svg'
+    notes = cleanup.cleanup(str(src), str(out), size_mm=95)
+    root = ET.parse(out).getroot()
+    paths = list(root.iter('{http://www.w3.org/2000/svg}path'))
+    fills = {p.get('fill') for p in paths}
+    blue = threads_hex('#3050e0')
+    assert blue not in fills and '#3050e0' not in fills, notes         # the speck is gone
+    assert any(n.startswith('1 sliver') for n in notes), notes          # the sliver joined
+    assert threads_hex('#f8f0d0') in fills                              # the strip between lines stays
+    assert '#000000' in fills                                           # the line art keeps its colour
+    assert all(p.get('data-thread', '').startswith('Madeira') for p in paths if p.get('fill') != '#000000')
+    j = core.clean_svg(str(src), {'size': 95})
+    assert '<svg' in j['svg'] and j['notes']
+
+
+def threads_hex(h):
+    import common
+    import threads
+    return common.hex_color(threads.nearest('madeira-polyneon', common.parse_hex(h))[2])
+
+def test_cf_set_pack_holds_several_variants_and_viewer_lights_good_files(tmp_path):
+    """view_results.py: ticked variants go into ONE Creative Fabrica pack (cfpack.build_set), every
+    variant in every hoop and format; cards say which files look good (qc limits, at most 10 trims)"""
+    import json
+    import shutil
+    import time
+    import zipfile
+    sys.path.insert(0, os.path.join(ROOT, 'batch'))
+    import cross_batch
+    import view_results
+    svg = str(tmp_path / 'flower.svg')
+    shutil.copy(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), svg)
+    tags = []
+    for job in cross_batch.jobs(svg, [4], ['4x4', '5x7'], styles=['cross-sale', 'cross-big']):
+        tag, err, _ = cross_batch.run(job, ['pes'])
+        assert err is None
+        tags.append(tag)
+    store = view_results.Store(str(tmp_path))
+    st = store.stats('flower')
+    for t in tags:
+        assert st[t]['good'] == (not st[t]['why']) and st[t]['jumps'] >= st[t]['loose_jumps']
+    bad = dict(st[tags[0]], trims=11, loose_jumps=0)
+    assert view_results.verdict(bad, '4x4') == ['11 trims (most 10)']
+    assert view_results.good_limits('5x7')['stitches'] > view_results.good_limits('4x4')['stitches']
+    jobs = view_results.CFJobs(store)
+    jid = jobs.start(dict(design='flower', tags=tags, hoops=['4x4', '5x7'], formats=['pes', 'dst'], name='flower'))
+    for _ in range(900):
+        if jobs.status(jid)['state'] not in ('working', 'waiting'):
+            break
+        time.sleep(0.3)
+    s = jobs.status(jid)
+    assert s['state'] == 'done', s
+    out = os.path.join(str(tmp_path), 'flower', 'creative_fabrica', 'flower')
+    with open(os.path.join(out, 'pack.json')) as f:
+        pack = json.load(f)
+    assert [v['key'] for v in pack['contents']] == ['cross-sale_4col', 'cross-big_4col']   # 5x7 twins in once
+    with zipfile.ZipFile(os.path.join(out, 'flower_creative_fabrica.zip')) as z:
+        emb = sorted(n.rsplit('/', 1)[1] for n in z.namelist() if '/embroidery_files/' in n)
+        pics = [n for n in z.namelist() if '/previews/' in n]
+    assert len(emb) == 2 * 2 * 2 and 'flower_cross-big_4col_4x4.pes' in emb and 'flower_cross-sale_4col_5x7.dst' in emb
+    assert any(p.endswith('01_cover.jpg') for p in pics) and len(pics) == 1 + 2 * 2 + 1
+    assert all(v['cf'] for v in store.listing()['designs'][0]['variants'])
+
+
+def _picture_on_background(tmp_path, bg):
+    """a full-bleed picture: the background layer is one rect, the colours are cut out on top,
+    a dark silhouette (the background colour) shows in the middle"""
+    ink = 'xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"'
+    p = tmp_path / f'bg_{bg[1:]}.svg'
+    p.write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" {ink} viewBox="0 0 100 120">'
+        f'<g id="background" inkscape:groupmode="layer"><rect width="100" height="120" fill="{bg}"/></g>'
+        '<g id="fills" inkscape:groupmode="layer">'
+        '<path d="M0,0 H100 V60 H0 Z M35,20 H65 V60 H35 Z" fill="#eca546" fill-rule="evenodd"/>'
+        '<path d="M0,60 H35 V120 H0 Z" fill="#db474d"/><path d="M65,60 H100 V120 H65 Z" fill="#89545e"/>'
+        '</g></svg>', encoding='utf-8')
+    return str(p)
+
+
+def test_coloured_background_of_a_full_picture_is_sewn(tmp_path):
+    """a traced picture without an outlines layer had its dark silhouette in the background
+    layer: it was never sewn (cross-stitch also dropped it as the fabric colour)"""
+    import handfill
+    import svg2pes
+    dark = _picture_on_background(tmp_path, '#2e0613')
+    assert handfill.background_sewn(dark)
+    assert handfill.fill_groups(dark)[0][0] == (46, 6, 19)
+    res = svg2pes.convert(dark, mode='cross', colors=6)
+    assert '#2e0613' in [h.lower() for h in res['palette']]
+    # white or cream paper stays the fabric
+    for paper in ('#ffffff', '#f6ecdd'):
+        f = _picture_on_background(tmp_path, paper)
+        assert not handfill.background_sewn(f)
+        assert len(handfill.fill_groups(f)) == 3
+
+
+def test_picture_input_reuses_a_newer_svg(tmp_path):
+    """a PNG input is traced to <name>_lineart.svg; a traced SVG newer than the picture is used again"""
+    import picture
+    png = tmp_path / 'flower.png'
+    png.write_bytes(b'png')
+    svg = tmp_path / 'flower_lineart.svg'
+    svg.write_text('<svg/>')
+    os.utime(png, (1, 1))
+    assert picture.is_picture(str(png)) and picture.is_picture('A.JPG') and not picture.is_picture('a.svg')
+    assert picture.to_svg(str(png)) == str(svg)
+    assert svg.read_text() == '<svg/>'
+
+
+def test_picture_options_are_command_line_only():
+    import core
+    import svg2pes
+    assert not {'upscayl', 'trace_colors', 'retrace'} & set(svg2pes.default_options())
+    assert not {'upscayl', 'trace_colors', 'retrace'} & {o['name'] for o in core.option_schema()}
+
+# ---------------------------------------------------------------- lettering (text in a font)
+def test_font_list_is_up_to_date_and_every_font_reads():
+    """fonts/fonts.json (the site's font list) matches lettering.FONTS; every font has a licence"""
+    import json
+    import lettering
+    listed = json.load(open(os.path.join(lettering.FONT_DIR, 'fonts.json'), encoding='utf-8'))
+    assert listed == json.loads(json.dumps(lettering.font_list()))
+    for fid, (file, *_r) in lettering.FONTS.items():
+        assert os.path.exists(os.path.join(lettering.FONT_DIR, file)), fid
+        lic = 'OFL_' + os.path.splitext(file)[0].split('-')[0].split('[')[0].lower() + '.txt'
+        assert os.path.exists(os.path.join(lettering.FONT_DIR, lic)), lic
+
+
+def test_text_becomes_letter_shapes_in_both_layers():
+    import re
+    import lettering
+    svg, notes = lettering.text_svg('Ab\nc', font='montserrat', weight=700, colour='#aa2233')
+    assert notes == [] and 'data-svg2pes="lettering"' in svg
+    fills = re.search(r'id="fills"[^>]*>(.*?)</g>', svg).group(1)
+    outl = re.search(r'id="outlines"[^>]*>(.*?)</g>', svg).group(1)
+    assert fills == outl and fills.count('<path') == 3 and 'fill="#aa2233"' in svg
+    # kerning pairs are read (AV closer than A then V apart)
+    kern = lettering._kerning(lettering._open('montserrat'))
+    assert kern('A', 'V') < 0
+
+
+def test_letters_the_font_lacks_are_named():
+    import pytest
+    import lettering
+    svg, notes = lettering.text_svg('Hi ж', font='allura')
+    assert notes and 'ж' in notes[0]
+    with pytest.raises(lettering.LetteringError):
+        lettering.text_svg('жжж', font='allura')
+    with pytest.raises(lettering.LetteringError):
+        lettering.text_svg('   ', font='allura')
+
+
+def test_text_converts_with_the_lettering_styles(tmp_path):
+    import presets
+    import svg2pes
+    import lettering
+    p = tmp_path / 'love.svg'
+    lettering.write_svg(str(p), 'Love', font='pacifico')
+    for sid in ('text-satin', 'text-line'):
+        st = svg2pes.convert(str(p), **presets.options(sid))['stats']
+        assert st['stitches'] > 100 and st['trims'] <= 10, sid
+
+def test_patch_any_design():
+    """--patch: background first, the design, the border last; the whole patch has --size"""
+    import io
+    import pyembroidery as pe
+    import svg2pes
+    path = os.path.join(os.path.dirname(__file__), 'fixtures', 'flower_layers.svg')
+    for shape in ('outline', 'circle'):
+        res = svg2pes.convert(path, patch=True, patch_shape=shape, size=60)
+        p = res['stats']['patch']
+        assert max(p['size_mm']) <= 60.3
+        pat = pe.read_pes(io.BytesIO(res['pes']))
+        assert pat.threadlist[0].hex_color().lower() == p['background']
+        assert pat.threadlist[-1].hex_color().lower() == p['border'].lower()
+        assert len(res['thread_idx']) == len(res['stitch_pts'])
+        assert max(res['thread_idx']) < len(res['palette'])
+
+
+def test_batch_makes_dark_fabric_files(tmp_path):
+    """the folder bats make every design for light and dark fabric: the dark files end in
+    _dark_<hoop>, the results viewer reads the fabric back from the name"""
+    import shutil
+    sys.path.insert(0, os.path.join(ROOT, 'batch'))
+    import cross_batch
+    import view_results
+    svg = str(tmp_path / 'flower.svg')
+    shutil.copy(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), svg)
+    todo = list(cross_batch.jobs(svg, [4], ['4x4'], styles=['cross-sale'], fabrics=['light', 'dark']))
+    assert [j[2] for j in todo] == ['flower_cross-sale_4col_4x4', 'flower_cross-sale_4col_dark_4x4']
+    for job in todo:
+        tag, err, _ = cross_batch.run(job, ['pes'])
+        assert err is None, err
+        assert os.path.exists(os.path.join(str(tmp_path), 'flower', 'PES', tag + '.pes'))
+    store = view_results.Store(str(tmp_path))
+    vs = {v['tag']: v for v in store.listing()['designs'][0]['variants']}
+    assert vs['flower_cross-sale_4col_dark_4x4']['fabric'] == 'dark'
+    assert vs['flower_cross-sale_4col_dark_4x4']['hoop'] == '4x4'
+    assert vs['flower_cross-sale_4col_4x4']['fabric'] == ''
+    assert store.variant_info('flower', 'flower_cross-sale_4col_dark_4x4')['fabric'] == 'dark'
+    assert cross_batch.check_fabric('1F2A44') == '#1f2a44' and cross_batch.fabric_tag('#1f2a44') == '_fab1f2a44'
+    for b in ('cross_folder', 'sale_folder', 'sketch_folder'):
+        with open(os.path.join(ROOT, 'batch', b + '.bat')) as f:
+            t = f.read()
+        assert 'set "FABRIC=light dark"' in t and '--fabric %FABRIC%' in t
+
+
+def test_qc_cross_grid_off_grid_and_two_colour_cells():
+    """qc.cross_grid finds the cross size and one grid for all colours: a cross shifted by 0.5 mm is off
+    the grid, a cell with whole crosses of two threads is a two-colour cell; travel along the arms is not"""
+    import pyembroidery as pe
+    import qc
+
+    def cross(pat, cx, cy, s=16):      # 0.1 mm units, one cross: "/" then "\\", 2 passes each
+        h = s // 2
+        a, b, c, d = (cx - h, cy + h), (cx + h, cy - h), (cx - h, cy - h), (cx + h, cy + h)
+        for p in (a, b, a, b, c, d, c, d):
+            pat.add_stitch_absolute(pe.STITCH, *p)
+
+    def design(shift=0, second=False):
+        pat = pe.EmbPattern()
+        for i in range(12):
+            for j in range(3):
+                cross(pat, i * 16, j * 16)
+        pat.add_command(pe.TRIM)
+        pat.add_command(pe.COLOR_CHANGE)
+        for i in range(12):
+            cross(pat, i * 16 + shift, 64)
+        if second:                           # the same cells again in another thread
+            for i in range(12):
+                cross(pat, i * 16, 0)
+        pat.add_command(pe.END)
+        return qc.measure(pat)
+    m = design()
+    assert m['cross_mm'] == 1.6 and m['off_grid'] == 0 and m['two_colour'] == 0 and m['crosses'] == 48
+    assert not [b for b in qc.check(m) if 'grid' in b or 'two colours' in b]
+    m = design(shift=5)
+    assert m['off_grid'] > 0.15 and any('off the grid' in b for b in qc.check(m))
+    m = design(second=True)
+    assert m['two_colour'] > 0.2 and any('two colours' in b for b in qc.check(m))
+    assert qc.check(dict(m, width=120.0, height=50.0), hoop='4x4')[0].startswith('120 x 50 mm does not fit')
+
+
+def test_design_names_in_files_and_buyer_zip():
+    """our file names give a clean design name; it goes into the DST label (16 characters) and the PES;
+    cfpack.design_zip holds every format, the colour chart PDF and the preview with clean names"""
+    import io
+    import zipfile
+    import pyembroidery as pe
+    import cfpack
+    import pesio
+    import svg2pes
+    assert pesio.design_name('rose27_006_romeo_balcony_v02_seed_20330217_cross-small_12col_4x4') == '006 Romeo Balcony'
+    assert pesio.design_name('flower_dark_5x7.pes') == 'Flower'
+    assert cfpack.file_stem('006 Romeo Balcony', '4x4') == '006_Romeo_Balcony_4x4'
+    res = svg2pes.convert(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), style='cross-small',
+                          threads='brother')
+    assert all(t['brand'].startswith('Brother') and t['number'] for t in res['stats']['threads'])
+    data = cfpack.design_zip(res['pes'], 'Romeo Balcony Rose', '4x4', ['pes', 'dst'])
+    z = zipfile.ZipFile(io.BytesIO(data))
+    assert sorted(z.namelist()) == ['Romeo_Balcony_Rose_4x4.dst', 'Romeo_Balcony_Rose_4x4.pes',
+                                    'Romeo_Balcony_Rose_4x4_colour_chart.pdf', 'Romeo_Balcony_Rose_4x4_preview.png']
+    dst = z.read('Romeo_Balcony_Rose_4x4.dst')
+    assert dst.startswith(b'LA:Romeo Balcony R') and dst[19:20] == b'\r'      # 16 characters, then the next field
+    assert pe.read_pes(io.BytesIO(z.read('Romeo_Balcony_Rose_4x4.pes'))).extras['name'] == 'Romeo Balcony Rose'
+    assert z.read('Romeo_Balcony_Rose_4x4_colour_chart.pdf').startswith(b'%PDF')
+
+
+def test_cross_colour_cleanup_keeps_thin_lines():
+    """rare colours take their neighbour; a lone speck goes; a short piece of a thin line in another
+    shade takes the line's colour instead of leaving a gap; readability is in the stats"""
+    import numpy as np
+    import crossstitch
+    pal = [(60, 60, 60), (90, 90, 90), (200, 30, 40)]
+    g = np.full((12, 12), -1)
+    g[:, 5] = 0                  # a stem, one cross wide
+    g[5:7, 5] = 1                # two crosses of it in another grey
+    g[0, 0] = 2                  # a lone red speck, far from everything
+    out = crossstitch.clean_islands(g, 4)
+    assert (out[:, 5] == 0).all() and out[0, 0] == -1
+    g = np.full((6, 6), 0)
+    g[2, 2] = 2                  # one red cross in the grey: fewer than 15 crosses, takes the grey
+    out = crossstitch.rare_colours(g, pal, 15)
+    assert (out == 0).all()
+    import svg2pes
+    st = svg2pes.convert(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), style='cross-small')['stats']
+    assert 0.5 < st['readability'] <= 1.0
+
+
+def test_patch_centred_in_picture():
+    """the page draws the hoop round the middle of the picture: the patch must sit there"""
+    import numpy as np
+    import svg2pes
+    path = os.path.join(os.path.dirname(__file__), 'fixtures', 'flower_layers.svg')
+    res = svg2pes.convert(path, patch=True, size=60)
+    ppmm = res.get('ppmm') or 20.0
+    img = res['rgb'] if 'rgb' in res else res['mask']
+    pts = np.array([(x, y) for x, y, k in res['stitch_pts'] if k not in ('jump', 'stop')])
+    mid = (pts.min(0) + pts.max(0)) / 2
+    assert np.allclose(mid, (img.shape[1] / ppmm / 2, img.shape[0] / ppmm / 2), atol=0.3)
+
+
+def test_patch_fabric_and_back():
+    """--patch-base fabric: placement, stop, tack-down; --patch-back: a stop before the border"""
+    import io
+    import pyembroidery as pe
+    import svg2pes
+    path = os.path.join(os.path.dirname(__file__), 'fixtures', 'flower_layers.svg')
+    res = svg2pes.convert(path, patch=True, patch_base='fabric', patch_back=True, patch_color='#cfe3f0', size=60)
+    p = res['stats']['patch']
+    assert p['base'] == 'fabric' and p['back'] and p['outline']
+    pat = pe.read_pes(io.BytesIO(res['pes']))
+    names = [t.description for t in pat.threadlist]
+    assert names[0] == 'Patch fabric placement' and names[1] == 'Patch fabric tack-down'
+    assert names[-1].startswith('Patch border')
+    assert res['stats']['stops'] == 3
+    hooped = svg2pes.convert(path, patch=True, patch_base='hooped', size=60)
+    assert hooped['stats']['patch']['background'] is None
+
+
+def test_mode_table_and_option_combinations():
+    """svg2pes.MODES names every --mode with its module; one-hooping modes refuse --hoopings / --tiles"""
+    import svg2pes
+    ap = svg2pes.build_parser()
+    modes = next(a.choices for a in ap._actions if a.dest == 'mode')
+    assert list(svg2pes.MODES) == list(modes)
+    for m, v in svg2pes.MODES.items():
+        mod = svg2pes.mode_module(m)
+        assert (mod is None) == (v['module'] is None) and (mod is None or hasattr(mod, 'run_cli')), m
+    svg = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
+
+    def refused(*extra):
+        try:
+            svg2pes.check_combination(svg2pes.parse_args([svg] + list(extra)))
+        except SystemExit as e:
+            return str(e)
+        return None
+    assert refused('--mode', 'both', '--hoopings') is None
+    assert refused('--mode', 'lace', '--tiles') == 'lace mode is sewn in one hooping: leave out --tiles'
+    assert refused('--mode', 'jacobean', '--hoopings').startswith('a la Jacobean is sewn in one hooping')
+    assert refused('--hoopings', '--tiles').startswith('choose one')
+    assert refused('--patch', '--tiles').startswith('a patch is sewn in one hooping')
 
 
 def test_batch_overwrite_skips_designs_already_made(tmp_path):

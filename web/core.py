@@ -32,8 +32,13 @@ import layers as layerfix  # noqa: E402
 import common  # noqa: E402
 import hooping  # noqa: E402
 import tiles  # noqa: E402
+import patch  # noqa: E402
 import presets  # noqa: E402
 import cfpack  # noqa: E402
+import parts  # noqa: E402
+import cleanup  # noqa: E402
+import threads as threadlib  # noqa: E402
+import lettering  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'size_mm_hoopings': 600.0, 'ppmm': 30.0}
 
@@ -46,17 +51,19 @@ class UserError(Exception):
 
 
 # options that are internal to the CLI and never shown in the form
-HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'realistic', 'save_layers', 'format',
+HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'preview_plain', 'realistic', 'save_layers', 'format',
           'hoop', 'fit_hoop',   # the hoop comes from the page's hoop picker; fit_hoop is CLI only
           'cf_pack', 'cf_formats', 'cf_title',   # the page has its own Creative Fabrica pack panel
           'thread_order',   # the page changes the sewing order of the result (reorder)
           'bs_tone',   # a picture on the computer: command line only
+          'text', 'font', 'text_weight', 'text_align', 'line_gap', 'letter_space', 'text_color',   # the page's Text panel
           'fit_jobs',   # processes: command line only (the page runs one Python)
+          'upscayl', 'trace_colors', 'retrace',   # picture input (lineart): command line only
           'style'}  # the page sets a style's options itself (style cards, presets.py)
 # shown at the top of the form under the style cards, in this order: what every style needs
 # (the size, the hoop, how many threads). Everything else, the mode included, is fine-tuning
 # under "advanced": a ready-made style (presets.py) sets it.
-PRIMARY = ['size', 'hoopings', 'tiles', 'colors', 'shades', 'crewel_colors', 'jacobean_colors', 'threads']
+PRIMARY = ['size', 'patch', 'patch_base', 'patch_shape', 'patch_color', 'patch_border_color', 'patch_back', 'hoopings', 'tiles', 'colors', 'shades', 'crewel_colors', 'jacobean_colors', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
 SHARED = {'mode', 'size', 'ppmm', 'threads', 'random_satin', 'random_satin_seed'}
@@ -65,7 +72,10 @@ CHOICE_LABELS = {
     'threads': {'design': 'design colours (no brand)',
                 'madeira-polyneon': 'Madeira Polyneon 40 (polyester)',
                 'madeira-rayon': 'Madeira Classic Rayon 40',
-                'floriani': 'Floriani Polyester'},
+                'floriani': 'Floriani Polyester',
+                'brother': 'Brother Embroidery Thread',
+                'isacord': 'Isacord Polyester 40',
+                'dmc': 'DMC embroidery floss (hand-embroidery numbers)'},
     'chart_style': {'cross': 'machine cross-stitch, one cross per cell',
                     'satin': 'satin and tatami: dense machine fill, thin lines as narrow satin',
                     'stem': 'stem stitch and a light sparse fill, like hand embroidery'},
@@ -124,6 +134,10 @@ CHOICE_LABELS = {
     'hand_style': {'hatch': 'hatching: sparse light rows',
                    'longshort': 'long-and-short, like hand embroidery',
                    'satin': 'hand satin, denser'},
+    'patch_base': {'stitched': 'stitched background (tatami)', 'fabric': 'fabric, sewn on as appliqué',
+                   'hooped': 'fabric in the hoop: only the design and the border'},
+    'patch_shape': {'outline': 'the outline of the design', 'circle': 'circle', 'oval': 'oval',
+                    'rectangle': 'rectangle with rounded corners'},
     'outline_source': {'auto': 'auto', 'strokes': 'stroked lines', 'ink': 'near-black fills',
                        'edges': 'borders between colours'},
     'random_satin': {'off': 'off, smooth machine satin', 'light': 'light: slightly uneven edges',
@@ -135,7 +149,7 @@ CHOICE_LABELS = {
              'grid': 'grid', 'circles': 'circles', 'light': 'light sparse', 'applique': 'appliqué'},
     'line': {'run': 'running stitch', 'triple': 'triple stitch', 'stem': 'stem stitch, like a twisted cord',
              'chain': 'chain stitch: a row of small loops', 'satin': 'narrow satin',
-             'satin-var': 'variable-width satin', 'filigree': 'filigree: sparse satin, like in scrolls',
+             'satin-var': 'variable-width satin', 'letter': 'lettering satin: as wide as each stroke', 'filigree': 'filigree: sparse satin, like in scrolls',
              'taper': 'tapered satin: dense, swells in the middle, sharp points at the ends',
              'zigzag': 'zigzag', 'feather': 'feather stitch',
              'blanket': 'blanket stitch', 'wave': 'wave'},
@@ -170,6 +184,23 @@ LABELS = {
               'The design (its long side is the size above) is cut into equal squares, each embroidered on its own '
               'piece of fabric (A1, A2 ... with a stitched cut line and seam line), then sewn together by hand like '
               'a quilt. ZIP with one PES file per square and a printable assembly plan'),
+    'patch': ('Make it a patch',
+              'A stitched background under the design and a wide satin border round it, ready to cut out and sew '
+              'or iron on. The size above is then the size of the whole patch'),
+    'patch_base': ('Patch made of',
+                   'Fabric: the machine sews a placement line and stops (lay the fabric), sews the tack-down and '
+                   'stops (trim the fabric close to it), then the design and the border. Fabric in the hoop: only '
+                   'the design and the border are sewn'),
+    'patch_back': ('Cover the back of the patch',
+                   'The machine stops before the border: slide a piece of felt or fabric under the hoop, and the '
+                   'border sews through it. Afterwards trim it along the border: the back is neat and soft'),
+    'patch_shape': ('Patch shape', 'The outline of the design with rounded corners, or a circle, oval or rectangle'),
+    'patch_color': ('Patch background colour',
+                    'The background thread, or the colour of your fabric (placement and tack-down are sewn in it). '
+                    'auto = cream under a dark design, navy under a light one'),
+    'patch_border_color': ('Patch border thread', 'auto = the darkest thread of the design; or pick a colour'),
+    'patch_margin': ('Patch: space round the design, mm', 'Free background between the design and the border'),
+    'patch_border': ('Patch: border width, mm', 'Width of the satin edge'),
     'tile_seam': ('Seam allowance of the squares, mm',
                   'Separate squares: the cut line is stitched this far outside the seam line; the label sits in it'),
     'hoop_margin': ('Free margin in the hoop, mm',
@@ -267,6 +298,9 @@ LABELS = {
                          'highlight); sew: all of them'),
     'cross_spread': ('Wider legs, mm', 'Bold crosses: the three passes of each leg lie side by side this far '
                      'apart, so less fabric shows (at most 1/5 of the cross size). 0: all passes in the same holes'),
+    'cross_order': ('Cross order', 'Rows: row by row, the "/" legs along a row and straight back along it the "\\" '
+                    'legs on top, like hand cross-stitch: the fabric is pulled evenly and the crosses keep to the grid. '
+                    'Cells: each cross finished before the next'),
     'cross_underlay': ('Underlay "+" under every cross', 'A small plus in the same colour under each cross covers the '
                        'fabric left bare at the middles of the cell edges. About 45% more stitches'),
     'cross_cover': ('Cross when cell is filled at least', 'Share of a grid cell, 0..1, that must be coloured to get a cross'),
@@ -393,6 +427,8 @@ def _modes(dest):
     if dest in ('hoopings', 'hoop_margin', 'tiles', 'tile_seam'):
         return [m for m in svg2pes.build_parser()._option_string_actions['--mode'].choices
                 if m not in ('lace', 'jacobean', 'botanical')]
+    if dest in patch.OPTION_DESTS:
+        return None                                      # every style can be a patch
     if dest in botanical.OPTION_DESTS:
         return ['botanical']
     if dest in ('colors', 'seed', 'fills_layer'):
@@ -508,6 +544,8 @@ def clean_options(raw):
         opts['hoop'] = str(raw['hoop'])[:20]          # 'WxH' mm from the page's hoop picker
     if opts.get('mode') == 'lace':                    # lace is always one hooping: a leftover tick is ignored
         opts['hoopings'] = opts['tiles'] = False
+    if opts.get('patch') and (opts.get('hoopings') or opts.get('tiles')):
+        raise UserError(400, 'A patch is sewn in one hooping: untick "Bigger than the hoop" or "Make it a patch"')
     smax = LIMITS['size_mm_hoopings'] if opts.get('hoopings') or opts.get('tiles') else LIMITS['size_mm']
     if 'size' in opts and not 5 <= opts['size'] <= smax:
         raise UserError(400, f'Size must be between 5 and {smax:g} mm')
@@ -668,6 +706,89 @@ def inspect(path, layer='', fills_layer='', mode='outlines'):
             'notes': notes}
 
 
+def group_parts(path):
+    """the SVG regrouped by parts of the drawing (petals, leaves...) instead of by colour
+    (parts.py): {svg (text), parts (count), notes}"""
+    if chart.is_chart(path):
+        raise UserError(422, 'Only SVG drawings can be grouped into parts')
+    out = path + '.parts.svg'
+    try:
+        notes = run(parts.regroup, path, out)
+        with open(out, encoding='utf-8') as f:
+            text = f.read()
+    finally:
+        if os.path.exists(out):
+            os.remove(out)
+    n = len(re.findall(r'<g id="part-\d+"', text))
+    if n == 0:
+        raise UserError(422, 'No parts found in this drawing')
+    return {'svg': text, 'parts': n, 'notes': notes}
+
+
+def make_text(req, font_data=None):
+    """text written in a font, as an SVG drawing to embroider (lettering.py).
+    req {text, font (id of lettering.FONTS), weight, align, line_gap, letter_space, colour};
+    font_data: the bytes of the user's own font file, used instead of req font.
+    Returns {svg (text), notes}"""
+    def num(k, lo, hi, default):
+        v = req.get(k)
+        if v in (None, ''):
+            return default
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            raise UserError(422, f'{k} must be a number')
+        if not lo <= v <= hi:
+            raise UserError(422, f'{k} must be between {lo:g} and {hi:g}')
+        return v
+    text = req.get('text')
+    if not isinstance(text, str):
+        raise UserError(422, 'Write some text first')
+    if font_data is not None and len(font_data) > 30 * 1024 * 1024:
+        raise UserError(422, 'The font file is larger than 30 MB')
+    font = font_data if font_data else str(req.get('font') or lettering.DEFAULT_FONT)
+    if not font_data and font not in lettering.FONTS:
+        raise UserError(422, f'Unknown font "{font}"')
+    try:
+        svg, notes = lettering.text_svg(text, font=font, weight=num('weight', 1, 1000, None),
+                                        align=str(req.get('align') or 'center'),
+                                        line_gap=num('line_gap', 0.3, 4, 1.0),
+                                        letter_space=num('letter_space', -50, 200, 0.0),
+                                        colour=str(req.get('colour') or '#000000'))
+    except lettering.LetteringError as e:
+        raise UserError(422, str(e))
+    except Exception as e:  # noqa: BLE001 - a broken font file
+        raise UserError(422, f'Could not write the text with this font: {type(e).__name__}: {e}')
+    return {'svg': svg, 'notes': notes}
+
+
+def clean_svg(path, req):
+    """the SVG tidied for embroidery (cleanup.py): req {size (mm), threads, min_area, min_width};
+    returns {svg (text), notes}"""
+    if chart.is_chart(path):
+        raise UserError(422, 'Only SVG drawings can be cleaned up')
+    try:
+        size = float(req.get('size') or cleanup.SIZE_MM)
+        min_area = float(req.get('min_area') or cleanup.MIN_AREA)
+        min_width = float(req.get('min_width') or cleanup.MIN_WIDTH)
+    except (TypeError, ValueError):
+        raise UserError(422, 'size, min_area and min_width must be numbers')
+    if not (5 <= size <= LIMITS.get('size_mm', 300) and 0 < min_area <= 50 and 0 < min_width <= 10):
+        raise UserError(422, 'size, min_area or min_width out of range')
+    brand = req.get('threads') or 'madeira-polyneon'
+    if brand not in threadlib.CHOICES:
+        raise UserError(422, f'unknown thread brand {brand}')
+    out = path + '.clean.svg'
+    try:
+        notes = run(cleanup.cleanup, path, out, size, min_area, min_width, brand)
+        with open(out, encoding='utf-8') as f:
+            text = f.read()
+    finally:
+        if os.path.exists(out):
+            os.remove(out)
+    return {'svg': text, 'notes': notes}
+
+
 def convert_hoopings(path, opts):
     """a design bigger than the hoop: one PES per hooping, the plan, all of it in a ZIP"""
     if chart.is_chart(path) and opts.get('chart_style', 'cross') != 'cross':
@@ -679,7 +800,7 @@ def convert_hoopings(path, opts):
         opts['hoopings'] = False
     import handfill
     handfill.configure_from(opts)        # the thread colours picked with the eyedropper
-    out = run(mod.convert, path, base=base, **opts)
+    out = run(mod.convert, path, base, **opts)   # positional: opts may hold 'base' (--base)
     res = out['result']
     kinds = ['stitch', 'jump', 'start']
     xs, ys, ks, cs, palette, pal_idx = [], [], [], [], [], {}

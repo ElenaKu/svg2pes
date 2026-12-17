@@ -1,7 +1,8 @@
 """
 layers.py - make any SVG fit the layer layout the converter expects.
 
-The converter reads three layers: "background" (ignored), "fills" (colour
+The converter reads three layers: "background" (not sewn, unless it is a colour of a
+full-bleed picture: handfill.sewn_background), "fills" (colour
 areas) and "outlines" (the line art, as filled thin shapes). Many SVGs do not
 have them: a drawing with no layers at all, one where the lines are strokes,
 or one that only has "fills". prepare() checks the layers a conversion needs

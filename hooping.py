@@ -1124,7 +1124,7 @@ def run_cli(args):
     return run_parts_cli(sys.modules[__name__], args)
 
 
-def convert(path, base='design', **options):
+def convert(path, base='design', /, **options):
     """library entry point for the website: everything in memory.
     Returns dict(result=dict(parts=[dict(name, pes, centre, info, ...)], info), lines, png, zip)"""
     return convert_parts(sys.modules[__name__], path, base, options)

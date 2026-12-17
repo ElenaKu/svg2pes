@@ -536,6 +536,6 @@ def run_cli(args):
     return hooping.run_parts_cli(sys.modules[__name__], args)
 
 
-def convert(path, base='design', **options):
+def convert(path, base='design', /, **options):
     """library entry point for the website, like hooping.convert"""
     return hooping.convert_parts(sys.modules[__name__], path, base, options)

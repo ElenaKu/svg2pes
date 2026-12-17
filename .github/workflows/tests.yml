@@ -24,7 +24,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-      - run: pip install -r requirements.txt pytest
+      - run: grep -v '^lineart' requirements.txt > /tmp/req.txt && pip install -r /tmp/req.txt pytest  # lineart (private, picture input) is not needed here
       - run: python -m pytest -q tests
 
   output:
@@ -38,7 +38,7 @@ jobs:
         with:
           python-version: '3.13'
           cache: pip
-      - run: pip install -r requirements.txt
+      - run: grep -v '^lineart' requirements.txt > /tmp/req.txt && pip install -r /tmp/req.txt  # lineart (private, picture input) is not needed here
       - name: Record the output of the base branch
         run: |
           cp -r tests /tmp/golden-tests

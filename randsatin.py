@@ -32,6 +32,8 @@ gives the same stitches; another number gives another variant.
 import math
 import numpy as np
 
+import common
+
 # inc / dec: largest outward / inward shift of a stitch end, as a share of half the
 #            satin width (capped at MAX_SHIFT mm)
 # spacing:   largest change of the distance to the next stitch, share of the spacing
@@ -70,7 +72,7 @@ def configure(level='off', seed=1):
 
 def configure_from(opts):
     """configure from an options dict or argparse namespace"""
-    get = opts.get if isinstance(opts, dict) else (lambda k, d=None: getattr(opts, k, d))
+    get = common.option_getter(opts)
     configure(get('random_satin', 'off'), get('random_satin_seed', 1))
 
 

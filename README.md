@@ -236,11 +236,34 @@ Outline in the colour of its area: `--outline-match same` sews every piece of a 
 py svg2pes.py flower.svg --mode cross-outline --outline-match darker --line triple
 ```
 
+## Pictures (PNG, JPG) as input (command line)
+
+A raster picture is traced into a layered SVG (background / fills / outlines) by the
+[lineart](https://github.com/ElenaKu/lineart) vectorizer, "detailed" style, and then converted like any SVG:
+
+```
+py svg2pes.py flower.png                        # -> flower_lineart.svg, then flower.pes
+py svg2pes.py flower.png --style fluffy         # any mode or style, as with an SVG
+py svg2pes.py flower.png --upscayl "D:\Upscayl" # Upscayl folder for small pictures (default C:\Program Files\Upscayl)
+py svg2pes.py flower.png --retrace              # trace again instead of using flower_lineart.svg
+```
+
+Tracing takes a few minutes, so the SVG is kept next to the picture (`<name>_lineart.svg`) and used again while it
+is newer than the picture; open it in Inkscape to tidy it before converting. Upscayl is optional: without it small
+pictures are enlarged with Lanczos. `--trace-colors N` sets the number of fill colours (0 = automatic).
+
+lineart is installed by `pip install -r requirements.txt` from a fixed tag (`svg2pes-v1`); to update it, change the
+tag in requirements.txt (lineart `main` is not used). The repo is private, so pip needs git signed in to GitHub.
+lineart starts worker processes: a script that calls `picture.vectorize()` / `lineart.vectorize()` must keep its
+entry point under `if __name__ == "__main__":`, or on Windows it starts itself over and over. The website takes SVG
+only (lineart does not run in the browser): a picture dropped there gets a note to trace it on a computer first. The website takes SVG
+only (lineart does not run in the browser).
+
 ## SVGs without the standard layers
 
 The converter works with three layers: `background` (ignored), `fills` (colour areas) and `outlines` (line art drawn as thin filled shapes). When a layer that the chosen mode needs is missing, the SVG is reorganized automatically (`layers.py`), in the command line and on the website alike:
 
-- **background**: the `background` layer, plus any filled shape that covers most of the canvas (a page-sized white rectangle), so it never ends up in the embroidery.
+- **background**: the `background` layer, plus any filled shape that covers most of the canvas (a page-sized white rectangle), so it never ends up in the embroidery. One exception: when the picture fills its whole rectangle (the colours reach the edge along at least half of it) and the background is a real colour of it (not white, cream or pale grey) that shows in more than 2 % of the picture, it is sewn like a fill. Traced pictures often keep their largest colour there (a dark silhouette, the ground) with the other colours cut out on top. Code: `handfill.sewn_background`.
 - **fills**: if there is no `fills` layer, every other filled shape. `rect`, `circle`, `ellipse`, `polygon`, `polyline` and `line` are supported along with `path`; transforms are applied.
 - **outlines**: if there is no `outlines` layer, it is made according to `--outline-source`:
   - `strokes`: stroked lines (a typical line drawing); every line is sewn once along its centre;
@@ -249,6 +272,64 @@ The converter works with three layers: `background` (ignored), `fills` (colour a
   - `auto` (default): strokes if there are any, otherwise ink, otherwise edges.
 
 What was done is printed (`layers: ...`) and shown on the website. `--save-layers out.svg` saves the reorganized SVG so you can check or fix it in Inkscape. SVGs that already have the layers are not changed.
+
+## Grouping a traced SVG by parts (`parts.py`)
+
+A traced flat-colour SVG groups its shapes by colour: one group holds every pink patch of the
+whole picture. `parts.py` regroups it so that every part of the drawing (a petal, a leaf, a stem,
+a bird) is one group with all its colour patches, as you would group it by hand in Inkscape:
+
+```
+py parts.py rose.svg                  -> rose_parts.svg
+py parts.py rose.svg -o out.svg
+py parts.py "D:\my svgs"              -> every SVG in the folder, NAME_parts.svg
+batch\parts_folder.bat               (drag a folder or one SVG onto it)
+```
+
+The black line art (an `outlines` layer, stroked lines, or the near-black fills) divides the
+picture into closed areas; each area becomes a part, and each colour patch goes to the part that
+covers most of it. Small gaps in the lines are closed (`--gap`, a share of the picture size,
+default 0.004; bigger = fewer, larger parts). Areas smaller than `--min-part` (default 0.0015 of
+the drawing) join their nearest part. The result keeps the `background` layer and has a `fills`
+layer with groups `part-01`, `part-02`... (Inkscape labels "part 1 (4 colours)", top to bottom),
+plus the line art: a group `ink` inside `fills` (as in the traced file) or, if the input had one,
+the `outlines` layer. Colours and shapes do not change: the picture looks the same.
+Parts that touch without a black line between them (a bird's head and body) stay one part.
+
+On the website the same is the **🧩 Group into parts** button under the drawing (next to
+"Remove parts"): the grouped drawing becomes the file that is converted, **⬇ SVG** saves
+it, **Undo** goes back. In the editor, **Select same part** then adds the whole part (all
+colour patches of a petal) to the selection, e.g. to give it a stitch style of its own.
+
+## Tidying a traced SVG for embroidery (`cleanup.py`)
+
+`cleanup.py` fixes, at the size the design will be sewn, what sews badly in a traced picture:
+
+- **specks**: colour patches smaller than `--min-area` mm² (default 1.5) take the colour of the
+  neighbour they share the longest border with (an island inside one neighbour disappears into
+  it); a lone speck is removed. A small patch that stands out strongly from everything around it
+  (an eye highlight) is kept unless it is under 0.5 mm².
+- **slivers**: patches narrower than `--min-width` mm everywhere (default 1.0) are joined to their
+  neighbour the same way. A strip lying mostly between black lines (the rolled edge of a petal), or
+  one that stands out from its neighbour, is a drawn detail and is kept.
+- **threads**: every colour becomes its nearest real thread (`--threads`, Madeira Polyneon by
+  default); shades that would be the same thread merge, and each path carries the thread number
+  and name (`data-thread`, Inkscape label). The black line art keeps its colour.
+
+Shapes are not redrawn (a patch only changes colour or disappears) and groups are kept, so a
+drawing grouped with `parts.py` stays grouped.
+
+```
+py cleanup.py rose.svg --size 95       -> rose_clean.svg
+py cleanup.py "D:\my svgs"             -> every SVG in the folder
+batch\cleanup_folder.bat              (drag a folder or one SVG onto it)
+```
+
+On the website: **🧹 Clean up for embroidery** next to "Group into parts" (it uses the Size and
+Thread brand fields). The converter itself already joins pieces under 30 mm² of a thread colour
+to keep within the trim limit, so the stitch count changes little (on the test rose and birds:
+3-7 % fewer stitches, trims ±3); the tidy SVG is mainly a cleaner, honest picture of what will be
+sewn, and a better start for other digitizing programs.
 
 ## Machine cross-stitch from the fills layer (`--mode cross`)
 
@@ -267,11 +348,15 @@ The thread follows the structure of classic machine cross-stitch files:
 - no stitch inside the crosses is shorter than `--cross-min-stitch` mm (default 0.5): a step from one cross's needle hole to its neighbour's is joined into the stitch before it, and the tie-in and tie-off stitches go back and forth along the first / last arm instead of into the corner hole (0 keeps the old short steps);
 - `--cross-background auto` (default): crosses in white or in the colour of the drawing's background layer (they look like the fabric) are sewn only where crosses of other colours enclose them (a white eye, a highlight); white that touches bare fabric or the edge of the design is left as fabric. `sew` sews them all;
 - `--cross-underlay` sews a small "+" (edge middle to edge middle) under every cross in the same colour: an "x" leaves the fabric bare only at the middles of the cell edges, and the "+" covers exactly those spots (about 45% more stitches). `--cross-spread 0.3` lays the three passes of each leg side by side instead of in the same holes, so the legs are wider and less fabric shows (off by default: crisp legs in shared holes);
+- `--cross-order rows` (default): crosses are sewn row by row, as in hand cross-stitch: along a row the `/` legs of all its crosses, then straight back along the same row the `\` legs that close them; the next row starts where this one ended. The fabric is pulled evenly row after row and the crosses stay on the grid. `--cross-order cells` finishes each cross before the next (a branching walk over the piece, the old order). Pieces with half crosses, an underlay, blends or shifted holes are always sewn cross by cross;
 - touching crosses of one colour (sharing an edge or a corner) are sewn in one continuous run that travels only along the arms of those crosses: no travel line is ever visible next to a cross and there are no jumps inside a piece;
 - every cross has the `\` leg on top;
 - separate pieces of one colour are joined by travel hidden under crosses of a colour sewn later, up to `--cross-travel` mm (10); farther pieces get a jump with a trim. The colour order is chosen to need as few trims as possible (light to dark on a tie);
 - pieces of fewer than `--cross-min-piece` crosses (2, i.e. single crosses) take the colour around them, so they need no trim.
-- at most `--cross-max-trims` (10) jumps with trims: when a design needs more, the hidden travel gets longer (up to 4x `--cross-travel`) and then small pieces are merged into the colour around them, step by step, until it fits;
+- colour clean-up on the grid before routing (drawings): colours closer than `--cross-merge-de` (Delta E 5) become one thread; a colour with fewer than `--cross-min-colour` (15) crosses takes the most alike colour touching it; groups of fewer than `--cross-min-island` (4) crosses alone on the fabric (nothing within 2 cells) are left out, a small piece of one colour inside other colours takes the colour around it, and a speck on the edge of the motif is left out unless it is part of a thin line (a stem drawn in two greys becomes one grey instead of breaking). 0 turns each of them off;
+- with more than 6 colours the sewing order is chosen greedily for the fewest trims (the most broken-up colours first, their travel hidden under the rest) when that beats light to dark;
+- the command line prints a readability score: the share of the drawing's colour edges that the crosses keep (under 0.8: details are lost at this size, try a bigger hoop or smaller crosses). `--preview-plain` makes the preview without the line of text and the swatches, cut to the design (a listing picture);
+- at most `--cross-max-trims` (10) jumps with trims: when a design needs more, the hidden travel gets longer (up to 4x `--cross-travel`, in a drawing then up to 8x, at least 10 mm) and then the cheapest pieces are sewn in the colour next to them, step by step, until it fits. A piece is cheap when it is small and the colour next to it looks almost the same (cost = crosses x colour difference ΔE, limits 25, 50, 100, 200, 400); the last piece of a colour always stays;
 - fewer threads with `--cross-as "#from=#to:style"` (several separated by `;`): the colour `#from` gives up its own thread and is sewn by the thread `#to` of the design, in the same go as that thread's own crosses (no extra stop). `full` = whole crosses (the colour becomes that thread), `light` = whole crosses with each arm covered half as often (2 passes instead of 4: a lighter tone; crosses under 2 mm are light already, so there it looks like `full`), `half` = only the `/` leg of each cross, the lightest tone; travel runs only along that leg. Works for SVG drawings and `.xsd` charts. On the website: under the result, **Thread colours → Sew a colour with another thread…**, tap the colour, then the thread, then the kind of cross;
 - the fills layer usually has thin gaps where the drawing has lines. In a grid they would turn into stair-steps of missing crosses, which sew out as light lines of bare fabric, so the colours are grown under the outlines layer first (even when the outlines are not sewn), and single empty cells inside an area get the colour around them.
 
@@ -379,8 +464,13 @@ set these options (each also works on its own):
 | outline (`-outline`, `-half`) | `--outline-match off --outline-color #3b3230 --line run --stitch 2.5 --simplify 0.5` | all lines in one dark graphite running stitch, sewn last, smoothed (Douglas-Peucker 0.5 mm, then the corners rounded) |
 | `--cross-half` (`-half` only) | auto | light, pastel and grey colours as half crosses (one leg, along the top leg "\\" of the full crosses, 2 passes), the strong colours as full crosses |
 
-`qc.py design.pes` prints stitches, colours, trims and the shortest stitch and says PASS or REVIEW
-(limits: 13 000 stitches, 8 colours, 20 trims, 0.8 mm).
+`qc.py design.pes [--hoop 4x4] [--csv qc.csv]` measures any embroidery file and says PASS or FAIL:
+size against the hoop, stitches (13 000), colours (8), trims (20; the cut of a thread change does not
+count), shortest stitch (0.8 mm; the tie-in / tie-off stitches at both ends of a run are left out),
+longest stitch (12.1 mm), most stitches into one needle hole (8), and for machine cross-stitch the
+cross size, crosses off the design's common grid (0) and grid cells with whole crosses of two threads
+(0: a blend, or one colour sewn over another). Travel of a thread along the arms under a later
+colour is not a second colour.
 
 ### Hand cross-stitch charts (Pattern Maker `.xsd`)
 
@@ -438,6 +528,68 @@ edge of the design is framed with big and small star-stitch pearls in turn.
     python svg2pes.py rhombus --outline-color "#c9bda4"     # ready-made frame, no SVG needed
     python svg2pes.py flower.svg --mode lace --lace-angle 60 --pearl-pattern even
 
+## Lettering: embroider text in a font (`--text`, lettering.py)
+
+Write words, choose a font, and the letters become the drawing: `lettering.py` turns the
+text into an SVG (the letters as filled shapes, in the `fills` layer in the thread colour and in
+the `outlines` layer), and the converter sews it like any drawing.
+
+```
+python svg2pes.py --text "Happy birthday\nAnna" --font great-vibes          (Satin letters)
+python svg2pes.py --text "Love" --font pacifico --style text-line love.pes
+python svg2pes.py --text "Anna" --font C:/Windows/Fonts/georgia.ttf --style text-outline
+python lettering.py "Anna" anna.svg --font montserrat --text-weight 700   (only the SVG)
+python lettering.py --list                                                  (the fonts)
+```
+
+- 18 free fonts come with the program (folder `fonts/`, SIL Open Font License, see
+  `fonts/README.md`): scripts (Great Vibes, Allura, Dancing Script, Pacifico, Lobster, Marck
+  Script, Sacramento), sans serif (Montserrat, Oswald, Bebas Neue, Fredoka, Comfortaa), serif
+  (Playfair Display, Abril Fatface, Cinzel) and handwriting (Caveat, Amatic SC, Patrick Hand).
+  Any other `.ttf` / `.otf` file can be given by its path (on the site: "⬆ Upload your font…" next to
+  the font list; the font stays on the device, it is read in the browser).
+- `--text-weight` makes a variable font thinner or bolder (100-900), `--text-align` aligns several
+  lines, `--line-gap` and `--letter-space` change the spacing, `--text-color` is the thread colour
+  of the colour styles. `\n` starts a new line. Kerning pairs of the font are used. Letters the
+  font does not have are left out and named in a note.
+- Three lettering styles: **Satin letters** (`text-satin`, `--line letter`: every stroke is a
+  satin column exactly as wide as the stroke, following it round the curves, so the edges are smooth
+  and the font keeps its thick and thin; hairlines become a fine 0.55 mm satin cord, dots of i and j
+  a small satin; a running-stitch pass underneath is the underlay. Bold fonts, whose strokes are
+  wider than 1.4 mm on average, are too wide for columns round their curves: their letters are filled
+  with satin or tatami instead), **Outlined letters** (`text-outline`: running stitch round every
+  letter, sewn twice) and **One line through the letters** (`text-line`: one smooth running line
+  along the middle of each stroke, best with thin scripts such as Sacramento). Letters that touch
+  (script fonts) are sewn in one go; a gap between letters or words becomes a trim, so print fonts
+  need about one trim per letter. Every drawing style works on text too (cross-stitch words...).
+- On the site: "✍ Write text…" under the file box: type the text (Enter = new line), pick a
+  font (the text is shown in it at once), thread colour, weight and letter spacing, then
+  "Use this text". The words become the file, the lettering styles appear first.
+
+## Patches (`--patch`, "Make it a patch" tick on the site)
+
+Any design, in any style (and `.xsd` charts too), becomes an embroidered patch: a tatami
+background (with underlay) is sewn first, then the design, then a 3 mm satin border round it that
+covers the cut edge. The background is left out under the parts the design already covers
+densely (fills, crosses, satin), so the patch stays soft. Walks between background blocks go along
+the edge, under the border or the design, so no travel line shows and no trims are added.
+
+    python svg2pes.py drawing.svg --style painted --patch --patch-shape circle
+
+- `--patch-shape`: `outline` (follows the design, rounded corners; default), `circle`, `oval`, `rectangle`.
+- `--patch-base`: `stitched` (tatami background, default); `fabric` = appliqué: placement line, stop
+  (lay the fabric), tack-down, stop (trim the fabric close to it), then the design and the border;
+  `hooped` = the patch fabric is in the hoop, only the design and the border are sewn.
+- `--patch-back`: cover the back: the machine stops before the border, a piece of felt or fabric goes under
+  the hoop, the border sews through it (trim it along the border afterwards).
+- `--patch-color`: background thread or fabric colour `#rrggbb`; `auto` = cream under a dark design, navy
+  under a light one; `none` = the same as `--patch-base hooped`.
+- `--patch-border-color`: `auto` = the darkest thread of the design. When it is the design's last thread,
+  the border follows without a thread change.
+- `--patch-margin` (2.5 mm) and `--patch-border` (3 mm).
+- `--size` is the size of the whole patch, border included: the design is made smaller to fit.
+- A patch is sewn in one hooping (not with `--hoopings` / `--tiles`). Code: `patch.py`.
+
 ## Designs bigger than the hoop (`--hoopings`)
 
 A design larger than the hoop is cut into parts, one PES file per hooping, plus a printable plan
@@ -488,7 +640,15 @@ number and its name, and the program prints the list of spools to buy:
 py svg2pes.py flower.svg --mode both --threads madeira-polyneon    # Madeira Polyneon 40 (polyester)
 py svg2pes.py flower.svg --mode both --threads madeira-rayon       # Madeira Classic Rayon 40
 py svg2pes.py flower.svg --mode both --threads floriani            # Floriani Polyester
+py svg2pes.py flower.svg --mode both --threads brother             # Brother Embroidery Thread
+py svg2pes.py flower.svg --mode both --threads isacord             # Isacord Polyester 40
+py svg2pes.py flower.svg --mode both --threads dmc                 # DMC floss numbers (hand embroidery)
 ```
+
+Every file also carries the design's name, made from the file name without the seed, variant, style,
+colour count and hoop (`rose27_006_romeo_balcony_v02_seed_20330217_cross-small_12col_4x4` ->
+`006 Romeo Balcony`): the machine and the software show it, and a DST has it as its label (16
+characters) instead of "Untitled".
 
 Works in every mode and with `--hoopings` (the plan lists the threads of each part). Embroidery software
 (PE-Design, Embrilliance, Ink/Stitch) shows the brand numbers; the machine screen may still show the
@@ -618,6 +778,7 @@ Plain Python modules in the repository root, loaded the same way by the command 
 | `chart.py`, `xsdpattern.py`, `chartstyles.py` | Pattern Maker charts: reading, region / erase / colours, other styles |
 | `hooping.py`, `tiles.py` | designs bigger than the hoop |
 | `areas.py`, `layers.py`, `threads.py` | per-area stitch styles, missing SVG layers, thread brands |
+| `parts.py`, `cleanup.py` | regroup a traced SVG by parts of the drawing (petals, leaves...) instead of by colour; tidy it for embroidery (specks, slivers, thread colours) |
 | `cfpack.py` | Creative Fabrica listing pack: every hoop size x format, pictures, sewing PDF, listing text (`--cf-pack`) |
 | `web/core.py` | what the website calls (server and browser alike); `web/build_pages.py` builds the GitHub Pages site and lists the Python files it loads |
 
@@ -676,6 +837,12 @@ with the SVGs (it asks for the numbers of colours), drag a folder onto it, or gi
 colours as arguments: `cross_folder.bat "D:\my svgs" 3 4 6`. The bat calls `batch/cross_batch.py`,
 which runs several conversions at once.
 
+Every batch (`cross_folder.bat`, `sale_folder.bat`, `sketch_folder.bat`) makes each design twice:
+for light fabric and for dark fabric (`--fabric light dark`, the FABRIC line at the top of each bat).
+On dark fabric the white areas are sewn in white and dark outlines become cream; those files end in
+`_dark_<hoop>` (`drawing_cross-sale_5col_dark_4x4.pes`) and their previews are on charcoal. Set
+`FABRIC=light` for light fabric only; `view_results.bat` has a Fabric filter.
+
 Every batch (`cross_folder.bat`, `sale_folder.bat`, `sketch_folder.bat`) writes real thread
 numbers and names into the files: each colour becomes the nearest Madeira Polyneon 40 thread
 (`--threads madeira-polyneon`). Change the `THREADS` line at the top of the bat to
@@ -693,7 +860,26 @@ design: one within the limits goes into `drawing\ready\<FORMAT>\`, one that is n
 `drawing\review\<FORMAT>\`; previews stay in `drawing\preview\`. `qc.csv` in the folder lists
 every design with its numbers and the reason it is in review. Limits: `--qc-stitches 13000
 --qc-colors 8 --qc-trims 20 --qc-min-stitch 0.8`; `--qc` adds the check to any batch.
-`--styles` keeps only some styles, `--fabric dark` sews the white.
+`--styles` keeps only some styles. The check also tests the size against the hoop, the longest
+stitch, needle holes hit more than 8 times (`--qc-needle-hits`) and, for crosses, crosses off the
+grid and two-colour cells; `qc.csv` has all those numbers and the readability.
+
+`--pack` (any batch) adds one ZIP per design for buyers, in `drawing\ready\ZIP\` (or `drawing\ZIP\`
+without the check): the design in every format with clean names (`006_Romeo_Balcony_4x4.pes`, the
+design name inside the files), `006_Romeo_Balcony_4x4_colour_chart.pdf` (size in mm and inches,
+stitches, hoop, colour order with thread numbers and stitches per colour) and
+`006_Romeo_Balcony_4x4_preview.png` (drawn from the stitches, on the fabric, no text).
+`--hoops auto` makes every design for 4x4, or for 5x7 when the 4x4 crosses keep less than 0.8 of
+the drawing (readability).
+
+### Regression set (`regress_folder.bat`, `batch/regress.py`)
+
+After a change of the program, `batch/regress_folder.bat` (drag a folder of test drawings onto it)
+makes the same 6 designs again (the first 6 SVGs, kept in `_regression\set.txt`), in cross-small,
+12 colours, 4x4 (change the lines at the top of the bat), measures them as `qc.py` does and prints
+every number next to its change against the last run, marking what got worse with `!`. The files
+of every run are in `_regression\<date_time>\`, the numbers of all runs in `_regression\runs.json`.
+`--converter D:\old\svg2pes.py` runs another copy of the program, to compare two versions.
 
 `batch/sketch_folder.bat` is the same for the Sketch styles "soft tatami" and "cross-hatching"
 only (`--sale --styles sketch-tatami sketch-crosshatch`); the STYLES and FABRIC lines at its top

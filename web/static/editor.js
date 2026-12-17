@@ -297,10 +297,13 @@ function openSvg({ text, name, gone: gone0, style: style0, threads, styles = tru
   const tSel = btn('Select', 'Tap or box-select shapes, then delete them'), tDel = btn('Tap to delete', 'Every tapped shape (or box) is deleted at once');
   const bDel = btn('🗑 Delete selected', 'Delete the selected shapes (Delete key)'), bCol = btn('Select same colour', 'Add every shape of the selected colours');
   const bNone = btn('Clear selection', 'Unselect everything (Esc)'), bInv = btn('Keep only selected', 'Delete everything else that is shown');
+  const bPart = btn('Select same part', 'Add every shape of the parts (petal, leaf...) of the selected shapes: the drawing was grouped into parts');
   let tool = 'select';
   const setTool = t => { tool = t; tSel.setAttribute('aria-pressed', t === 'select'); tDel.setAttribute('aria-pressed', t === 'delete'); };
   const g1 = el('div', { class: 'grp' }); g1.append(tSel, tDel);
   const g2 = el('div', { class: 'grp' }); g2.append(bDel, bCol, bInv, bNone);
+  const hasParts = !!doc.querySelector('g[id^="part-"]');
+  if (hasParts) g2.insertBefore(bPart, bCol);
   // stitch style for the selected shapes
   const g3 = el('div', { class: 'grp' });
   const sLab = el('span', {}, 'Stitch style:'); sLab.style.color = 'var(--muted, #777)';
@@ -424,7 +427,7 @@ function openSvg({ text, name, gone: gone0, style: style0, threads, styles = tru
     ui.status.textContent = `${plural(left, 'shape', 'shapes')} left · ${plural(gone.size, 'removed', 'removed')}`
       + (styled ? ` · ${plural(styled, 'shape', 'shapes')} with a stitch style` : '')
       + (sel.size ? ` · ${plural(sel.size, 'selected', 'selected')}` : '');
-    bDel.disabled = bCol.disabled = bNone.disabled = bInv.disabled = !sel.size;
+    bDel.disabled = bCol.disabled = bNone.disabled = bInv.disabled = bPart.disabled = !sel.size;
     for (const b of Object.values(bStyle)) b.disabled = !sel.size;
     sMore.disabled = !sel.size;
     bPlain.disabled = !sel.size || ![...sel].some(i => style.has(i));
@@ -513,6 +516,11 @@ function openSvg({ text, name, gone: gone0, style: style0, threads, styles = tru
   bCol.onclick = () => {
     const cols = new Set([...sel].map(i => colourOf(byId.get(i))));
     for (const i of byId.keys()) if (visible(i) && cols.has(colourOf(byId.get(i)))) sel.add(i);
+    paint();
+  };
+  bPart.onclick = () => {
+    const groups = new Set([...sel].map(i => byId.get(i).closest('g[id^="part-"]')).filter(Boolean));
+    for (const [i, s] of byId) if (visible(i) && groups.has(s.closest('g[id^="part-"]'))) sel.add(i);
     paint();
   };
   ui.undo.onclick = () => hist.undo(); ui.redo.onclick = () => hist.redo();
