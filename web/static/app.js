@@ -597,7 +597,14 @@ $('txtGo').addEventListener('click', async () => {
   store('text', { text, font: id, colour: req.colour, align: req.align, space: req.letter_space, weight: $('txtWeight').value });
   $('txtGo').disabled = true; $('txtState').textContent = 'Writing the letters…';
   try {
-    const j = await api.text(req, id === '_own' ? ownFont : null);
+    // the browser version has no font files in its Python: the chosen font is fetched and handed over
+    let font = id === '_own' ? ownFont : null;
+    if (!font && BROWSER && f) {
+      const r = await fetch(fontsBase() + encodeURIComponent(f.file));
+      if (!r.ok) throw new Error(`Could not load the font ${f.name} (${r.status})`);
+      font = await r.blob();
+    }
+    const j = await api.text(req, font);
     $('txtState').textContent = (j.notes || []).join(' ');
     const name = (text.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30) || 'text') + '.svg';
     // the thread of the letters in the line styles is the outline colour
