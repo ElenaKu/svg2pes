@@ -473,10 +473,14 @@ def apply(res, opts):
     key = 'rgb' if 'rgb' in res else 'mask'
     img = res[key]
     H, W = img.shape[:2]
-    lo = np.array([x0, y0]) + c_old - 1.0
-    hi = np.array([x1, y1]) + c_old + 1.0
-    padl = np.maximum(0, np.ceil(-lo * ppmm)).astype(int)
-    padr = np.maximum(0, np.ceil((hi - (W / ppmm, H / ppmm)) * ppmm)).astype(int)
+    # the page draws the hoop round the middle of the picture, and the machine centres the
+    # design on its stitches: grow the picture so that the patch sits exactly in its middle
+    lo = np.array([x0, y0]) + c_old
+    hi = np.array([x1, y1]) + c_old
+    a, b = lo, np.array([W / ppmm, H / ppmm]) - hi          # free mm before / after the patch
+    t = np.maximum(np.maximum(a, b), 1.0)
+    padl = np.round((t - a) * ppmm).astype(int)
+    padr = np.round((t - b) * ppmm).astype(int)
     if padl.any() or padr.any():
         pw = [(padl[1], padr[1]), (padl[0], padr[0])] + ([(0, 0)] if img.ndim == 3 else [])
         fill = 255 if key == 'rgb' and img.dtype == np.uint8 else (1.0 if key == 'rgb' else 0)

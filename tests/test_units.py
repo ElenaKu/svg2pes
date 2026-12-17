@@ -1221,3 +1221,16 @@ def test_batch_makes_dark_fabric_files(tmp_path):
         with open(os.path.join(ROOT, 'batch', b + '.bat')) as f:
             t = f.read()
         assert 'set "FABRIC=light dark"' in t and '--fabric %FABRIC%' in t
+
+
+def test_patch_centred_in_picture():
+    """the page draws the hoop round the middle of the picture: the patch must sit there"""
+    import numpy as np
+    import svg2pes
+    path = os.path.join(os.path.dirname(__file__), 'fixtures', 'flower_layers.svg')
+    res = svg2pes.convert(path, patch=True, size=60)
+    ppmm = res.get('ppmm') or 20.0
+    img = res['rgb'] if 'rgb' in res else res['mask']
+    pts = np.array([(x, y) for x, y, k in res['stitch_pts'] if k not in ('jump', 'stop')])
+    mid = (pts.min(0) + pts.max(0)) / 2
+    assert np.allclose(mid, (img.shape[1] / ppmm / 2, img.shape[0] / ppmm / 2), atol=0.3)
