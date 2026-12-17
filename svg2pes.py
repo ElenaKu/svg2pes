@@ -54,8 +54,8 @@ def output_format(args):
 def build_parser():
     """all converter options; the web UI builds its form from this parser"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('input', help='SVG drawing, or a picture (PNG, JPG: traced to SVG with lineart first), or a Pattern Maker cross-stitch chart (.xsd), '
-                    'or a ready-made lace frame: oval, square, rhombus, circle'); ap.add_argument('output', nargs='?', help='default: same name as input, with the extension of --format')
+    ap.add_argument('input', nargs='?', help='SVG drawing, or a picture (PNG, JPG: traced to SVG with lineart first), or a Pattern Maker cross-stitch chart (.xsd), '
+                    'or a ready-made lace frame: oval, square, rhombus, circle (with --text: leave it out)'); ap.add_argument('output', nargs='?', help='default: same name as input, with the extension of --format')
     ap.add_argument('--format', choices=list(pesio.FORMATS), default=None,
                     help='output file format: ' + '; '.join(pesio.FORMATS.values()) +
                          '. Default: the extension of the output file, else pes')
@@ -175,6 +175,8 @@ def build_parser():
     sewingorder.add_arguments(ap)
     import picture
     picture.add_arguments(ap)
+    import lettering
+    lettering.add_arguments(ap)
     import patch
     patch.add_arguments(ap)
     return ap
@@ -360,14 +362,48 @@ def parse_args(argv=None):
     """command line options; --style sets the defaults, options given by hand win over it"""
     ap = build_parser()
     pre, _ = ap.parse_known_args(argv)
+    if pre.text is not None and not pre.style:
+        pre.style = 'text-satin'          # words: satin letters unless a style is named
     if pre.style:
         import presets
         ap.set_defaults(**presets.options(pre.style))
     return ap.parse_args(argv)
 
 
+def text_input(args):
+    """--text: the text written in --font becomes the drawing (lettering.py), a temp SVG.
+    The one file name given is then the output. Returns the temp file or None."""
+    if args.text is None:
+        if not args.input:
+            raise SystemExit('give an SVG drawing, a picture (PNG, JPG), a .xsd chart, a lace frame name, or --text "..."')
+        return None
+    import lettering
+    import tempfile
+    if args.input and not args.output:
+        args.output, args.input = args.input, None
+    if args.input:
+        raise SystemExit('with --text give only the output file, not a drawing')
+    try:
+        svg, notes = lettering.text_svg(args.text, font=args.font, weight=args.text_weight,
+                                        align=args.text_align, line_gap=args.line_gap,
+                                        letter_space=args.letter_space, colour=args.text_color)
+    except lettering.LetteringError as e:
+        raise SystemExit(f'error: {e}')
+    for n in notes:
+        print('  ' + n)
+    fd, tmp = tempfile.mkstemp(suffix='.svg', prefix='text_')
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        f.write(svg)
+    if not args.output:
+        import re
+        args.output = (re.sub(r'[^A-Za-z0-9]+', '_', args.text.replace('\\n', ' ')).strip('_')[:40] or 'text') + '.pes'
+    args.input = tmp
+    return tmp
+
+
 def main():
     args = parse_args()
+    text_tmp = text_input(args)
     import picture
     picture.cli_input(args)      # PNG / JPG: traced to <name>_lineart.svg by lineart first
     import lace
@@ -392,8 +428,9 @@ def main():
     try:
         _main(args)
     finally:
-        if shape_tmp:
-            os.remove(shape_tmp)
+        for tmp in (shape_tmp, text_tmp):
+            if tmp:
+                os.remove(tmp)
     if args.thread_order:
         if args.hoopings or args.tiles:
             raise SystemExit('--thread-order works on a design in one hooping: leave out --hoopings / --tiles')

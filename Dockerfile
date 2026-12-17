@@ -13,6 +13,7 @@ RUN grep -v '^lineart' requirements.txt > /tmp/req.txt && sed -i 's#\.\./require
 
 COPY *.py ./
 COPY web/ web/
+COPY fonts/ fonts/
 
 RUN useradd --create-home --uid 1000 app
 USER app

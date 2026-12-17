@@ -520,6 +520,40 @@ edge of the design is framed with big and small star-stitch pearls in turn.
     python svg2pes.py rhombus --outline-color "#c9bda4"     # ready-made frame, no SVG needed
     python svg2pes.py flower.svg --mode lace --lace-angle 60 --pearl-pattern even
 
+## Lettering: embroider text in a font (`--text`, lettering.py)
+
+Write words, choose a font, and the letters become the drawing: `lettering.py` turns the
+text into an SVG (the letters as filled shapes, in the `fills` layer in the thread colour and in
+the `outlines` layer), and the converter sews it like any drawing.
+
+```
+python svg2pes.py --text "Happy birthday\nAnna" --font great-vibes          (Satin letters)
+python svg2pes.py --text "Love" --font pacifico --style text-line love.pes
+python svg2pes.py --text "Anna" --font C:/Windows/Fonts/georgia.ttf --style text-outline
+python lettering.py "Anna" anna.svg --font montserrat --text-weight 700   (only the SVG)
+python lettering.py --list                                                  (the fonts)
+```
+
+- 18 free fonts come with the program (folder `fonts/`, SIL Open Font License, see
+  `fonts/README.md`): scripts (Great Vibes, Allura, Dancing Script, Pacifico, Lobster, Marck
+  Script, Sacramento), sans serif (Montserrat, Oswald, Bebas Neue, Fredoka, Comfortaa), serif
+  (Playfair Display, Abril Fatface, Cinzel) and handwriting (Caveat, Amatic SC, Patrick Hand).
+  Any other `.ttf` / `.otf` file can be given by its path (on the site: "⬆ Upload your font…" next to
+  the font list; the font stays on the device, it is read in the browser).
+- `--text-weight` makes a variable font thinner or bolder (100-900), `--text-align` aligns several
+  lines, `--line-gap` and `--letter-space` change the spacing, `--text-color` is the thread colour
+  of the colour styles. `\n` starts a new line. Kerning pairs of the font are used. Letters the
+  font does not have are left out and named in a note.
+- Three lettering styles: **Satin letters** (`text-satin`: the letters filled with satin, wide
+  strokes with tatami, script hairlines as running stitch), **Outlined letters** (`text-outline`:
+  running stitch round every letter, sewn twice) and **One line through the letters**
+  (`text-line`: one smooth running line along the middle of each stroke, best with thin scripts
+  such as Sacramento). Inside a word the letters are joined; gaps over 3 mm (between words) become
+  a trim. Every drawing style works on text too (cross-stitch words, fluffy letters...).
+- On the site: "✍ Write text…" under the file box: type the text (Enter = new line), pick a
+  font (the text is shown in it at once), thread colour, weight and letter spacing, then
+  "Use this text". The words become the file, the lettering styles appear first.
+
 ## Patches (`--patch`, "Make it a patch" tick on the site)
 
 Any design, in any style (and `.xsd` charts too), becomes an embroidered patch: a tatami
