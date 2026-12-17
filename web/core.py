@@ -62,7 +62,7 @@ HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview'
 # shown at the top of the form under the style cards, in this order: what every style needs
 # (the size, the hoop, how many threads). Everything else, the mode included, is fine-tuning
 # under "advanced": a ready-made style (presets.py) sets it.
-PRIMARY = ['size', 'patch', 'patch_shape', 'patch_color', 'patch_border_color', 'hoopings', 'tiles', 'colors', 'shades', 'crewel_colors', 'jacobean_colors', 'threads']
+PRIMARY = ['size', 'patch', 'patch_base', 'patch_shape', 'patch_color', 'patch_border_color', 'patch_back', 'hoopings', 'tiles', 'colors', 'shades', 'crewel_colors', 'jacobean_colors', 'threads']
 # options used by both modes; handfill options come from handfill.OPTION_DESTS,
 # everything else belongs to the outlines mode (the form hides the other mode's fields)
 SHARED = {'mode', 'size', 'ppmm', 'threads', 'random_satin', 'random_satin_seed'}
@@ -130,6 +130,8 @@ CHOICE_LABELS = {
     'hand_style': {'hatch': 'hatching: sparse light rows',
                    'longshort': 'long-and-short, like hand embroidery',
                    'satin': 'hand satin, denser'},
+    'patch_base': {'stitched': 'stitched background (tatami)', 'fabric': 'fabric, sewn on as appliqué',
+                   'hooped': 'fabric in the hoop: only the design and the border'},
     'patch_shape': {'outline': 'the outline of the design', 'circle': 'circle', 'oval': 'oval',
                     'rectangle': 'rectangle with rounded corners'},
     'outline_source': {'auto': 'auto', 'strokes': 'stroked lines', 'ink': 'near-black fills',
@@ -181,10 +183,17 @@ LABELS = {
     'patch': ('Make it a patch',
               'A stitched background under the design and a wide satin border round it, ready to cut out and sew '
               'or iron on. The size above is then the size of the whole patch'),
+    'patch_base': ('Patch made of',
+                   'Fabric: the machine sews a placement line and stops (lay the fabric), sews the tack-down and '
+                   'stops (trim the fabric close to it), then the design and the border. Fabric in the hoop: only '
+                   'the design and the border are sewn'),
+    'patch_back': ('Cover the back of the patch',
+                   'The machine stops before the border: slide a piece of felt or fabric under the hoop, and the '
+                   'border sews through it. Afterwards trim it along the border: the back is neat and soft'),
     'patch_shape': ('Patch shape', 'The outline of the design with rounded corners, or a circle, oval or rectangle'),
-    'patch_color': ('Patch background thread',
-                    'auto = cream under a dark design, navy under a light one; or pick a colour; '
-                    'none = no stitched background (on twill the fabric is the background)'),
+    'patch_color': ('Patch background colour',
+                    'The background thread, or the colour of your fabric (placement and tack-down are sewn in it). '
+                    'auto = cream under a dark design, navy under a light one'),
     'patch_border_color': ('Patch border thread', 'auto = the darkest thread of the design; or pick a colour'),
     'patch_margin': ('Patch: space round the design, mm', 'Free background between the design and the border'),
     'patch_border': ('Patch: border width, mm', 'Width of the satin edge'),

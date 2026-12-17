@@ -1234,3 +1234,21 @@ def test_patch_centred_in_picture():
     pts = np.array([(x, y) for x, y, k in res['stitch_pts'] if k not in ('jump', 'stop')])
     mid = (pts.min(0) + pts.max(0)) / 2
     assert np.allclose(mid, (img.shape[1] / ppmm / 2, img.shape[0] / ppmm / 2), atol=0.3)
+
+
+def test_patch_fabric_and_back():
+    """--patch-base fabric: placement, stop, tack-down; --patch-back: a stop before the border"""
+    import io
+    import pyembroidery as pe
+    import svg2pes
+    path = os.path.join(os.path.dirname(__file__), 'fixtures', 'flower_layers.svg')
+    res = svg2pes.convert(path, patch=True, patch_base='fabric', patch_back=True, patch_color='#cfe3f0', size=60)
+    p = res['stats']['patch']
+    assert p['base'] == 'fabric' and p['back'] and p['outline']
+    pat = pe.read_pes(io.BytesIO(res['pes']))
+    names = [t.description for t in pat.threadlist]
+    assert names[0] == 'Patch fabric placement' and names[1] == 'Patch fabric tack-down'
+    assert names[-1].startswith('Patch border')
+    assert res['stats']['stops'] == 3
+    hooped = svg2pes.convert(path, patch=True, patch_base='hooped', size=60)
+    assert hooped['stats']['patch']['background'] is None
