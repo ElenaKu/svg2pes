@@ -67,7 +67,7 @@ MAX_UNDER_TRAVEL = 8.0    # --travel-under short: mm of travel under one outline
 OPTION_DESTS = ('fills_layer', 'colors', 'hand_style', 'angle', 'spacing', 'hand_stitch',
                 'jitter', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed', 'outline_color', 'outline_match',
                 'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset', 'under_lines', 'travel_under',
-                'crosshatch_area', 'crosshatch_width', 'crosshatch_spacing')
+                'crosshatch_area', 'crosshatch_width', 'crosshatch_spacing', 'crosshatch_cross')
 
 
 def add_arguments(ap):
@@ -141,6 +141,10 @@ def add_arguments(ap):
     g.add_argument('--crosshatch-width', type=float, default=5.0, metavar='PCT',
                    help='with --crosshatch-area: what counts as the wide part of a piece, percent of the '
                         "design's long side (default 5: 5 mm in a 4x4 hoop)")
+    g.add_argument('--crosshatch-cross', type=float, default=0.0, metavar='MM',
+                   help='with --crosshatch-area: the big colours as machine cross stitch with crosses of '
+                        'this size, mm, on one grid for the whole design, instead of the cross-hatching rows '
+                        '(0 = rows, default 0)')
     g.add_argument('--crosshatch-spacing', type=float, default=1.1, metavar='MM',
                    help='with --crosshatch-area: distance between the cross-hatching rows, mm (default 1.1)')
     return ap
@@ -1086,6 +1090,39 @@ def fill_white_inside(cl, palette, under, ppmm, min_area):
     return cl, palette
 
 
+def cross_fill(mask, cell, ppmm, pos):
+    """mask as machine cross stitch, crosses of `cell` mm on one grid from the design's corner (so
+    every colour lines up): the cells at least half inside. Runs [(x, y, kind)] from crossstitch's
+    router, nearest to pos first."""
+    import common
+    import crossstitch as cs
+    px = cell * ppmm
+    H, W = mask.shape
+    rows, cols = int(H // px), int(W // px)
+    if not rows or not cols:
+        return []
+    ys = (np.arange(rows * 4) + 0.5) / 4 * px
+    xs = (np.arange(cols * 4) + 0.5) / 4 * px
+    sub = mask[np.minimum(H - 1, ys.astype(int))][:, np.minimum(W - 1, xs.astype(int))]
+    own = sub.reshape(rows, 4, cols, 4).mean(axis=(1, 3)) >= 0.5
+    if not own.any():
+        return []
+    cells = np.where(own, 0, -1)
+    passes = common.cross_passes(argparse.Namespace(cross_passes='auto'), cell)
+    hc = cell / 2
+    geo = (0.0, min(0.3, 0.2 * cell) / hc)
+    start = (int(round(pos[0] / hc)), int(round(pos[1] / hc)))
+    pieces, _ = cs.colour_route(cells, 0, np.zeros(own.shape, bool), start, passes,
+                                10.0 / (cell * math.sqrt(2)), None, geo)
+    runs = []
+    for pc in pieces:
+        r = [((q[0] + o[0]) * hc, (q[1] + o[1]) * hc, 'travel' if k == 'travel' else 'run') for q, k, o in pc]
+        if len(r) >= 2:
+            r[0] = (r[0][0], r[0][1], 'start')
+            runs.append(r)
+    return runs
+
+
 def big_pieces(m, min_area, min_width, ppmm, join=None):
     """the big colour areas of a mixed fill: the pieces of mask m (8-connected) whose wide part (what
     is left after an opening with a disc of min_width mm) covers at least min_area mm2. Long thin
@@ -1177,6 +1214,9 @@ def build(args):
         if x_spacing < 0.2:
             raise SystemExit('crosshatch spacing must be >= 0.2 mm')
         # the limits are shares of the design, so a design for a bigger hoop splits the same way
+        x_cross = max(0.0, float(getattr(args, 'crosshatch_cross', 0.0) or 0.0))
+        if 0 < x_cross < 0.6:
+            raise SystemExit('crosshatch cross must be >= 0.6 mm')
         x_width = max(0.0, float(getattr(args, 'crosshatch_width', 5.0) or 0.0)) / 100 * max(w_mm, h_mm)
         x_area = x_area / 100 * w_mm * h_mm
         fr_x1 = Frame(45.0, cl.shape, ppmm)
@@ -1303,7 +1343,11 @@ def build(args):
                 base_runs = [[(x, y, 'base' if k == 'run' else k) for x, y, k in r] for r in base_runs if len(r) >= 2]
         runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng, tcost, fluffy=True, reach=reach) \
             if m.any() else []
-        if m_x is not None:
+        if m_x is not None and x_cross > 0:
+            # machine crosses on one grid (no base: the crosses cover the fabric themselves)
+            runs += cross_fill(m_x, x_cross, ppmm, state['pos'])
+            m = m | m_x
+        elif m_x is not None:
             # cross-hatching: the -45 rows go first, like a base, then the +45 rows on top
             xtc = np.full(cl.shape, np.inf) if tcost is None else tcost.copy()
             xtc[m_x] = 1.5

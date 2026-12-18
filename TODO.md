@@ -206,8 +206,8 @@ P3 - validation
       that still runs out of memory is made again at the end, one at a time.
 - [x] Sale check: sketch cross-hatching was taken for crosses (diagonal stitches) and sent to review as "off the
       grid"; the cross grid check is now only for cross styles.
-- [x] One Sketch file with both fills (Elena 2026-12-18): style `sketch-mixed` "Sketch, cross-hatching and soft
-      tatami" (`--crosshatch-area`): colours with a big area cross-hatched (all their pieces: one colour, one look), the others soft tatami;
+- [x] One Sketch file with both fills (Elena 2026-12-18): style `sketch-mixed` "Sketch, small crosses and soft
+      tatami" (`--crosshatch-area`, `--crosshatch-cross 1.5`): colours with a big area in 1.5 mm machine crosses (all their pieces: one colour, one look), the others soft tatami;
       `batch/sketch_mixed_folder.bat` makes it for a folder (4x4 5x7 6x8, light and dark fabric).
 - [ ] Elena: sew one `sketch-mixed` file and say whether the split between big and small areas is right
       (default 3.5 % of the design with a part 5 % wide).

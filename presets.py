@@ -149,10 +149,12 @@ STYLES = [
          about='As "Sketch", with the colours hatched twice, at +45 and -45 degrees, rows 1.1 mm apart: '
                'looks like light cross-stitch, with smooth edges.',
          options=dict(SKETCH, angle=45.0, spacing=1.1, base='light', base_angle=-45.0, base_spacing=1.1)),
-    dict(id='sketch-mixed', kind='svg', name='Sketch, cross-hatching and soft tatami',
-         about='"Sketch, cross-hatching" in the big areas of one colour (background, big washes) and '
-               '"Sketch, soft tatami" in the small ones (flowers, leaves, buds): one file with both looks.',
-         options=dict(SKETCH, base='light', base_spacing=0.55, base_inset=0.2, crosshatch_area=XHATCH_AREA)),
+    dict(id='sketch-mixed', kind='svg', name='Sketch, small crosses and soft tatami',
+         about='"Sketch" with the colours of the big areas (background, big washes) in machine cross stitch with '
+               'small 1.5 mm crosses (as "Small crosses"), and the other colours (flowers, leaves, buds) in the soft tatami of '
+               '"Sketch, soft tatami": one file with both looks.',
+         options=dict(SKETCH, base='light', base_spacing=0.55, base_inset=0.2, crosshatch_area=XHATCH_AREA,
+                      crosshatch_cross=1.5)),
     dict(id='botanical-sketch', kind='svg', name='Botanical sketch',
          about='An airy botanical drawing in thread: every shape of the drawing kept, the colours as light hatching '
                'along the form of each part (leaves at an angle to their vein, petals fanned out from the flower '

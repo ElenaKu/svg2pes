@@ -1498,3 +1498,6 @@ def test_sketch_mixed_crosshatches_big_areas_only():
                             crosshatch_area=0.5)
     assert mixed['stats']['crosshatch_pieces'] >= 1
     assert mixed['stats']['crosshatch_mm2'] > 0 and 'crosshatch_pieces' not in plain['stats']
+    crosses = svg2pes.convert(svg, mode='handfill', hand_style='hatch', colors=3, base='light', size=60,
+                              crosshatch_area=0.5, crosshatch_cross=1.5)
+    assert crosses['stats']['crosshatch_pieces'] >= 1 and crosses['pes'] != mixed['pes']

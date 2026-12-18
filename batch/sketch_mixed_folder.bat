@@ -1,6 +1,6 @@
 @echo off
-rem Makes files from every SVG in a folder in the Sketch style "cross-hatching and soft tatami" (sketch-mixed):
-rem the big areas of one colour cross-hatched, the small ones (flowers, leaves) soft tatami, one file per
+rem Makes files from every SVG in a folder in the Sketch style "small crosses and soft tatami" (sketch-mixed):
+rem the colours of the big areas in 1.5 mm crosses (as "Small crosses"), the others (flowers, leaves) soft tatami, one file per
 rem design instead of two. 5 thread colours, hoops 4x4 5x7 6x8, every format,
 rem and checks each design: the ones within the limits go into drawing\ready\<FORMAT>,
 rem the others into drawing\review\<FORMAT>; qc.csv in the folder lists the numbers and why.
