@@ -57,6 +57,7 @@ FIT_JOBS = 1     # tries of the trim budget at the same time per design: 1 while
 ONE_COLOUR = ('cross-lines',)
 FIXED_THREADS = ('botanical-sketch',)    # its own six rose threads: no --colors
 DEFAULT_THREADS = 'madeira-polyneon'     # thread brand written into the files (numbers and names)
+CROSS_GROW = 0.0     # --cross-grow: cross size grows with the design past this length (95 = 4x4)
 PACK = False     # --pack: a ZIP for buyers per design
 AUTO_HOOPS = ('4x4', '5x7')     # --hoops auto: the small hoop, and the one for designs it makes unreadable
 
@@ -129,6 +130,8 @@ def svg2pes_cmd(job, hoop, pes, brand):
     svg, out, tag, style, k, _, shades, fabric = job
     cmd = [sys.executable, SVG2PES, svg, pes, '--style', style, '--fit-hoop', hoop,
            '--fabric', fabric, '--fit-jobs', str(FIT_JOBS), '--threads', brand]
+    if CROSS_GROW > 0 and style.startswith('cross'):
+        cmd += ['--cross-grow', f'{CROSS_GROW:g}']
     if k:
         cmd += ['--colors', str(k)]
         if style not in SALE_STYLES:        # the sale styles always take the nearest thread
@@ -359,6 +362,11 @@ def main():
                     help=f'hoops: {", ".join(qc.HOOPS)} or a field in mm like 150x200 '
                          '(default 4x4 5x7; 4x4 with --sale); auto = 4x4, or 5x7 for a design whose details '
                          'the 4x4 crosses lose (readability under 0.8)')
+    ap.add_argument('--cross-grow', type=float, default=0.0, metavar='MM',
+                    help='cross styles: the crosses grow with the design in the bigger hoops, so a 5x7 or 6x8 file '
+                         'looks like the 4x4 one (95 = sizes of the styles are for the 4x4 hoop: small crosses '
+                         '1.5 mm in 4x4, about 2.1 mm in 5x7, 2.4 mm in 6x8). 0 = same cross size in every hoop '
+                         '(default 0)')
     ap.add_argument('--pack', action='store_true',
                     help='also one ZIP per design for buyers (<design>/ready/ZIP/): every format with clean names, '
                          'a colour chart PDF and a preview on the fabric')
@@ -384,8 +392,9 @@ def main():
     check = a.sale if a.qc is None else a.qc
     limits = dict(stitches=a.qc_stitches, colors=a.qc_colors, trims=a.qc_trims, min_stitch=a.qc_min_stitch,
                   needle_hits=a.qc_needle_hits, max_short=a.qc_max_short)
-    global PACK
+    global PACK, CROSS_GROW
     PACK = a.pack
+    CROSS_GROW = max(0.0, a.cross_grow)
     svgs = sorted(glob.glob(os.path.join(os.path.abspath(a.folder), '*.svg')))
     if not svgs:
         raise SystemExit(f'no SVG files in {os.path.abspath(a.folder)}')

@@ -214,5 +214,7 @@ P3 - validation
       `batch/sketch_mixed_folder.bat` makes it for a folder (4x4 5x7 6x8, light and dark fabric).
 - [x] `sketch-mixed` crosses as in her sewn ghost (001_1 cross-small 4x4, Elena 2026-12-18): 1.5 mm, sewn row by
       row like "Small crosses"; in 5x7 / 6x8 the crosses grow with the design (`--crosshatch-cross-ref 95`).
+- [x] Crosses grow with the hoop in `cross_folder.bat` too (Elena 2026-12-18): `CROSS_GROW=95`, `--cross-grow`; a
+      5x7 / 6x8 file looks like the 4x4 one (small crosses 1.5 -> ~2.0 / ~2.3 mm), same light / bold passes.
 - [ ] Elena: sew one `sketch-mixed` file and say whether the split between big and small areas is right
       (default 3.5 % of the design with a part 5 % wide).

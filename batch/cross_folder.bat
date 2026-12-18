@@ -28,6 +28,9 @@ set "JOBS=0"
 rem designs already made by an earlier run: ask = ask each time, yes = make them again
 rem and overwrite the files, no = skip them (only the missing ones are made)
 set "OVERWRITE=ask"
+rem crosses in the bigger hoops: 95 = they grow with the design, so 5x7 and 6x8 look like 4x4
+rem (small crosses 1.5 mm in 4x4, about 2.1 mm in 5x7, 2.4 mm in 6x8); 0 = the same size in every hoop
+set "CROSS_GROW=95"
 
 setlocal
 if not exist "%SVG2PES_DIR%\svg2pes.py" set "SVG2PES_DIR=D:\svg2pes"
@@ -55,5 +58,5 @@ goto args
 if "%COLORS%"=="" set /p "COLORS=Numbers of thread colours, separated by spaces (e.g. 3 4 6) [4]: "
 if "%COLORS%"=="" set "COLORS=4"
 
-py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --colors %COLORS% --hoops %HOOPS% --shades %SHADES% --fabric %FABRIC% --threads %THREADS% --jobs %JOBS% --overwrite %OVERWRITE%
+py "%SVG2PES_DIR%\batch\cross_batch.py" "%DIR%" --colors %COLORS% --hoops %HOOPS% --shades %SHADES% --fabric %FABRIC% --threads %THREADS% --jobs %JOBS% --overwrite %OVERWRITE% --cross-grow %CROSS_GROW%
 pause

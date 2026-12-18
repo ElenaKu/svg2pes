@@ -52,7 +52,7 @@ class UserError(Exception):
 
 # options that are internal to the CLI and never shown in the form
 HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview', 'no_preview', 'preview_plain', 'realistic', 'save_layers', 'format',
-          'hoop', 'fit_hoop',   # the hoop comes from the page's hoop picker; fit_hoop is CLI only
+          'hoop', 'fit_hoop', 'cross_grow',   # the hoop comes from the page's hoop picker; fit_hoop is CLI only
           'cf_pack', 'cf_formats', 'cf_title',   # the page has its own Creative Fabrica pack panel
           'thread_order',   # the page changes the sewing order of the result (reorder)
           'bs_tone',   # a picture on the computer: command line only

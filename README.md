@@ -883,6 +883,11 @@ every number next to its change against the last run, marking what got worse wit
 of every run are in `_regression\<date_time>\`, the numbers of all runs in `_regression\runs.json`.
 `--converter D:\old\svg2pes.py` runs another copy of the program, to compare two versions.
 
+`cross_folder.bat` has the line `CROSS_GROW=95` (`cross_batch.py --cross-grow 95`): in the bigger
+hoops the crosses grow with the design, so a 5x7 or 6x8 file looks like the 4x4 one (small crosses
+1.5 mm in 4x4, about 2 mm in 5x7, 2.3 mm in 6x8; light crosses stay light, at most 5 mm). `0` keeps
+the same cross size in every hoop. The same is `svg2pes.py --fit-hoop 5x7 --cross-grow 95`.
+
 `batch/sketch_folder.bat` is the same for the Sketch styles "soft tatami" and "cross-hatching"
 only (`--sale --styles sketch-tatami sketch-crosshatch`); the STYLES and FABRIC lines at its top
 change the styles and the fabric.

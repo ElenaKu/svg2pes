@@ -1094,7 +1094,7 @@ def fill_white_inside(cl, palette, under, ppmm, min_area):
     return cl, palette
 
 
-def cross_fill(mask, cell, ppmm, pos):
+def cross_fill(mask, cell, ppmm, pos, passes_of=None):
     """mask as machine cross stitch, crosses of `cell` mm on one grid from the design's corner (so
     every colour lines up): the cells at least half inside. Runs [(x, y, kind)] from crossstitch's
     router, nearest to pos first."""
@@ -1112,7 +1112,8 @@ def cross_fill(mask, cell, ppmm, pos):
     if not own.any():
         return []
     cells = np.where(own, 0, -1)
-    passes = common.cross_passes(argparse.Namespace(cross_passes='auto'), cell)
+    # passes_of: the size the crosses were chosen at (they keep its light / bold look when grown)
+    passes = common.cross_passes(argparse.Namespace(cross_passes='auto'), passes_of or cell)
     hc = cell / 2
     # as "Small crosses" (--mode cross defaults): legs from hole to hole, crosses sharing their corner
     # holes, sewn row by row ("/" along the row, "\\" on the way back)
@@ -1222,6 +1223,7 @@ def build(args):
         # the limits are shares of the design, so a design for a bigger hoop splits the same way
         x_cross = max(0.0, float(getattr(args, 'crosshatch_cross', 0.0) or 0.0))
         x_ref = max(0.0, float(getattr(args, 'crosshatch_cross_ref', 0.0) or 0.0))
+        x_cross0 = x_cross
         if x_cross > 0 and x_ref > 0:
             x_cross = round(x_cross * max(1.0, max(w_mm, h_mm) / x_ref), 2)
         if x_cross > 0:
@@ -1356,7 +1358,7 @@ def build(args):
             if m.any() else []
         if m_x is not None and x_cross > 0:
             # machine crosses on one grid (no base: the crosses cover the fabric themselves)
-            runs += cross_fill(m_x, x_cross, ppmm, state['pos'])
+            runs += cross_fill(m_x, x_cross, ppmm, state['pos'], x_cross0)
             m = m | m_x
         elif m_x is not None:
             # cross-hatching: the -45 rows go first, like a base, then the +45 rows on top
