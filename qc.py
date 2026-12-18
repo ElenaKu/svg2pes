@@ -19,7 +19,9 @@ import pyembroidery as pe
 
 # default limits (cross_batch.py --qc-* options change them)
 LIMITS = dict(stitches=13000, colors=8, trims=20, min_stitch=0.8, max_stitch=12.1, needle_hits=8,
-              off_grid=0.0, two_colour=0.0)
+              off_grid=0.0, two_colour=0.0, max_short=10)
+# max_short: a few stitches under min_stitch do no harm (one tiny step does not knot the thread or
+# make a hole); a file fails only when it has more than this many
 # standard hoops, sewing field in mm (as hooping.HOOPS; kept here so qc.py stays light)
 HOOPS = {'4x4': (100.0, 100.0), '5x7': (130.0, 180.0), '6x8': (150.0, 200.0), '6x10': (160.0, 260.0),
          '8x8': (200.0, 200.0), '8x12': (200.0, 300.0)}
@@ -206,6 +208,11 @@ def measure(pattern):
     return out
 
 
+def stitches_word(n):
+    """'1 stitch', '5 stitches'"""
+    return f"{n} stitch" if n == 1 else f"{n} stitches"
+
+
 def check(numbers, limits=None, hoop=None):
     """[reasons the file fails], empty = it passes. hoop: '4x4', '5x7' or '100x100' (mm)
     to check the size against (None = no size check)"""
@@ -223,9 +230,9 @@ def check(numbers, limits=None, hoop=None):
         bad.append(f"{numbers['colors']} colours > {lim['colors']}")
     if numbers['trims'] > lim['trims']:
         bad.append(f"{numbers['trims']} trims > {lim['trims']}")
-    if numbers['min_stitch'] < lim['min_stitch'] - 1e-6:
-        bad.append(f"{numbers['short']} stitches shorter than {lim['min_stitch']:g} mm "
-                   f"(shortest {numbers['min_stitch']:g})")
+    if numbers['short'] > lim['max_short']:
+        bad.append(f"{stitches_word(numbers['short'])} shorter than {lim['min_stitch']:g} mm "
+                   f"(shortest {numbers['min_stitch']:g}; up to {lim['max_short']} are fine)")
     if numbers.get('max_stitch', 0) > lim['max_stitch'] + 1e-6:
         bad.append(f"a stitch of {numbers['max_stitch']:g} mm > {lim['max_stitch']:g}")
     if numbers.get('needle_hits', 0) > lim['needle_hits']:

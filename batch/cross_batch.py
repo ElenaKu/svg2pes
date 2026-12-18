@@ -344,6 +344,8 @@ def main():
     ap.add_argument('--qc-trims', type=int, default=qc.LIMITS['trims'], help='QC: most trims (default 20)')
     ap.add_argument('--qc-min-stitch', type=float, default=qc.LIMITS['min_stitch'],
                     help='QC: shortest stitch allowed, mm (default 0.8)')
+    ap.add_argument('--qc-max-short', type=int, default=qc.LIMITS['max_short'],
+                    help='QC: how many stitches shorter than --qc-min-stitch are still fine (default 10)')
     ap.add_argument('--colors', type=int, nargs='+', default=None,
                     help='numbers of thread colours, e.g. 3 4 6 (default 4; 5 with --sale)')
     ap.add_argument('--shades', choices=['blend', 'merge', 'both'], default='merge',
@@ -381,7 +383,7 @@ def main():
     a.fabric = list(dict.fromkeys(check_fabric(f) for f in a.fabric))
     check = a.sale if a.qc is None else a.qc
     limits = dict(stitches=a.qc_stitches, colors=a.qc_colors, trims=a.qc_trims, min_stitch=a.qc_min_stitch,
-                  needle_hits=a.qc_needle_hits)
+                  needle_hits=a.qc_needle_hits, max_short=a.qc_max_short)
     global PACK
     PACK = a.pack
     svgs = sorted(glob.glob(os.path.join(os.path.abspath(a.folder), '*.svg')))

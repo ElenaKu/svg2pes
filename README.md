@@ -466,7 +466,8 @@ set these options (each also works on its own):
 
 `qc.py design.pes [--hoop 4x4] [--csv qc.csv]` measures any embroidery file and says PASS or FAIL:
 size against the hoop, stitches (13 000), colours (8), trims (20; the cut of a thread change does not
-count), shortest stitch (0.8 mm; the tie-in / tie-off stitches at both ends of a run are left out),
+count), shortest stitch (0.8 mm; the tie-in / tie-off stitches at both ends of a run are left out; up to
+10 shorter stitches are fine, a few do no harm),
 longest stitch (12.1 mm), most stitches into one needle hole (8), and for machine cross-stitch the
 cross size, crosses off the design's common grid (0) and grid cells with whole crosses of two threads
 (0: a blend, or one colour sewn over another). Travel of a thread along the arms under a later
@@ -859,7 +860,8 @@ hoop, 2.5 mm free on every side.
 design: one within the limits goes into `drawing\ready\<FORMAT>\`, one that is not into
 `drawing\review\<FORMAT>\`; previews stay in `drawing\preview\`. `qc.csv` in the folder lists
 every design with its numbers and the reason it is in review. Limits: `--qc-stitches 13000` (the 4x4 hoop; bigger hoops get more by field area) `
---qc-colors 8 --qc-trims 20 --qc-min-stitch 0.8`; `--qc` adds the check to any batch.
+--qc-colors 8 --qc-trims 20 --qc-min-stitch 0.8 --qc-max-short 10` (up to 10 stitches under the
+shortest stitch are fine); `--qc` adds the check to any batch.
 `--styles` keeps only some styles. The check also tests the size against the hoop, the longest
 stitch, needle holes hit more than 8 times (`--qc-needle-hits`) and, for crosses, crosses off the
 grid and two-colour cells; `qc.csv` has all those numbers and the readability.
