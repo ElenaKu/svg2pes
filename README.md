@@ -439,7 +439,8 @@ set these options (each also works on its own):
 | `--cross-half` (`-half` only) | auto | light, pastel and grey colours as half crosses (one leg, along the top leg "\\" of the full crosses, 2 passes), the strong colours as full crosses |
 
 `qc.py design.pes` prints stitches, colours, trims and the shortest stitch and says PASS or REVIEW
-(limits: 13 000 stitches, 8 colours, 20 trims, 0.8 mm).
+(limits: 13 000 stitches, 8 colours, 20 trims, at most 10 stitches shorter than 0.8 mm: a few short
+stitches do no harm).
 
 ### Hand cross-stitch charts (Pattern Maker `.xsd`)
 
@@ -752,7 +753,8 @@ hoop, 2.5 mm free on every side.
 design: one within the limits goes into `drawing\ready\<FORMAT>\`, one that is not into
 `drawing\review\<FORMAT>\`; previews stay in `drawing\preview\`. `qc.csv` in the folder lists
 every design with its numbers and the reason it is in review. Limits: `--qc-stitches 13000
---qc-colors 8 --qc-trims 20 --qc-min-stitch 0.8`; `--qc` adds the check to any batch.
+--qc-colors 8 --qc-trims 20 --qc-min-stitch 0.8 --qc-max-short 10` (up to 10 stitches under
+the shortest stitch are fine); `--qc` adds the check to any batch.
 `--styles` keeps only some styles, `--fabric dark` sews the white.
 
 `batch/sketch_folder.bat` is the same for the Sketch styles "soft tatami" and "cross-hatching"

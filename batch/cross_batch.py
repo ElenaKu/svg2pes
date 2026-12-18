@@ -175,6 +175,8 @@ def main():
     ap.add_argument('--qc-trims', type=int, default=qc.LIMITS['trims'], help='QC: most trims (default 20)')
     ap.add_argument('--qc-min-stitch', type=float, default=qc.LIMITS['min_stitch'],
                     help='QC: shortest stitch allowed, mm (default 0.8)')
+    ap.add_argument('--qc-max-short', type=int, default=qc.LIMITS['max_short'],
+                    help='QC: how many stitches shorter than --qc-min-stitch are still fine (default 10)')
     ap.add_argument('--colors', type=int, nargs='+', default=None,
                     help='numbers of thread colours, e.g. 3 4 6 (default 4; 5 with --sale)')
     ap.add_argument('--shades', choices=['blend', 'merge', 'both'], default='merge',
@@ -196,7 +198,8 @@ def main():
     a.colors = a.colors or ([5] if a.sale else [4])
     a.hoops = a.hoops or (['4x4'] if a.sale else ['4x4', '5x7'])
     check = a.sale if a.qc is None else a.qc
-    limits = dict(stitches=a.qc_stitches, colors=a.qc_colors, trims=a.qc_trims, min_stitch=a.qc_min_stitch)
+    limits = dict(stitches=a.qc_stitches, colors=a.qc_colors, trims=a.qc_trims, min_stitch=a.qc_min_stitch,
+                  max_short=a.qc_max_short)
     svgs = sorted(glob.glob(os.path.join(os.path.abspath(a.folder), '*.svg')))
     if not svgs:
         raise SystemExit(f'no SVG files in {os.path.abspath(a.folder)}')

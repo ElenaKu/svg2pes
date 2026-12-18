@@ -12,7 +12,14 @@ import sys
 import pyembroidery as pe
 
 # default limits (cross_batch.py --qc-* options change them)
-LIMITS = dict(stitches=13000, colors=8, trims=20, min_stitch=0.8)
+# max_short: a few stitches under min_stitch do no harm (one tiny step does not knot the thread or
+# make a hole); the file is sent to review only when there are more than this many
+LIMITS = dict(stitches=13000, colors=8, trims=20, min_stitch=0.8, max_short=10)
+
+
+def stitches_word(n):
+    """'1 stitch', '5 stitches'"""
+    return f"{n} stitch" if n == 1 else f"{n} stitches"
 
 
 def measure(pattern):
@@ -61,9 +68,9 @@ def check(numbers, limits=None):
         bad.append(f"{numbers['colors']} colours > {lim['colors']}")
     if numbers['trims'] > lim['trims']:
         bad.append(f"{numbers['trims']} trims > {lim['trims']}")
-    if numbers['min_stitch'] < lim['min_stitch'] - 1e-6:
-        bad.append(f"{numbers['short']} stitches shorter than {lim['min_stitch']:g} mm "
-                   f"(shortest {numbers['min_stitch']:g})")
+    if numbers['short'] > lim['max_short']:
+        bad.append(f"{stitches_word(numbers['short'])} shorter than {lim['min_stitch']:g} mm "
+                   f"(shortest {numbers['min_stitch']:g}; up to {lim['max_short']} are fine)")
     return bad
 
 
@@ -74,7 +81,7 @@ def main():
         m = measure(f)
         bad = check(m)
         print(f"{f}: {m['stitches']} stitches, {m['colors']} colours, {m['trims']} trims, "
-              f"shortest stitch {m['min_stitch']:g} mm -> " + ('PASS' if not bad else 'REVIEW: ' + '; '.join(bad)))
+              f"shortest stitch {m['min_stitch']:g} mm ({m['short']} under {LIMITS['min_stitch']:g}) -> " + ('PASS' if not bad else 'REVIEW: ' + '; '.join(bad)))
 
 
 if __name__ == '__main__':
