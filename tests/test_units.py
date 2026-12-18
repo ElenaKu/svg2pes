@@ -1508,3 +1508,29 @@ def test_sketch_mixed_crosshatches_big_areas_only():
     crosses = svg2pes.convert(svg, mode='handfill', hand_style='hatch', colors=3, base='light', size=60,
                               crosshatch_area=0.5, crosshatch_cross=1.5)
     assert crosses['stats']['crosshatch_pieces'] >= 1 and crosses['pes'] != mixed['pes']
+    assert crosses['stats']['crosshatch_cross'] == 1.5
+    grown = svg2pes.convert(svg, mode='handfill', hand_style='hatch', colors=3, base='light', size=60,
+                            crosshatch_area=0.5, crosshatch_cross=1.5, crosshatch_cross_ref=30)
+    assert grown['stats']['crosshatch_cross'] == 3.0     # a 60 mm design, crosses for 30 mm: twice as big
+
+
+def test_cross_grow_keeps_the_look_of_the_4x4_crosses():
+    """--cross-grow 95: a cross design for a bigger hoop gets crosses bigger in proportion, light ones stay
+    light (passes of the 4x4 size), capped at 5 mm; 4x4 and the other modes are left as they are"""
+    import argparse
+    import svg2pes
+    a = argparse.Namespace(cross_grow=95.0, mode='cross', size=126.7, cross=1.5, cross_passes='auto')
+    svg2pes.grow_cross(a)
+    assert a.cross == 2.0 and a.cross_passes == '2'
+    a = argparse.Namespace(cross_grow=95.0, mode='cross', size=94.0, cross=1.5, cross_passes='auto')
+    svg2pes.grow_cross(a)
+    assert a.cross == 1.5
+    a = argparse.Namespace(cross_grow=95.0, mode='cross', size=300.0, cross=3.0, cross_passes='auto')
+    svg2pes.grow_cross(a)
+    assert a.cross == 5.0 and a.cross_passes == '4'
+    a = argparse.Namespace(cross_grow=95.0, mode='both', size=150.0, cross=1.5)
+    svg2pes.grow_cross(a)
+    assert a.cross == 1.5
+    for b in ('cross_folder',):
+        with open(os.path.join(ROOT, 'batch', b + '.bat')) as f:
+            assert '--cross-grow %CROSS_GROW%' in f.read()

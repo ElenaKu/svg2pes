@@ -151,10 +151,11 @@ STYLES = [
          options=dict(SKETCH, angle=45.0, spacing=1.1, base='light', base_angle=-45.0, base_spacing=1.1)),
     dict(id='sketch-mixed', kind='svg', name='Sketch, small crosses and soft tatami',
          about='"Sketch" with the colours of the big areas (background, big washes) in machine cross stitch with '
-               'small 1.5 mm crosses (as "Small crosses"), and the other colours (flowers, leaves, buds) in the soft tatami of '
+               'small 1.5 mm crosses (as "Small crosses"; in a bigger hoop the crosses grow with the design, so it '
+               'looks the same), and the other colours (flowers, leaves, buds) in the soft tatami of '
                '"Sketch, soft tatami": one file with both looks.',
          options=dict(SKETCH, base='light', base_spacing=0.55, base_inset=0.2, crosshatch_area=XHATCH_AREA,
-                      crosshatch_cross=1.5)),
+                      crosshatch_cross=1.5, crosshatch_cross_ref=95.0)),
     dict(id='botanical-sketch', kind='svg', name='Botanical sketch',
          about='An airy botanical drawing in thread: every shape of the drawing kept, the colours as light hatching '
                'along the form of each part (leaves at an angle to their vein, petals fanned out from the flower '

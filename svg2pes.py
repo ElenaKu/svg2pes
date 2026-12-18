@@ -88,6 +88,10 @@ def build_parser():
                     help='set --size so the drawing fills this hoop in one hooping: 4x4, 5x7, 6x8, 6x10, 8x8, 8x12 '
                          'or the field in mm, e.g. 100x130 (long side of the design along the long side of the hoop, '
                          '2.5 mm free on every side)')
+    ap.add_argument('--cross-grow', type=float, default=0.0, metavar='MM',
+                    help='machine cross stitch with --fit-hoop: the --cross size is for a design this long on its '
+                         'long side (95 = the 4x4 hoop); a bigger design gets crosses bigger in proportion (at most '
+                         '5 mm), so it looks the same in every hoop (default 0 = the same size in every hoop)')
     ap.add_argument('--stitch', type=float, default=3.0, help='max running stitch length, mm (default 3.0)')
     ap.add_argument('--min-stitch', type=float, default=1.0, help='shortest stitch used on curves, mm (default 1.0)')
     ap.add_argument('--min-drop', type=float, default=1.0, help='stitches shorter than this are merged where the shape allows, mm')
@@ -270,6 +274,17 @@ def cli_paths(args, suffix):
         args.output = os.path.splitext(args.input)[0] + suffix
     if not args.preview and not args.no_preview:
         args.preview = os.path.splitext(args.output)[0] + '_preview.png'
+
+
+def grow_cross(args):
+    """--cross-grow: the cross size grows with the design (--size) past the reference length"""
+    ref = float(getattr(args, 'cross_grow', 0) or 0)
+    if ref > 0 and args.mode in ('cross', 'cross-outline', 'cross-lines') and args.size > ref:
+        if str(getattr(args, 'cross_passes', 'auto') or 'auto') == 'auto':
+            # the same light / bold crosses as at the reference size: only bigger
+            args.cross_passes = str(common.cross_passes(args, float(args.cross)))
+        args.cross = min(5.0, round(float(args.cross) * args.size / ref, 2))
+        print(f'--cross-grow {ref:g}: crosses {args.cross:.2f} mm for {args.size:.1f} mm')
 
 
 def convert(svg_path, **options):
@@ -525,6 +540,7 @@ def _main(args):
             import hooping
             args.size = hooping.fit_size(args, args.input, args.fit_hoop)
             print(f'--fit-hoop {args.fit_hoop}: size {args.size:.1f} mm on the long side')
+            grow_cross(args)
         import sketchprep
         args.outline_color = common.outline_for_fabric(getattr(args, 'outline_color', None),
                                                        getattr(args, 'fabric', 'light'))
