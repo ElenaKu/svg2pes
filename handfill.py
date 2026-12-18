@@ -67,7 +67,7 @@ MAX_UNDER_TRAVEL = 8.0    # --travel-under short: mm of travel under one outline
 OPTION_DESTS = ('fills_layer', 'colors', 'hand_style', 'angle', 'spacing', 'hand_stitch',
                 'jitter', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed', 'outline_color', 'outline_match',
                 'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset', 'under_lines', 'travel_under',
-                'crosshatch_area', 'crosshatch_width', 'crosshatch_spacing', 'crosshatch_cross')
+                'crosshatch_area', 'crosshatch_width', 'crosshatch_spacing', 'crosshatch_cross', 'crosshatch_cross_ref')
 
 
 def add_arguments(ap):
@@ -145,6 +145,10 @@ def add_arguments(ap):
                    help='with --crosshatch-area: the big colours as machine cross stitch with crosses of '
                         'this size, mm, on one grid for the whole design, instead of the cross-hatching rows '
                         '(0 = rows, default 0)')
+    g.add_argument('--crosshatch-cross-ref', type=float, default=0.0, metavar='MM',
+                   help='with --crosshatch-cross: that cross size is for a design this long on its long side '
+                        '(95 = a 4x4 hoop); a bigger design gets crosses bigger in proportion, so it looks the '
+                        'same in every hoop (0 = the same size in every hoop, default 0)')
     g.add_argument('--crosshatch-spacing', type=float, default=1.1, metavar='MM',
                    help='with --crosshatch-area: distance between the cross-hatching rows, mm (default 1.1)')
     return ap
@@ -1110,10 +1114,12 @@ def cross_fill(mask, cell, ppmm, pos):
     cells = np.where(own, 0, -1)
     passes = common.cross_passes(argparse.Namespace(cross_passes='auto'), cell)
     hc = cell / 2
-    geo = (0.0, min(0.3, 0.2 * cell) / hc)
+    # as "Small crosses" (--mode cross defaults): legs from hole to hole, crosses sharing their corner
+    # holes, sewn row by row ("/" along the row, "\\" on the way back)
+    geo = (0.0, 0.0)
     start = (int(round(pos[0] / hc)), int(round(pos[1] / hc)))
     pieces, _ = cs.colour_route(cells, 0, np.zeros(own.shape, bool), start, passes,
-                                10.0 / (cell * math.sqrt(2)), None, geo)
+                                10.0 / (cell * math.sqrt(2)), None, geo, order='rows')
     runs = []
     for pc in pieces:
         r = [((q[0] + o[0]) * hc, (q[1] + o[1]) * hc, 'travel' if k == 'travel' else 'run') for q, k, o in pc]
@@ -1215,6 +1221,11 @@ def build(args):
             raise SystemExit('crosshatch spacing must be >= 0.2 mm')
         # the limits are shares of the design, so a design for a bigger hoop splits the same way
         x_cross = max(0.0, float(getattr(args, 'crosshatch_cross', 0.0) or 0.0))
+        x_ref = max(0.0, float(getattr(args, 'crosshatch_cross_ref', 0.0) or 0.0))
+        if x_cross > 0 and x_ref > 0:
+            x_cross = round(x_cross * max(1.0, max(w_mm, h_mm) / x_ref), 2)
+        if x_cross > 0:
+            stats['crosshatch_cross'] = x_cross
         if 0 < x_cross < 0.6:
             raise SystemExit('crosshatch cross must be >= 0.6 mm')
         x_width = max(0.0, float(getattr(args, 'crosshatch_width', 5.0) or 0.0)) / 100 * max(w_mm, h_mm)

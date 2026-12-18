@@ -890,7 +890,9 @@ change the styles and the fabric.
 `batch/sketch_mixed_folder.bat` makes one file per design instead of those two: the style
 "Sketch, small crosses and soft tatami" (`--style sketch-mixed`), where the big areas of one
 colour (a teapot, a staircase, a big wash) are machine cross stitch with 1.5 mm crosses as in
-"Small crosses" (`--crosshatch-cross 1.5`; 0 = cross-hatching rows instead) and the small ones (flowers, leaves,
+"Small crosses" (`--crosshatch-cross 1.5`; 0 = cross-hatching rows instead), sewn like them row by
+row; in the bigger hoops the crosses grow with the design (`--crosshatch-cross-ref 95`: 1.5 mm for a
+95 mm design, about 2.1 mm in 5x7 and 2.4 mm in 6x8), so every hoop looks like the 4x4 one and the small ones (flowers, leaves,
 vines) are soft tatami, in the hoops 4x4, 5x7 and 6x8. One colour always gets one look: a colour
 with a big area is in crosses everywhere, also in its small pieces (the steps of a staircase cut
 apart by the lines). What counts as big: a piece of one colour whose part wider than 5 % of the

@@ -1508,3 +1508,7 @@ def test_sketch_mixed_crosshatches_big_areas_only():
     crosses = svg2pes.convert(svg, mode='handfill', hand_style='hatch', colors=3, base='light', size=60,
                               crosshatch_area=0.5, crosshatch_cross=1.5)
     assert crosses['stats']['crosshatch_pieces'] >= 1 and crosses['pes'] != mixed['pes']
+    assert crosses['stats']['crosshatch_cross'] == 1.5
+    grown = svg2pes.convert(svg, mode='handfill', hand_style='hatch', colors=3, base='light', size=60,
+                            crosshatch_area=0.5, crosshatch_cross=1.5, crosshatch_cross_ref=30)
+    assert grown['stats']['crosshatch_cross'] == 3.0     # a 60 mm design, crosses for 30 mm: twice as big
