@@ -600,7 +600,7 @@ hoop centre goes for each part (in mm from the top-left corner of the design) an
     python svg2pes.py flower.svg --mode both --size 180 --hoopings --hoop 5x7
 
 - `--size` is the size of the whole design; the number of parts follows from it and the hoop.
-- `--hoop` (4x4, 5x7, 6x10, 8x8, 8x12 or a field like `100x100` mm), `--hoop-margin` (free space on every
+- `--hoop` (4x4, 5x7, 6x8, 6x10, 8x8, 8x12 or a field like `100x100` mm), `--hoop-margin` (free space on every
   side of each part, default 5 mm, so the design can be moved on the machine screen onto the marks).
 - Cross-stitch (charts, `--mode cross`, `cross-outline`): the parts meet along an irregular staircase of
   cells that prefers colour borders. Seam crosses are shared: the earlier hooping sews only the "/" leg,
@@ -848,7 +848,7 @@ numbers and names into the files: each colour becomes the nearest Madeira Polyne
 (`--threads madeira-polyneon`). Change the `THREADS` line at the top of the bat to
 `madeira-rayon`, `floriani`, or `design` (exact design colours, no thread numbers).
 
-Each design is fitted to its hoop with `--fit-hoop` (4x4, 5x7, 6x10, 8x8, 8x12 or a field in
+Each design is fitted to its hoop with `--fit-hoop` (4x4, 5x7, 6x8, 6x10, 8x8, 8x12 or a field in
 mm): the size is set so the drawing fills the field, its long side along the long side of the
 hoop, 2.5 mm free on every side.
 

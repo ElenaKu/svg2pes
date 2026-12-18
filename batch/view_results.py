@@ -43,7 +43,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DELETED = '_deleted'
 CF_DIR = 'creative_fabrica'      # <drawing>/creative_fabrica/<variant>/: Creative Fabrica packs
-CF_HOOPS = ['4x4', '5x7', '6x10', '8x8']
+CF_HOOPS = ['4x4', '5x7', '6x8', '6x10', '8x8']
 PACK_JSON = 'pack.json'          # in a pack of several variants: which variants it holds
 CF_PARALLEL = max(1, (os.cpu_count() or 2) // 2)   # packs made at the same time; the rest wait
 MAX_TRIMS = 10                   # her rule: at most 10 trims per design
@@ -273,6 +273,8 @@ def good_limits(hoop):
     lim = dict(qc.LIMITS, trims=MAX_TRIMS)
     try:
         w, h = (float(x) for x in hoop.split('x'))
+        if max(w, h) > 20:             # a sewing field in mm (150x200), not a hoop in inches
+            w, h = w / 25.4, h / 25.4
         lim['stitches'] = int(round(lim['stitches'] * max(1.0, w * h / 16.0), -2))
     except (ValueError, AttributeError):
         pass

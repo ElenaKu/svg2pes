@@ -12,6 +12,7 @@ rem   sale_folder.bat "D:\my svgs" 4 6      - that folder, 4 and 6 colours
 rem
 rem Change these lines if needed:
 set "SVG2PES_DIR=%~dp0.."
+rem hoops, each its own set of files: 4x4 5x7 6x8 6x10 8x8 8x12, or a sewing field in mm like 150x200
 set "HOOPS=4x4"
 rem fabrics, each its own set of files: light = white areas left bare,
 rem dark = white areas sewn in white thread, dark outlines in cream (files end in _dark_4x4);

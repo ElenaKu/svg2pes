@@ -98,6 +98,19 @@ def check_fabric(fabric):
     raise SystemExit(f'--fabric: light, dark or #rrggbb, not {fabric!r}')
 
 
+def check_hoop(hoop):
+    """a hoop name svg2pes.py knows (4x4, 5x7, 6x8, ...), auto, or a sewing field in mm like 150x200;
+    checked once before the run, so a hoop it cannot use stops it at once instead of failing every design"""
+    h = str(hoop).strip().lower().replace('×', 'x').replace('"', '').replace('mm', '').replace(' ', '')
+    if h == 'auto' or h in qc.HOOPS:
+        return h
+    m = re.fullmatch(r'(\d+)x(\d+)', h)
+    if not m or min(int(m[1]), int(m[2])) < 20:
+        raise SystemExit(f'--hoops: {hoop!r} is not a hoop known here ({" ".join(qc.HOOPS)}); give its sewing '
+                         f'field in mm instead, e.g. 150x200, or edit the HOOPS line of the bat')
+    return h
+
+
 def jobs(svg, colours, hoops, shades='merge', sale=False, styles=None, fabrics=('light',)):
     name = os.path.splitext(os.path.basename(svg))[0]
     out = os.path.join(os.path.dirname(svg), name)
@@ -288,7 +301,8 @@ def main():
                     help='thread brand: every colour becomes the nearest thread of this brand, with its number '
                          f'and name in the file (default {DEFAULT_THREADS}); design = exact design colours, no numbers')
     ap.add_argument('--hoops', nargs='+', default=None,
-                    help='hoops (default 4x4 5x7; 4x4 with --sale); auto = 4x4, or 5x7 for a design whose details '
+                    help=f'hoops: {", ".join(qc.HOOPS)} or a field in mm like 150x200 '
+                         '(default 4x4 5x7; 4x4 with --sale); auto = 4x4, or 5x7 for a design whose details '
                          'the 4x4 crosses lose (readability under 0.8)')
     ap.add_argument('--pack', action='store_true',
                     help='also one ZIP per design for buyers (<design>/ready/ZIP/): every format with clean names, '
@@ -310,6 +324,7 @@ def main():
     a = ap.parse_args()
     a.colors = a.colors or ([5] if a.sale else [4])
     a.hoops = a.hoops or (['4x4'] if a.sale else ['4x4', '5x7'])
+    a.hoops = list(dict.fromkeys(check_hoop(h) for h in a.hoops))
     a.fabric = list(dict.fromkeys(check_fabric(f) for f in a.fabric))
     check = a.sale if a.qc is None else a.qc
     limits = dict(stitches=a.qc_stitches, colors=a.qc_colors, trims=a.qc_trims, min_stitch=a.qc_min_stitch,
