@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SVG to PES Converter: Free Online Embroidery File Maker</title>
-<meta name="description" content="Free online SVG to PES converter for Brother and Baby Lock embroidery machines. Turns SVG line art into running stitch with no jumps, plus fills, cross-stitch and crewel. Runs in your browser, nothing is uploaded.">
+<title>SVG to PES Converter: Online Embroidery File Maker</title>
+<meta name="description" content="Online SVG to PES converter for Brother and Baby Lock embroidery machines. Turns SVG line art into running stitch with no jumps, plus fills, cross-stitch and crewel. Runs in your browser, nothing is uploaded.">
 <meta name="author" content="Elena Kuznetsova">
 <meta name="robots" content="index, follow">
 <link rel="canonical" href="https://elenaku.github.io/svg2pes/">
 <meta name="theme-color" content="#c2185b">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SVG to PES">
-<meta property="og:title" content="SVG to PES Converter: free online embroidery file maker">
-<meta property="og:description" content="Turn SVG line art into a PES embroidery file for Brother machines: running stitch with no jumps, fills, cross-stitch, crewel. Free, in your browser.">
+<meta property="og:title" content="SVG to PES Converter: online embroidery file maker">
+<meta property="og:description" content="Turn SVG line art into a PES embroidery file for Brother machines: running stitch with no jumps, fills, cross-stitch, crewel. Right in your browser.">
 <meta property="og:url" content="https://elenaku.github.io/svg2pes/">
 <meta property="og:image" content="https://elenaku.github.io/svg2pes/static/og.png">
 <meta property="og:image:width" content="1200">
@@ -26,13 +26,11 @@
   "name": "SVG to PES Converter",
   "alternateName": "svg2pes",
   "url": "https://elenaku.github.io/svg2pes/",
-  "description": "Free in-browser converter from SVG vector drawings to PES embroidery files for Brother and Baby Lock machines: running-stitch outlines with no jumps, hand-style colour fills, machine cross-stitch and crewel.",
+  "description": "In-browser converter from SVG vector drawings to PES embroidery files for Brother and Baby Lock machines: running-stitch outlines with no jumps, hand-style colour fills, machine cross-stitch and crewel.",
   "applicationCategory": "DesignApplication",
   "operatingSystem": "Any (web browser)",
   "browserRequirements": "Requires JavaScript and WebAssembly",
   "inLanguage": "en",
-  "isAccessibleForFree": true,
-  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
   "featureList": ["SVG to PES conversion", "Running stitch with no jumps", "Hoops from 4x4 to 8x12 inches", "Hand-style colour fill", "Machine cross-stitch", "Crewel long-and-short", "Stitch-by-stitch preview"],
   "image": "https://elenaku.github.io/svg2pes/static/og.png",
   "codeRepository": "https://github.com/ElenaKu/svg2pes",
@@ -259,15 +257,39 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
 <body>
 <header>
   <h1>SVG → PES embroidery converter</h1>
-  <p>Free and online: SVG line art to a Brother PES file in running stitch, with no jumps</p>
+  <p>Online: SVG line art to a Brother PES file in running stitch, with no jumps</p>
   <a class="legend" href="legend.html" title="Every stitch the converter can sew, with a sewn sample of each">Stitch legend</a>
   <span class="lookSwitch" role="group" aria-label="Look of the page">
     <button type="button" data-look="classic" aria-pressed="true">Classic</button>
+    <button type="button" data-look="candy" aria-pressed="false" title="The same converter, lavender and bold">Candy</button>
     <button type="button" data-look="steps" aria-pressed="false" title="The same converter, laid out as three easy steps">Easy steps</button>
   </span>
   <div class="accepts">Accepts <b>SVG</b> drawings and <b>XSD</b> cross-stitch charts <span>(Pattern Maker)</span>, opens <b>PES</b> to view</div>
   <!--BUILD-->
 </header>
+<section id="hero" aria-label="What this converter does">
+  <div class="hero-copy">
+    <p class="kicker">Embroidery file maker</p>
+    <p class="headline">Your drawing, <mark>stitched.</mark></p>
+    <p class="sub">Drop an SVG, get a PES file your Brother or Baby Lock machine can sew. Runs in your browser: nothing is uploaded.</p>
+    <div class="cta">
+      <a class="btn primary" href="#pFile" id="heroStart">Choose a drawing</a>
+      <a class="btn ghost" href="legend.html">See every stitch</a>
+    </div>
+    <p class="formats">Opens <b>SVG</b> <b>XSD</b> <b>PES</b> · saves PES, DST, JEF, EXP, VP3, XXX</p>
+  </div>
+  <div class="hoops" aria-label="The same flower sewn in three styles. Press one to use its style">
+    <button type="button" class="hoopcard h-a" data-style="cross"><span class="ring"><img src="static/samples/cross.jpg" alt="" loading="lazy" onerror="this.closest('.hoopcard').hidden = true"></span><span class="tag">Cross-stitch</span></button>
+    <button type="button" class="hoopcard h-b" data-style="jacobean"><span class="ring"><img src="static/samples/jacobean.jpg" alt="" loading="lazy" onerror="this.closest('.hoopcard').hidden = true"></span><span class="tag">Jacobean</span></button>
+    <button type="button" class="hoopcard h-c" data-style="fluffy"><span class="ring"><img src="static/samples/fluffy.jpg" alt="" loading="lazy" onerror="this.closest('.hoopcard').hidden = true"></span><span class="tag">Fluffy fill</span></button>
+    <span class="sticker s-fmt"><b>7</b>formats</span>
+    <span class="sticker s-jumps">no<br>jumps!</span>
+  </div>
+</section>
+<div class="ticker" aria-hidden="true"><div class="ticker-run">
+  <span>Running stitch</span><i>✦</i><span>Satin</span><i>✦</i><span>Cross-stitch</span><i>✦</i><span>French knots</span><i>✦</i><span>Crewel</span><i>✦</i><span>Chain stitch</span><i>✦</i><span>Lace with pearls</span><i>✦</i><span>Stem stitch</span><i>✦</i><span>Long-and-short</span><i>✦</i><span>Trellis</span><i>✦</i><span>Tatami</span><i>✦</i><span>Feather stitch</span><i>✦</i>
+  <span>Running stitch</span><i>✦</i><span>Satin</span><i>✦</i><span>Cross-stitch</span><i>✦</i><span>French knots</span><i>✦</i><span>Crewel</span><i>✦</i><span>Chain stitch</span><i>✦</i><span>Lace with pearls</span><i>✦</i><span>Stem stitch</span><i>✦</i><span>Long-and-short</span><i>✦</i><span>Trellis</span><i>✦</i><span>Tatami</span><i>✦</i><span>Feather stitch</span><i>✦</i>
+</div></div>
 <ol id="stepper" aria-label="Steps">
   <li><a href="#pFile"><span class="num">1</span><span class="txt"><b>Your drawing</b><small>A drawing, chart or PES file</small></span></a></li>
   <li><a href="#pStyle"><span class="num">2</span><span class="txt"><b>Pick a look</b><small>Pick a stitch style</small></span></a></li>
@@ -521,7 +543,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
 <article id="about">
   <h2>About this SVG to PES converter</h2>
   <p>Convert an SVG drawing into a PES embroidery file for Brother, Baby Lock and other machines that read PES.
-  The converter is free, needs no install or sign-up, and runs entirely in your browser on a computer or a phone:
+  The converter needs no install and runs entirely in your browser on a computer or a phone:
   your file never leaves your device. You see a stitch-by-stitch preview before you download.</p>
   <h2>How to convert SVG to PES</h2>
   <ul>
@@ -544,8 +566,6 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
   </ul>
   <h2>Questions</h2>
   <dl>
-    <dt>Is it free?</dt>
-    <dd>Yes. There are no limits, accounts or watermarks. The code is open source on <a href="https://github.com/ElenaKu/svg2pes">GitHub</a>.</dd>
     <dt>Is my SVG uploaded to a server?</dt>
     <dd>No. The conversion runs in your browser; the first visit downloads the converter once, which can take a minute.</dd>
     <dt>Which machines and programs open the files?</dt>

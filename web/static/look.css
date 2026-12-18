@@ -1,14 +1,15 @@
-/* Two looks of the same page: "Classic" (index.html's own styles) and "Easy steps".
-   Easy steps only restyles the page and adds the three-step bar on top; every control,
-   id and behaviour is the same, so app.js does not know which look is on.
-   look.js sets <html data-look="steps"> and keeps the choice in this browser. */
+/* Three looks of the same page: "Classic" (index.html's own styles), "Candy" (the default:
+   lavender colours, bold outlines, a hero with sewn samples and a stitch ticker) and "Easy steps".
+   A look only restyles the page and adds parts on top (the hero, the three-step bar); every
+   control, id and behaviour is the same, so app.js does not know which look is on.
+   look.js sets <html data-look="candy|steps"> and keeps the choice in this browser. */
 
 /* the look switch, shown in both looks */
 .lookSwitch { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 99px;
   background: var(--panel); font-size: 13px; vertical-align: middle; }
 .lookSwitch button { border: 0; border-radius: 99px; padding: 4px 11px; background: transparent; color: var(--muted); font-size: 13px; }
 .lookSwitch button[aria-pressed=true] { background: var(--ink); color: var(--panel); }
-#stepper { display: none; }
+#stepper, #hero, .ticker { display: none; }
 
 /* ---------- Easy steps ---------- */
 html[data-look="steps"] {
@@ -97,3 +98,203 @@ html[data-look="steps"] #allGrid button, html[data-look="steps"] #varGrid button
   #stepper small { display: none; }
   html[data-look="steps"] .panel { padding: 16px; }
 }
+
+/* ---------- Candy (Dec 2026): lavender colours, bold ink outlines, hard shadows ----------
+   :root[data-look] outweighs index.html's dark-scheme :root rule, so Candy stays light. */
+:root[data-look="candy"] {
+  --bg: #fcfaff; --panel: #ffffff; --ink: #2f2a3d; --muted: #6c5f76; --line: #2a1f33;
+  --accent: #9474db; --accent-ink: #ffffff; --ok: #1d7a55; --warn: #9a5b00; --err: #c62828;
+  --canvas: #fffdf9; --field: #ffffff;
+  /* lavender first, with soft happy pops: peach (pink), mint, lavender (hero), lilac, butter (orange), periwinkle (sky) */
+  --pink: #ffe0d6; --mint: #d5f2e4; --lemon: #ebe2ff; --lilac: #e0d3fb; --orange: #fff1c7; --sky: #dbe6ff;
+  --marker: #c8b2f6;
+  --pop: 3px solid var(--ink); --shadow: 5px 5px 0 var(--ink);
+  --display: "Cooper Black", "Recoleta", "Fraunces", "Iowan Old Style", Georgia, serif;
+  color-scheme: light;
+}
+html[data-look="candy"] body { background: var(--bg); color: var(--ink); overflow-x: hidden; }
+html[data-look="candy"] header,
+html[data-look="candy"] #hero,
+html[data-look="candy"] #stepper,
+html[data-look="candy"] main,
+html[data-look="candy"] #about,
+html[data-look="candy"] footer,
+html[data-look="candy"] .credit { max-width: 1280px; margin-left: auto; margin-right: auto; }
+
+/* header: a small logo line; the hero says what the site does */
+html[data-look="candy"] header { padding-top: 16px; align-items: center; }
+html[data-look="candy"] header h1 { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+html[data-look="candy"] header h1::after { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--accent); margin-left: 4px; }
+html[data-look="candy"] header > p, html[data-look="candy"] header .accepts { display: none; }
+html[data-look="candy"] header .legend { color: var(--ink); font-weight: 700; text-decoration: none; border-bottom: 3px solid var(--pink); }
+html[data-look="candy"] header .legend:hover { border-color: var(--accent); }
+html[data-look="candy"] .lookSwitch { border: 2px solid var(--ink); box-shadow: 2px 2px 0 var(--ink); }
+
+/* the hero: copy on the left, the same flower sewn in three hoops on the right */
+html[data-look="candy"] #hero { display: grid; grid-template-columns: 1.1fr 1fr; gap: 20px; align-items: center; position: relative;
+  overflow: hidden; margin-top: 10px; padding: 40px 44px; border: var(--pop); border-radius: 32px; box-shadow: 8px 8px 0 var(--ink);
+  background: radial-gradient(circle at 1px 1px, rgba(42,31,51,.13) 1.5px, transparent 0) 0 0 / 22px 22px, var(--lemon); }
+#hero::before, #hero::after { content: ""; position: absolute; border-radius: 50%; z-index: 0; }
+#hero::before { width: 440px; height: 440px; right: -80px; top: -130px; background: var(--pink); }
+#hero::after { width: 260px; height: 260px; right: 330px; bottom: -160px; background: var(--mint); }
+#hero > * { position: relative; z-index: 1; }
+#hero .kicker { display: inline-block; margin: 0 0 16px; padding: 5px 12px; border: 2px solid var(--ink); border-radius: 99px;
+  background: #fff; font-size: 13px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; transform: rotate(-2deg); }
+#hero .headline { margin: 0; font-family: var(--display); font-weight: 800; font-size: clamp(42px, 6vw, 80px); line-height: .98; letter-spacing: -0.035em; }
+#hero mark { color: inherit; white-space: nowrap; padding: 0 .06em;
+  background: linear-gradient(transparent 58%, var(--marker) 58%, var(--marker) 92%, transparent 92%); }
+#hero .sub { max-width: 470px; margin: 18px 0 24px; font-size: 19px; font-weight: 500; line-height: 1.45; }
+#hero .cta { display: flex; gap: 12px; flex-wrap: wrap; }
+#hero .btn { display: inline-block; padding: 13px 22px; border: var(--pop); border-radius: 16px; box-shadow: var(--shadow);
+  font-size: 17px; font-weight: 800; text-decoration: none; color: var(--ink); background: #fff; transition: transform .1s, box-shadow .1s; }
+#hero .btn.primary { background: var(--accent); color: #fff; width: auto; margin: 0; }
+#hero .btn:hover { transform: translate(-1px, -1px); box-shadow: 6px 6px 0 var(--ink); }
+#hero .btn:active { transform: translate(5px, 5px); box-shadow: 0 0 0 var(--ink); }
+#hero .formats { margin: 18px 0 0; font-size: 14px; font-weight: 600; color: var(--ink); opacity: .85; }
+#hero .formats b { display: inline-block; padding: 0 7px; border: 2px solid var(--ink); border-radius: 7px; background: #fff; font-size: 12.5px; }
+
+#hero .hoops { position: relative; height: 400px; }
+.hoopcard { position: absolute; width: 56%; padding: 0; border: 0; background: none; cursor: pointer;
+  transition: transform .25s cubic-bezier(.3,1.6,.5,1); }
+/* a machine embroidery hoop: a rounded rectangle of light plastic, the arm bracket on one side */
+.hoopcard .ring { display: block; aspect-ratio: 221 / 240; border-radius: 22px; overflow: hidden; background: #fffdf9;
+  border: 11px solid #eeecf2; outline: 3px solid var(--ink); box-shadow: 0 0 0 3px var(--ink) inset, 7px 8px 0 4px var(--ink); }
+.hoopcard::before { content: ""; position: absolute; left: -15px; top: 34%; width: 16px; height: 32%; z-index: 2;
+  border: 3px solid var(--ink); border-right: 0; border-radius: 8px 0 0 8px; background: #d9d6e0; }
+.hoopcard img { display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(1.1); }
+.hoopcard .tag { position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%) rotate(-3deg); white-space: nowrap;
+  padding: 4px 12px; border: 2px solid var(--ink); border-radius: 99px; background: #fff; box-shadow: 2px 2px 0 var(--ink);
+  font-size: 14px; font-weight: 800; color: var(--ink); }
+.hoopcard.h-a { left: 4%; top: 4px; transform: rotate(-8deg); z-index: 1; width: 44%; }
+.hoopcard.h-a .tag { background: var(--sky); }
+.hoopcard.h-b { right: 2%; top: 0; transform: rotate(7deg); z-index: 1; width: 44%; }
+.hoopcard.h-b .tag { background: var(--mint); }
+.hoopcard.h-c { left: 28%; top: 80px; transform: rotate(-2deg); z-index: 2; width: 46%; }
+.hoopcard.h-c .tag { background: var(--pink); }
+.hoopcard:hover, .hoopcard:focus-visible { transform: rotate(0) scale(1.06); z-index: 4; }
+#hero .sticker { position: absolute; z-index: 5; display: grid; place-content: center; width: 92px; height: 92px; border-radius: 50%;
+  border: var(--pop); box-shadow: 3px 3px 0 var(--ink); text-align: center; font-weight: 800; font-size: 13px; line-height: 1.05;
+  text-transform: uppercase; pointer-events: none; }
+#hero .sticker b { font-family: var(--display); font-size: 26px; letter-spacing: -0.03em; }
+#hero .s-fmt { right: 2%; bottom: 10px; background: var(--accent); color: #fff; transform: rotate(12deg); animation: bob 3.2s ease-in-out infinite; }
+#hero .s-jumps { left: -1%; bottom: 40px; background: var(--mint); font-size: 16px; transform: rotate(-12deg); animation: bob 3.2s ease-in-out -1.6s infinite; }
+@keyframes bob { 50% { translate: 0 -6px; } }
+
+/* the stitch ticker */
+html[data-look="candy"] .ticker { display: block; width: 100vw; margin: 30px 0 6px calc(50% - 50vw); overflow: hidden;
+  background: var(--ink); color: #fff; border-block: var(--pop); transform: rotate(-1.2deg); }
+.ticker-run { display: flex; width: max-content; gap: 24px; align-items: center; padding: 12px 0; animation: tick 45s linear infinite; }
+.ticker span { font-family: var(--display); font-weight: 800; font-size: 24px; white-space: nowrap; }
+.ticker span:nth-of-type(4n+1) { color: var(--pink); } .ticker span:nth-of-type(4n+2) { color: var(--lemon); }
+.ticker span:nth-of-type(4n+3) { color: var(--mint); } .ticker span:nth-of-type(4n) { color: var(--sky); }
+.ticker i { font-style: normal; color: var(--accent); font-size: 17px; }
+@keyframes tick { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .ticker-run, #hero .sticker { animation: none; } }
+
+/* the three steps as sticker chips */
+html[data-look="candy"] #stepper { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;
+  list-style: none; padding: 22px 24px 4px; margin-top: 0; margin-bottom: 0; }
+html[data-look="candy"] #stepper a { border: var(--pop); border-radius: 18px; box-shadow: 4px 4px 0 var(--ink); background: #fff; }
+html[data-look="candy"] #stepper a:hover { border-color: var(--ink); transform: translate(-1px, -1px); }
+html[data-look="candy"] #stepper .num { border: 2px solid var(--ink); color: var(--ink); background: var(--lemon); }
+html[data-look="candy"] #stepper li:nth-child(2) .num { background: var(--mint); }
+html[data-look="candy"] #stepper li:nth-child(3) .num { background: var(--sky); }
+html[data-look="candy"] #stepper li.done .num { background: var(--accent); border-color: var(--ink); }
+html[data-look="candy"] #stepper li.now a { background: var(--accent); border-color: var(--ink); }
+html[data-look="candy"] #stepper li.now .num { background: #fff; border-color: var(--ink); color: var(--ink); }
+html[data-look="candy"] #stepper li.now small { color: #ece3ff; }
+
+/* panels: sticker cards */
+html[data-look="candy"] main { padding-top: 22px; gap: 22px; }
+@media (min-width: 901px) { html[data-look="candy"] main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px; } }
+html[data-look="candy"] .panel { border: var(--pop); border-radius: 24px; box-shadow: 6px 6px 0 var(--ink); padding: 20px; }
+html[data-look="candy"] .panel + .panel { margin-top: 22px; }
+html[data-look="candy"] .panel > h2,
+html[data-look="candy"] #about h2 { position: relative; z-index: 0; display: inline-block; font-family: var(--display); font-size: 26px;
+  font-weight: 800; text-transform: none; letter-spacing: -0.02em; color: var(--ink); margin-bottom: 14px; }
+html[data-look="candy"] .panel > h2::after,
+html[data-look="candy"] #about h2::after { content: ""; position: absolute; left: -4px; right: -4px; bottom: 3px; height: 11px;
+  z-index: -1; border-radius: 6px; background: var(--pink); }
+html[data-look="candy"] #pStyle > h2::after { background: var(--mint); }
+html[data-look="candy"] #pResult > h2::after { background: var(--sky); }
+html[data-look="candy"] #about h2:nth-of-type(2)::after { background: var(--lemon); }
+html[data-look="candy"] #about h2:nth-of-type(3)::after { background: var(--lilac); }
+html[data-look="candy"] #about h2:nth-of-type(4)::after { background: var(--orange); }
+html[data-look="candy"] details { border-top: 2px dashed var(--ink); }
+html[data-look="candy"] .parts th, html[data-look="candy"] .parts td { border-bottom-color: #eadfe6; }
+
+/* buttons and fields */
+html[data-look="candy"] button { border: 2px solid var(--ink); border-radius: 12px; font-weight: 600; }
+html[data-look="candy"] button.small { border-radius: 99px; padding: 5px 12px; box-shadow: 2px 2px 0 var(--ink); }
+html[data-look="candy"] button.small:hover:not(:disabled) { background: var(--lemon); }
+html[data-look="candy"] button.primary,
+html[data-look="candy"] .dl button.go { border: var(--pop); border-radius: 16px; box-shadow: var(--shadow); font-weight: 800;
+  transition: transform .1s, box-shadow .1s; }
+html[data-look="candy"] button.primary { padding: 14px; font-size: 18px; }
+html[data-look="candy"] .dl button.go { background: var(--accent); border-color: var(--ink); padding: 12px 20px; }
+html[data-look="candy"] button.primary:hover:not(:disabled),
+html[data-look="candy"] .dl button.go:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 6px 6px 0 var(--ink); }
+html[data-look="candy"] button.primary:active:not(:disabled),
+html[data-look="candy"] .dl button.go:active:not(:disabled) { transform: translate(5px, 5px); box-shadow: 0 0 0 var(--ink); }
+html[data-look="candy"] button:disabled { box-shadow: none; }
+html[data-look="candy"] input[type=number], html[data-look="candy"] input[type=text], html[data-look="candy"] select,
+html[data-look="candy"] #textPanel textarea { border: 2px solid var(--ink); border-radius: 10px; }
+html[data-look="candy"] #textPanel { border: 2px dashed var(--ink); border-radius: 16px; }
+html[data-look="candy"] #drop { border: 3px dashed var(--ink); border-radius: 18px; padding: 32px 14px;
+  background: radial-gradient(circle at 1px 1px, rgba(42,31,51,.1) 1.5px, transparent 0) 0 0 / 18px 18px, var(--lilac); color: var(--ink); }
+html[data-look="candy"] #drop strong { font-family: var(--display); font-size: 21px; font-weight: 800; }
+html[data-look="candy"] #drop.over { background: var(--mint); border-color: var(--accent); }
+html[data-look="candy"] #thumb { border: 2px solid var(--ink); border-radius: 14px; }
+
+/* the styles as sticker cards */
+html[data-look="candy"] #styles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+html[data-look="candy"] #styles:has(.pic) { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 14px; }
+html[data-look="candy"] #styles button { padding: 12px 14px; border-radius: 16px; background: #fff; box-shadow: 3px 3px 0 var(--ink);
+  transition: transform .18s cubic-bezier(.3,1.6,.5,1), box-shadow .18s; }
+html[data-look="candy"] #styles button.pic { padding: 0; border-width: 3px; border-color: var(--ink); }
+html[data-look="candy"] #styles button.pic span { padding: 8px 9px 10px; font-size: 13.5px; font-weight: 700; text-align: left; border-top: 2px solid var(--ink); }
+html[data-look="candy"] #styles button:hover { transform: translate(-1px, -3px) rotate(-1deg); box-shadow: 5px 6px 0 var(--ink); }
+html[data-look="candy"] #styles button:nth-child(even):hover { transform: translate(-1px, -3px) rotate(1deg); }
+html[data-look="candy"] #styles button[aria-checked=true] { background: var(--lemon); color: var(--ink); border-color: var(--ink); }
+html[data-look="candy"] #styles button.pic[aria-checked=true] { box-shadow: 0 0 0 3px var(--accent), 5px 5px 0 3px var(--ink); }
+html[data-look="candy"] #styles button.pic[aria-checked=true] span { background: var(--accent); color: #fff; }
+
+/* the picture and the result */
+html[data-look="candy"] #stage { border: var(--pop); border-radius: 18px; }
+html[data-look="candy"] .tabs button[aria-pressed=true],
+html[data-look="candy"] #thumbLayers button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
+html[data-look="candy"] .spin { border-top-color: var(--accent); }
+html[data-look="candy"] .stat { border: 2px solid var(--ink); border-radius: 16px; box-shadow: 3px 3px 0 var(--ink); background: var(--mint); }
+html[data-look="candy"] .stat:nth-child(4n+2) { background: var(--lemon); }
+html[data-look="candy"] .stat:nth-child(4n+3) { background: var(--sky); }
+html[data-look="candy"] .stat:nth-child(4n) { background: var(--pink); }
+html[data-look="candy"] .stat span { color: var(--ink); opacity: .75; }
+html[data-look="candy"] .msgs li { border-width: 2px; border-radius: 12px; }
+html[data-look="candy"] #allGrid button, html[data-look="candy"] #varGrid button { border: var(--pop); border-radius: 16px; box-shadow: 3px 3px 0 var(--ink); }
+html[data-look="candy"] #allGrid button.on, html[data-look="candy"] #varGrid button.on { box-shadow: 0 0 0 3px var(--accent), 4px 4px 0 3px var(--ink); }
+html[data-look="candy"] #about a, html[data-look="candy"] .credit a { color: var(--ink); font-weight: 700; text-decoration-color: var(--accent); text-decoration-thickness: 3px; }
+
+@media (max-width: 900px) {
+  html[data-look="candy"] #hero { grid-template-columns: minmax(0, 1fr); text-align: center; padding: 28px 18px 26px; margin: 8px 16px 0;
+    border-radius: 26px; box-shadow: 5px 5px 0 var(--ink); }
+  #hero::before { width: 300px; height: 300px; right: -130px; top: auto; bottom: 30px; }
+  #hero .headline { font-size: clamp(40px, 11.5vw, 64px); }
+  #hero mark { white-space: normal; }
+  #hero .sub { margin: 14px auto 20px; font-size: 17px; }
+  #hero .cta { justify-content: center; }
+  #hero .hoops { height: 290px; max-width: 380px; width: 100%; margin: 10px auto 0; }
+  .hoopcard .ring { border-width: 7px; border-radius: 16px; }
+  .hoopcard::before { left: -11px; width: 12px; }
+  .hoopcard .tag { font-size: 12px; }
+  #hero .sticker { width: 72px; height: 72px; font-size: 11px; } #hero .sticker b { font-size: 20px; } #hero .s-jumps { font-size: 13px; }
+  .ticker span { font-size: 19px; }
+  html[data-look="candy"] #stepper { padding: 16px 16px 0; gap: 8px; }
+  html[data-look="candy"] .panel { padding: 16px; border-radius: 20px; box-shadow: 4px 4px 0 var(--ink); }
+}
+html[data-look="candy"] .hoopcard { border: 0; border-radius: 0; box-shadow: none; }
+html[data-look="candy"] .lookSwitch button { border: 0; box-shadow: none; }
+/* the back hoops show their name beside the front one, not under it */
+.hoopcard.h-a .tag { left: 2%; bottom: 30%; transform: rotate(-10deg); }
+.hoopcard.h-b .tag { left: auto; right: -4%; bottom: 30%; transform: rotate(8deg); }
+@media (max-width: 900px) { .hoopcard.h-a .tag, .hoopcard.h-b .tag { top: -10px; bottom: auto; } .hoopcard.h-a .tag { left: 0; } .hoopcard.h-b .tag { right: 0; } }

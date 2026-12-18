@@ -1,8 +1,8 @@
-# SVG to PES embroidery converter (free, online)
+# SVG to PES embroidery converter (online)
 
 Convert SVG line art into a PES embroidery file for Brother and Baby Lock machines: running-stitch outlines with no jumps, plus line styles, fills, hand-style colour fill, machine cross-stitch, crewel, à la Jacobean (every part of the drawing in its own filling stitch) and lace with pearl borders. Hand cross-stitch charts from Pattern Maker (`.xsd`) are turned into machine cross-stitch too, or into satin and tatami, or stem stitch with a light fill. The website also opens ready PES files to look at them: embroidery and route preview, size, stitches, threads with their names, colour changes, trims and jumps. After a conversion (or on an opened PES) tap a thread colour above the result to pick another one: the preview and the file to download change at once, with no new conversion; with a thread brand the nearest thread of that brand is used. The choices are kept when the same drawing is converted again with other settings.
 
-**Use it online, no install:** https://elenaku.github.io/svg2pes/ (free, runs entirely in your browser, works on a phone too; your files are never uploaded).
+**Use it online, no install:** https://elenaku.github.io/svg2pes/ (runs entirely in your browser, works on a phone too; your files are never uploaded).
 
 **Stitch legend:** https://elenaku.github.io/svg2pes/legend.html shows every stitch the converter can sew (line styles, fills, hand-stitch looks, Jacobean fillings, lace, cross stitch), each on a small sample sewn by the converter. `python legend.py out_folder` makes the same page locally; the site build makes it at every deploy.
 
