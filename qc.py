@@ -37,6 +37,18 @@ def hoop_field(hoop):
     return w, h
 
 
+def stitch_limit(stitches, hoop):
+    """the stitch limit for a hoop: the limit is set for the 4x4 hoop (100 x 100 mm field) and grows with the
+    field's area, so a 5x7 or 6x8 design that fills its hoop is not sent to review for its size alone"""
+    if not hoop:
+        return stitches
+    try:
+        w, h = hoop_field(hoop)
+    except ValueError:
+        return stitches
+    return int(round(stitches * max(1.0, w * h / 10000.0), -2))
+
+
 def _runs(pattern):
     """[(thread index, [(x, y) mm, ...]), ...]: the runs of needle points between jumps / trims"""
     runs, cur, col = [], [], 0
@@ -204,8 +216,9 @@ def check(numbers, limits=None, hoop=None):
         w, h = numbers.get('width', 0), numbers.get('height', 0)
         if not ((w <= fw and h <= fh) or (h <= fw and w <= fh)):
             bad.append(f"{w:g} x {h:g} mm does not fit the {hoop} hoop ({fw:g} x {fh:g} mm)")
-    if numbers['stitches'] > lim['stitches']:
-        bad.append(f"{numbers['stitches']} stitches > {lim['stitches']}")
+    most = stitch_limit(lim['stitches'], hoop)
+    if numbers['stitches'] > most:
+        bad.append(f"{numbers['stitches']} stitches > {most}")
     if numbers['colors'] > lim['colors']:
         bad.append(f"{numbers['colors']} colours > {lim['colors']}")
     if numbers['trims'] > lim['trims']:

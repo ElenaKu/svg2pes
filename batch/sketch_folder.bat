@@ -3,7 +3,7 @@ rem Makes files from every SVG in a folder in the Sketch styles "soft tatami" an
 rem (sketch-tatami, sketch-crosshatch), 5 thread colours, hoop 4x4, every format,
 rem and checks each design: the ones within the limits go into drawing\ready\<FORMAT>,
 rem the others into drawing\review\<FORMAT>; qc.csv in the folder lists the numbers and why.
-rem Limits: 13000 stitches, 8 colours, 20 trims, no stitch shorter than 0.8 mm.
+rem Limits: 13000 stitches in 4x4 (more in bigger hoops: 5x7 30400, 6x8 39000), 8 colours, 20 trims, no stitch shorter than 0.8 mm.
 rem
 rem Usage:
 rem   sketch_folder.bat                       - the folder the bat is run from

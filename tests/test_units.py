@@ -1442,3 +1442,6 @@ def test_batch_6x8_hoop_and_bad_hoop_names():
         with pytest.raises(SystemExit):
             cross_batch.check_hoop(bad)
     assert view_results.good_limits('100x100')['stitches'] < view_results.good_limits('6x8')['stitches'] < 50000
+    assert [qc.stitch_limit(13000, h) for h in (None, '4x4', '5x7', '6x8')] == [13000, 13000, 30400, 39000]
+    m = dict(stitches=20000, colors=5, trims=3, min_stitch=1.0, short=0, width=140, height=190)
+    assert qc.check(m, hoop='6x8') == [] and any('stitches' in b for b in qc.check(dict(m, width=90, height=90), hoop='4x4'))

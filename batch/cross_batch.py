@@ -11,7 +11,7 @@ For drawing.svg the results go into FOLDER/drawing/, one subfolder per format:
     drawing/preview/drawing_cross_4col_5x7.png
 --sale: only the styles for sale files (sketch, sketch-tatami, sketch-crosshatch, cross-sale, cross-sale-outline, cross-sale-half), 5 colours
 and the 4x4 hoop unless given, and every design is checked (qc.py): one that keeps the limits
-(13000 stitches, 8 colours, 20 trims, no stitch under 0.8 mm) goes into drawing/ready/<FORMAT>/,
+(13000 stitches in 4x4, more in bigger hoops, 8 colours, 20 trims, no stitch under 0.8 mm) goes into drawing/ready/<FORMAT>/,
 one that does not into drawing/review/<FORMAT>/; FOLDER/qc.csv lists every design with its
 numbers and why it is in review. --qc / --no-qc turn the check on or off for any batch.
 "Lines of crosses" (cross-lines) is sewn in one colour, so it is made once per hoop.
@@ -286,7 +286,7 @@ def main():
     ap.add_argument('--qc', action=argparse.BooleanOptionalAction, default=None,
                     help='check every design (qc.py) and put it into <design>/ready/ or <design>/review/, '
                          'with FOLDER/qc.csv (default: on with --sale, off without)')
-    ap.add_argument('--qc-stitches', type=int, default=qc.LIMITS['stitches'], help='QC: most stitches (default 13000)')
+    ap.add_argument('--qc-stitches', type=int, default=qc.LIMITS['stitches'], help='QC: most stitches in the 4x4 hoop; bigger hoops get more by field area (default 13000: 5x7 30400, 6x8 39000)')
     ap.add_argument('--qc-colors', type=int, default=qc.LIMITS['colors'], help='QC: most thread colours (default 8)')
     ap.add_argument('--qc-trims', type=int, default=qc.LIMITS['trims'], help='QC: most trims (default 20)')
     ap.add_argument('--qc-min-stitch', type=float, default=qc.LIMITS['min_stitch'],

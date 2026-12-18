@@ -267,17 +267,11 @@ def pes_stats(path):
 
 def good_limits(hoop):
     """what a likely-good file keeps: qc.py's sale limits with at most MAX_TRIMS trims; the stitch
-    limit (13000 for a 4x4 hoop) grows with the hoop's area"""
+    limit (13000 for a 4x4 hoop) grows with the hoop's field area, as in the batch check (qc.stitch_limit)"""
     sys.path.insert(0, ROOT)
     import qc
     lim = dict(qc.LIMITS, trims=MAX_TRIMS)
-    try:
-        w, h = (float(x) for x in hoop.split('x'))
-        if max(w, h) > 20:             # a sewing field in mm (150x200), not a hoop in inches
-            w, h = w / 25.4, h / 25.4
-        lim['stitches'] = int(round(lim['stitches'] * max(1.0, w * h / 16.0), -2))
-    except (ValueError, AttributeError):
-        pass
+    lim['stitches'] = qc.stitch_limit(lim['stitches'], hoop)
     return lim
 
 

@@ -858,7 +858,7 @@ hoop, 2.5 mm free on every side.
 5 colours for the 4x4 hoop (other colours: `sale_folder.bat "D:\my svgs" 4 6`) and checks every
 design: one within the limits goes into `drawing\ready\<FORMAT>\`, one that is not into
 `drawing\review\<FORMAT>\`; previews stay in `drawing\preview\`. `qc.csv` in the folder lists
-every design with its numbers and the reason it is in review. Limits: `--qc-stitches 13000
+every design with its numbers and the reason it is in review. Limits: `--qc-stitches 13000` (the 4x4 hoop; bigger hoops get more by field area) `
 --qc-colors 8 --qc-trims 20 --qc-min-stitch 0.8`; `--qc` adds the check to any batch.
 `--styles` keeps only some styles. The check also tests the size against the hoop, the longest
 stitch, needle holes hit more than 8 times (`--qc-needle-hits`) and, for crosses, crosses off the
