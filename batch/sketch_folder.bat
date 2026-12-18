@@ -24,7 +24,7 @@ set "STYLES=sketch-tatami sketch-crosshatch"
 rem thread brand written into the files (numbers and names): madeira-polyneon, madeira-rayon,
 rem floriani, brother, isacord, dmc, or design (exact design colours, no thread numbers)
 set "THREADS=madeira-polyneon"
-rem conversions at the same time: 0 = one per processor core
+rem conversions at the same time: 0 = one per processor core, fewer if the free memory holds fewer
 set "JOBS=0"
 rem designs already made by an earlier run: ask = ask each time, yes = make them again
 rem and overwrite the files, no = skip them (only the missing ones are made)
