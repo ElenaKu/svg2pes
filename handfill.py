@@ -66,7 +66,8 @@ MAX_UNDER_TRAVEL = 8.0    # --travel-under short: mm of travel under one outline
 # options added to the svg2pes parser (dest names); the web UI shows them only in this mode
 OPTION_DESTS = ('fills_layer', 'colors', 'hand_style', 'angle', 'spacing', 'hand_stitch',
                 'jitter', 'min_area', 'grow', 'max_connect', 'hidden_travel', 'seed', 'outline_color', 'outline_match',
-                'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset', 'under_lines', 'travel_under')
+                'base', 'base_tone', 'base_angle', 'base_spacing', 'base_inset', 'under_lines', 'travel_under',
+                'crosshatch_area', 'crosshatch_width', 'crosshatch_spacing')
 
 
 def add_arguments(ap):
@@ -130,6 +131,17 @@ def add_arguments(ap):
     g.add_argument('--base-inset', type=float, default=0.3,
                    help='the base stays this far inside the edge of each colour, mm, so the hand stitches '
                         'on top cover its border (default 0.3)')
+    g.add_argument('--crosshatch-area', type=float, default=0.0, metavar='PCT',
+                   help='mixed fill: a piece of one colour whose wide part (wider than --crosshatch-width) '
+                        'covers at least this share of the design, percent of its width x height, is '
+                        'cross-hatched (rows at +45 and -45 degrees, --crosshatch-spacing apart, no base); the '
+                        'other pieces (flowers, leaves, vines) keep --angle, --spacing and --base. Shares, so a '
+                        'bigger hoop splits the design the same way. 0 = off (default 0)')
+    g.add_argument('--crosshatch-width', type=float, default=5.0, metavar='PCT',
+                   help='with --crosshatch-area: what counts as the wide part of a piece, percent of the '
+                        "design's long side (default 5: 5 mm in a 4x4 hoop)")
+    g.add_argument('--crosshatch-spacing', type=float, default=1.1, metavar='MM',
+                   help='with --crosshatch-area: distance between the cross-hatching rows, mm (default 1.1)')
     return ap
 
 
@@ -1073,6 +1085,22 @@ def fill_white_inside(cl, palette, under, ppmm, min_area):
     return cl, palette
 
 
+def big_pieces(m, min_area, min_width, ppmm):
+    """the big colour areas of a mixed fill: the pieces of mask m (8-connected) whose wide part (what
+    is left after an opening with a disc of min_width mm) covers at least min_area mm2. Long thin
+    vines and clusters of small leaves or petals have hardly any wide part, however big they are."""
+    import cv2
+    lab, n = ndi.label(m, structure=np.ones((3, 3)))
+    if not n:
+        return np.zeros_like(m)
+    r = max(1, int(round(min_width / 2 * ppmm)))
+    ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    wide = cv2.morphologyEx(np.pad(m, r).astype(np.uint8), cv2.MORPH_OPEN, ker)[r:-r, r:-r] > 0
+    idx = np.arange(1, n + 1)
+    core = ndi.sum(wide, lab, idx) / ppmm ** 2
+    return np.isin(lab, idx[core >= min_area])
+
+
 def build(args):
     st = STYLES[args.hand_style]
     spacing = args.spacing or st['spacing']
@@ -1122,6 +1150,7 @@ def build(args):
     filled = (cl >= 0).astype(np.uint8)
     gap = (cv2.morphologyEx(np.pad(filled, r), cv2.MORPH_CLOSE, ker)[r:-r, r:-r] > 0) & (cl < 0)
     base = getattr(args, 'base', 'none') or 'none'
+    b_tone = 0.0
     if base != 'none':
         bst = BASES[base]
         b_spacing = getattr(args, 'base_spacing', None) or bst['spacing']
@@ -1134,6 +1163,19 @@ def build(args):
         stats.update(base=base, base_spacing=b_spacing, base_angle=b_angle, base_mm=0.0,
                      base_tone=getattr(args, 'base_tone', 'same') or 'same')
     state = dict(pos=pos, first_block=True, prev=None)
+    # mixed fill: the big pieces of a colour cross-hatched, the small ones (flowers, leaves) as above
+    x_area = max(0.0, float(getattr(args, 'crosshatch_area', 0.0) or 0.0))
+    if x_area > 0:
+        x_spacing = float(getattr(args, 'crosshatch_spacing', 1.1) or 1.1)
+        if x_spacing < 0.2:
+            raise SystemExit('crosshatch spacing must be >= 0.2 mm')
+        # the limits are shares of the design, so a design for a bigger hoop splits the same way
+        x_width = max(0.0, float(getattr(args, 'crosshatch_width', 5.0) or 0.0)) / 100 * max(w_mm, h_mm)
+        x_area = x_area / 100 * w_mm * h_mm
+        fr_x1 = Frame(45.0, cl.shape, ppmm)
+        fr_x2 = Frame(-45.0, cl.shape, ppmm)
+        stats.update(crosshatch_area=x_area, crosshatch_spacing=x_spacing, crosshatch_pieces=0,
+                     crosshatch_mm2=0.0)
 
     def emit_block(runs, col, name, area, later_set, kind=None):
         """one thread colour: runs (lists of (x, y, kind)) joined by lock + trim + jump"""
@@ -1225,7 +1267,16 @@ def build(args):
         col = tuple(int(v) for v in palette[c])
         area = float(m.sum()) / ppmm ** 2
         base_runs = []
-        if base != 'none':
+        m_x = None
+        if x_area > 0:
+            m_x = big_pieces(m, x_area, x_width, ppmm)
+            if m_x.any():
+                m = m & ~m_x
+                stats['crosshatch_pieces'] += int(ndi.label(m_x, structure=np.ones((3, 3)))[1])
+                stats['crosshatch_mm2'] += float(m_x.sum()) / ppmm ** 2
+            else:
+                m_x = None
+        if base != 'none' and m.any():
             bm = m
             if b_inset > 0:
                 bm = ndi.distance_transform_edt(np.pad(m, 1))[1:-1, 1:-1] > b_inset * ppmm
@@ -1241,7 +1292,20 @@ def build(args):
                 base_runs = hatch_color(bm, fr_base, b_spacing, bst['stitch'], 0.12, args.max_connect, rng,
                                         btc)
                 base_runs = [[(x, y, 'base' if k == 'run' else k) for x, y, k in r] for r in base_runs if len(r) >= 2]
-        runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng, tcost, fluffy=True, reach=reach)
+        runs = hatch_color(m, fr, spacing, L, jitter, args.max_connect, rng, tcost, fluffy=True, reach=reach) \
+            if m.any() else []
+        if m_x is not None:
+            # cross-hatching: the -45 rows go first, like a base, then the +45 rows on top
+            xtc = np.full(cl.shape, np.inf) if tcost is None else tcost.copy()
+            xtc[m_x] = 1.5
+            # inset like a base, so the +45 rows on top cover its border
+            mx_in = ndi.distance_transform_edt(np.pad(m_x, 1))[1:-1, 1:-1] > 0.3 * ppmm
+            lower = hatch_color(mx_in, fr_x2, x_spacing, BASES['light']['stitch'], 0.12, args.max_connect, rng,
+                                xtc) if mx_in.any() else []
+            base_runs += [[(x, y, 'base' if k == 'run' else k) for x, y, k in r] for r in lower if len(r) >= 2]
+            runs += hatch_color(m_x, fr_x1, x_spacing, L, jitter, args.max_connect, rng, tcost, fluffy=True,
+                                reach=reach)
+            m = m | m_x
         runs = [r for r in runs if len(r) >= 2]
         if not runs and not base_runs:
             continue

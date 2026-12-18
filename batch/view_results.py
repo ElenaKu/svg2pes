@@ -52,7 +52,7 @@ FABRICS = ['light', 'dark']
 QC_PLACES = ('ready', 'review')
 STYLE_NAMES = {'cross': 'Cross-stitch', 'cross-big': 'Big crosses', 'cross-small': 'Small crosses',
                'cross-outline': 'With outline', 'cross-lines': 'Lines of crosses',
-               'cross-sale': 'For sale', 'cross-sale-outline': 'For sale, outline', 'cross-sale-half': 'For sale, half crosses', 'sketch': 'Sketch', 'sketch-tatami': 'Sketch, soft tatami', 'sketch-crosshatch': 'Sketch, cross-hatching',
+               'cross-sale': 'For sale', 'cross-sale-outline': 'For sale, outline', 'cross-sale-half': 'For sale, half crosses', 'sketch': 'Sketch', 'sketch-tatami': 'Sketch, soft tatami', 'sketch-crosshatch': 'Sketch, cross-hatching', 'sketch-mixed': 'Sketch, cross-hatching + tatami',
                'botanical-sketch': 'Botanical sketch'}
 TAG_RE = re.compile(r'^(?P<name>.+)_(?P<style>cross(?:-[a-z]+)*|sketch(?:-[a-z]+)*|botanical-sketch)(?:_(?P<colors>\d+)col)?(?:_(?P<shades>blend|nearest))?(?:_(?P<fabric>dark|fab[0-9a-f]{6}))?_(?P<hoop>\d+x\d+)$')
 
@@ -431,7 +431,7 @@ def variant_options(spec):
     argv = [spec['svg'], '--style', spec['style'], '--fabric', spec['fabric'], '--threads', spec['threads']]
     if spec.get('colors'):
         argv += ['--colors', str(spec['colors'])]
-        if spec.get('shades') and spec['style'] not in ('sketch', 'sketch-tatami', 'sketch-crosshatch', 'cross-sale',
+        if spec.get('shades') and spec['style'] not in ('sketch', 'sketch-tatami', 'sketch-crosshatch', 'sketch-mixed', 'cross-sale',
                                                         'cross-sale-outline', 'cross-sale-half'):
             argv += ['--shades', spec['shades']]
     args = svg2pes.parse_args(argv)

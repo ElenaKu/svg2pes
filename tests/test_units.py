@@ -750,7 +750,7 @@ def test_batch_files_carry_thread_numbers(tmp_path):
     assert err is None
     pat = pe.read(os.path.join(str(tmp_path), 'flower', 'PES', tag + '.pes'))
     assert all(t.catalog_number and t.brand == 'Madeira' for t in pat.threadlist)
-    for b in ('cross_folder', 'sale_folder', 'sketch_folder'):
+    for b in ('cross_folder', 'sale_folder', 'sketch_folder', 'sketch_mixed_folder'):
         with open(os.path.join(ROOT, 'batch', b + '.bat')) as f:
             assert '--threads %THREADS%' in f.read()
 
@@ -1239,7 +1239,7 @@ def test_batch_makes_dark_fabric_files(tmp_path):
     assert vs['flower_cross-sale_4col_4x4']['fabric'] == ''
     assert store.variant_info('flower', 'flower_cross-sale_4col_dark_4x4')['fabric'] == 'dark'
     assert cross_batch.check_fabric('1F2A44') == '#1f2a44' and cross_batch.fabric_tag('#1f2a44') == '_fab1f2a44'
-    for b in ('cross_folder', 'sale_folder', 'sketch_folder'):
+    for b in ('cross_folder', 'sale_folder', 'sketch_folder', 'sketch_mixed_folder'):
         with open(os.path.join(ROOT, 'batch', b + '.bat')) as f:
             t = f.read()
         assert 'set "FABRIC=light dark"' in t and '--fabric %FABRIC%' in t
@@ -1475,3 +1475,26 @@ def test_batch_out_of_memory_runs_again_one_at_a_time(tmp_path, monkeypatch, cap
     out = capsys.readouterr().out
     assert 'one at a time' in out and '[again 1/1] a_sketch-tatami_5col_6x8' in out
     assert '0 failed' in out and calls.count('a_sketch-tatami_5col_6x8') == 2
+
+
+def test_sketch_mixed_crosshatches_big_areas_only():
+    """--crosshatch-area (style sketch-mixed): a wide piece of one colour is cross-hatched (rows at
+    -45 like a base, then +45), a small piece and a long thin one keep the soft tatami"""
+    import numpy as np
+    import handfill
+    import presets
+    ppmm = 4
+    m = np.zeros((400, 400), bool)
+    m[20:220, 20:220] = True          # 50 x 50 mm block
+    m[300:320, 20:60] = True          # 5 x 10 mm petal
+    m[350:362, 20:380] = True         # 3 x 90 mm vine
+    big = handfill.big_pieces(m, 300.0, 5.0, ppmm)
+    assert big[100, 100] and not big[310, 30] and not big[355, 200]
+    assert presets.BY_ID['sketch-mixed']['options']['crosshatch_area'] > 0
+    svg = os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg')
+    import svg2pes
+    plain = svg2pes.convert(svg, mode='handfill', hand_style='hatch', colors=3, base='light', size=60)
+    mixed = svg2pes.convert(svg, mode='handfill', hand_style='hatch', colors=3, base='light', size=60,
+                            crosshatch_area=0.5)
+    assert mixed['stats']['crosshatch_pieces'] >= 1
+    assert mixed['stats']['crosshatch_mm2'] > 0 and 'crosshatch_pieces' not in plain['stats']
