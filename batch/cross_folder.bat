@@ -12,6 +12,7 @@ rem   cross_folder.bat "D:\my svgs" 3 4 6    - that folder, 3, 4 and 6 colours, 
 rem
 rem Change these lines if needed:
 set "SVG2PES_DIR=%~dp0.."
+rem hoops, each its own set of files: 4x4 5x7 6x8 6x10 8x8 8x12, or a sewing field in mm like 150x200
 set "HOOPS=4x4 5x7"
 rem colours without their own thread: merge (nearest thread, one thread per cross), blend (two threads mixed) or both
 set "SHADES=merge"

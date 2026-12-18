@@ -76,7 +76,7 @@ def add_arguments(ap):
     g = ap.add_argument_group('Creative Fabrica listing pack')
     g.add_argument('--cf-pack', metavar='HOOPS', default=None,
                    help='make a Creative Fabrica listing pack (ZIP) instead of one file: the design fitted to each '
-                        'of these hoops, comma separated (4x4,5x7,6x10,8x8,8x12 or fields in mm like 100x130), '
+                        'of these hoops, comma separated (4x4,5x7,6x8,6x10,8x8,8x12 or fields in mm like 100x130), '
                         'in every --cf-formats format, with 1200x800 preview images, a sewing information PDF '
                         'and the listing text')
     g.add_argument('--cf-formats', metavar='FORMATS', default=','.join(DEFAULT_FORMATS),

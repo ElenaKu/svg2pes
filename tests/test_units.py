@@ -1424,3 +1424,24 @@ def test_batch_overwrite_skips_designs_already_made(tmp_path):
                         '--overwrite', 'no'], capture_output=True, text=True)
     assert r.returncode == 0 and 'Nothing to make' in r.stdout
     assert not (tmp_path / 'flower' / 'PES' / (tag + '.pes')).exists()
+
+
+def test_batch_6x8_hoop_and_bad_hoop_names():
+    """6x8 is a known hoop (150 x 200 mm field), not a 6 x 8 mm field (every design of a 6x8 batch failed);
+    a hoop the converter cannot use stops the batch before it starts"""
+    import pytest
+    import hooping
+    import qc
+    sys.path.insert(0, os.path.join(ROOT, 'batch'))
+    import cross_batch
+    import view_results
+    assert hooping.parse_hoop('6x8') == qc.hoop_field('6x8') == (150.0, 200.0)
+    assert set(qc.HOOPS) == set(hooping.HOOPS) and all(qc.HOOPS[h] == hooping.HOOPS[h] for h in qc.HOOPS)
+    assert [cross_batch.check_hoop(h) for h in ('6x8', '5X7', 'auto', '150x200mm')] == ['6x8', '5x7', 'auto', '150x200']
+    for bad in ('7x9', '6x', 'big'):
+        with pytest.raises(SystemExit):
+            cross_batch.check_hoop(bad)
+    assert view_results.good_limits('100x100')['stitches'] < view_results.good_limits('6x8')['stitches'] < 50000
+    assert [qc.stitch_limit(13000, h) for h in (None, '4x4', '5x7', '6x8')] == [13000, 13000, 30400, 39000]
+    m = dict(stitches=20000, colors=5, trims=3, min_stitch=1.0, short=0, width=140, height=190)
+    assert qc.check(m, hoop='6x8') == [] and any('stitches' in b for b in qc.check(dict(m, width=90, height=90), hoop='4x4'))

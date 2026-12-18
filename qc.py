@@ -21,7 +21,8 @@ import pyembroidery as pe
 LIMITS = dict(stitches=13000, colors=8, trims=20, min_stitch=0.8, max_stitch=12.1, needle_hits=8,
               off_grid=0.0, two_colour=0.0)
 # standard hoops, sewing field in mm (as hooping.HOOPS; kept here so qc.py stays light)
-HOOPS = {'4x4': (100.0, 100.0), '5x7': (130.0, 180.0), '6x10': (160.0, 260.0), '8x8': (200.0, 200.0)}
+HOOPS = {'4x4': (100.0, 100.0), '5x7': (130.0, 180.0), '6x8': (150.0, 200.0), '6x10': (160.0, 260.0),
+         '8x8': (200.0, 200.0), '8x12': (200.0, 300.0)}
 
 TIE_STITCHES = 2    # stitches at each end of a run that tie the thread in / off
 GRID_TOL = 0.2      # mm: a cross whose middle is farther than this from the design's grid is off the grid
@@ -34,6 +35,18 @@ def hoop_field(hoop):
         return HOOPS[t]
     w, h = (float(v) for v in t.split('x'))
     return w, h
+
+
+def stitch_limit(stitches, hoop):
+    """the stitch limit for a hoop: the limit is set for the 4x4 hoop (100 x 100 mm field) and grows with the
+    field's area, so a 5x7 or 6x8 design that fills its hoop is not sent to review for its size alone"""
+    if not hoop:
+        return stitches
+    try:
+        w, h = hoop_field(hoop)
+    except ValueError:
+        return stitches
+    return int(round(stitches * max(1.0, w * h / 10000.0), -2))
 
 
 def _runs(pattern):
@@ -203,8 +216,9 @@ def check(numbers, limits=None, hoop=None):
         w, h = numbers.get('width', 0), numbers.get('height', 0)
         if not ((w <= fw and h <= fh) or (h <= fw and w <= fh)):
             bad.append(f"{w:g} x {h:g} mm does not fit the {hoop} hoop ({fw:g} x {fh:g} mm)")
-    if numbers['stitches'] > lim['stitches']:
-        bad.append(f"{numbers['stitches']} stitches > {lim['stitches']}")
+    most = stitch_limit(lim['stitches'], hoop)
+    if numbers['stitches'] > most:
+        bad.append(f"{numbers['stitches']} stitches > {most}")
     if numbers['colors'] > lim['colors']:
         bad.append(f"{numbers['colors']} colours > {lim['colors']}")
     if numbers['trims'] > lim['trims']:

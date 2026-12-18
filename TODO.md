@@ -196,3 +196,8 @@ P3 - validation
 - [x] Regression set: `batch/regress.py` / `regress_folder.bat` (6 designs, numbers compared with the last run).
 - [ ] Physical test (Elena): 2-3 designs on Aida 14 and on cotton with stabiliser; thread breaks, puckering,
       photos for the listing.
+- [x] 6x8 hoop in the batch bats (Elena 2026-12-18): `6x8` was not a known hoop, so `--fit-hoop 6x8` read it as a
+      6 x 8 mm field and every design failed. Now 6x8 = 150 x 200 mm field (hooping.py, qc.py, site CF pack, viewer);
+      `cross_batch.py` checks the hoops once before the run and stops with a clear message for an unknown one.
+- [x] Stitch limit of the sale check grows with the hoop field area (Elena 2026-12-18): 13000 in 4x4, 30400 in
+      5x7, 39000 in 6x8 (`qc.stitch_limit`, used by the batch check, `qc.py --hoop` and the viewer).

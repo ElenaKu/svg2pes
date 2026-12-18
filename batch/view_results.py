@@ -43,7 +43,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DELETED = '_deleted'
 CF_DIR = 'creative_fabrica'      # <drawing>/creative_fabrica/<variant>/: Creative Fabrica packs
-CF_HOOPS = ['4x4', '5x7', '6x10', '8x8']
+CF_HOOPS = ['4x4', '5x7', '6x8', '6x10', '8x8']
 PACK_JSON = 'pack.json'          # in a pack of several variants: which variants it holds
 CF_PARALLEL = max(1, (os.cpu_count() or 2) // 2)   # packs made at the same time; the rest wait
 MAX_TRIMS = 10                   # her rule: at most 10 trims per design
@@ -267,15 +267,11 @@ def pes_stats(path):
 
 def good_limits(hoop):
     """what a likely-good file keeps: qc.py's sale limits with at most MAX_TRIMS trims; the stitch
-    limit (13000 for a 4x4 hoop) grows with the hoop's area"""
+    limit (13000 for a 4x4 hoop) grows with the hoop's field area, as in the batch check (qc.stitch_limit)"""
     sys.path.insert(0, ROOT)
     import qc
     lim = dict(qc.LIMITS, trims=MAX_TRIMS)
-    try:
-        w, h = (float(x) for x in hoop.split('x'))
-        lim['stitches'] = int(round(lim['stitches'] * max(1.0, w * h / 16.0), -2))
-    except (ValueError, AttributeError):
-        pass
+    lim['stitches'] = qc.stitch_limit(lim['stitches'], hoop)
     return lim
 
 

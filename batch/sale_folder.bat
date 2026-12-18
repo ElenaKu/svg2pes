@@ -3,7 +3,7 @@ rem Makes files for sale from every SVG in a folder: the 6 "for sale" styles
 rem (sketch, sketch-tatami, sketch-crosshatch, cross-sale, cross-sale-outline, cross-sale-half), 5 thread colours, hoop 4x4, every format,
 rem and checks each design: the ones within the limits go into drawing\ready\<FORMAT>,
 rem the others into drawing\review\<FORMAT>; qc.csv in the folder lists the numbers and why.
-rem Limits: 13000 stitches, 8 colours, 20 trims, no stitch shorter than 0.8 mm.
+rem Limits: 13000 stitches in 4x4 (more in bigger hoops: 5x7 30400, 6x8 39000), 8 colours, 20 trims, no stitch shorter than 0.8 mm.
 rem
 rem Usage:
 rem   sale_folder.bat                       - the folder the bat is run from
@@ -12,6 +12,7 @@ rem   sale_folder.bat "D:\my svgs" 4 6      - that folder, 4 and 6 colours
 rem
 rem Change these lines if needed:
 set "SVG2PES_DIR=%~dp0.."
+rem hoops, each its own set of files: 4x4 5x7 6x8 6x10 8x8 8x12, or a sewing field in mm like 150x200
 set "HOOPS=4x4"
 rem fabrics, each its own set of files: light = white areas left bare,
 rem dark = white areas sewn in white thread, dark outlines in cream (files end in _dark_4x4);

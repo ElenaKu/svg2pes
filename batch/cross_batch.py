@@ -11,7 +11,7 @@ For drawing.svg the results go into FOLDER/drawing/, one subfolder per format:
     drawing/preview/drawing_cross_4col_5x7.png
 --sale: only the styles for sale files (sketch, sketch-tatami, sketch-crosshatch, cross-sale, cross-sale-outline, cross-sale-half), 5 colours
 and the 4x4 hoop unless given, and every design is checked (qc.py): one that keeps the limits
-(13000 stitches, 8 colours, 20 trims, no stitch under 0.8 mm) goes into drawing/ready/<FORMAT>/,
+(13000 stitches in 4x4, more in bigger hoops, 8 colours, 20 trims, no stitch under 0.8 mm) goes into drawing/ready/<FORMAT>/,
 one that does not into drawing/review/<FORMAT>/; FOLDER/qc.csv lists every design with its
 numbers and why it is in review. --qc / --no-qc turn the check on or off for any batch.
 "Lines of crosses" (cross-lines) is sewn in one colour, so it is made once per hoop.
@@ -96,6 +96,19 @@ def check_fabric(fabric):
     if re.fullmatch(r'#?[0-9a-f]{6}', f):
         return '#' + f.lstrip('#')
     raise SystemExit(f'--fabric: light, dark or #rrggbb, not {fabric!r}')
+
+
+def check_hoop(hoop):
+    """a hoop name svg2pes.py knows (4x4, 5x7, 6x8, ...), auto, or a sewing field in mm like 150x200;
+    checked once before the run, so a hoop it cannot use stops it at once instead of failing every design"""
+    h = str(hoop).strip().lower().replace('×', 'x').replace('"', '').replace('mm', '').replace(' ', '')
+    if h == 'auto' or h in qc.HOOPS:
+        return h
+    m = re.fullmatch(r'(\d+)x(\d+)', h)
+    if not m or min(int(m[1]), int(m[2])) < 20:
+        raise SystemExit(f'--hoops: {hoop!r} is not a hoop known here ({" ".join(qc.HOOPS)}); give its sewing '
+                         f'field in mm instead, e.g. 150x200, or edit the HOOPS line of the bat')
+    return h
 
 
 def jobs(svg, colours, hoops, shades='merge', sale=False, styles=None, fabrics=('light',)):
@@ -273,7 +286,7 @@ def main():
     ap.add_argument('--qc', action=argparse.BooleanOptionalAction, default=None,
                     help='check every design (qc.py) and put it into <design>/ready/ or <design>/review/, '
                          'with FOLDER/qc.csv (default: on with --sale, off without)')
-    ap.add_argument('--qc-stitches', type=int, default=qc.LIMITS['stitches'], help='QC: most stitches (default 13000)')
+    ap.add_argument('--qc-stitches', type=int, default=qc.LIMITS['stitches'], help='QC: most stitches in the 4x4 hoop; bigger hoops get more by field area (default 13000: 5x7 30400, 6x8 39000)')
     ap.add_argument('--qc-colors', type=int, default=qc.LIMITS['colors'], help='QC: most thread colours (default 8)')
     ap.add_argument('--qc-trims', type=int, default=qc.LIMITS['trims'], help='QC: most trims (default 20)')
     ap.add_argument('--qc-min-stitch', type=float, default=qc.LIMITS['min_stitch'],
@@ -288,7 +301,8 @@ def main():
                     help='thread brand: every colour becomes the nearest thread of this brand, with its number '
                          f'and name in the file (default {DEFAULT_THREADS}); design = exact design colours, no numbers')
     ap.add_argument('--hoops', nargs='+', default=None,
-                    help='hoops (default 4x4 5x7; 4x4 with --sale); auto = 4x4, or 5x7 for a design whose details '
+                    help=f'hoops: {", ".join(qc.HOOPS)} or a field in mm like 150x200 '
+                         '(default 4x4 5x7; 4x4 with --sale); auto = 4x4, or 5x7 for a design whose details '
                          'the 4x4 crosses lose (readability under 0.8)')
     ap.add_argument('--pack', action='store_true',
                     help='also one ZIP per design for buyers (<design>/ready/ZIP/): every format with clean names, '
@@ -310,6 +324,7 @@ def main():
     a = ap.parse_args()
     a.colors = a.colors or ([5] if a.sale else [4])
     a.hoops = a.hoops or (['4x4'] if a.sale else ['4x4', '5x7'])
+    a.hoops = list(dict.fromkeys(check_hoop(h) for h in a.hoops))
     a.fabric = list(dict.fromkeys(check_fabric(f) for f in a.fabric))
     check = a.sale if a.qc is None else a.qc
     limits = dict(stitches=a.qc_stitches, colors=a.qc_colors, trims=a.qc_trims, min_stitch=a.qc_min_stitch,
