@@ -178,6 +178,9 @@ def run(job, formats, check=False, limits=None, brand=DEFAULT_THREADS):
     base = out
     if check:
         m = qc.measure(pes)
+        if not style.startswith('cross'):
+            # sketch cross-hatching is diagonal stitches too; it is not cross-stitch, so no grid check
+            m.update(cross_mm=None, crosses=None, off_grid=None, two_colour=None)
         m['readability'] = readability_of(r.stdout)
         bad = qc.check(m, limits, hoop=hoop)
         place = 'review' if bad else 'ready'
@@ -269,6 +272,56 @@ def write_qc(folder, rows):
     print(f'Quality check: {ok} ready, {len(rows) - ok} for review (list: {path})')
 
 
+JOB_MB_4X4 = 1200     # memory of one conversion in the 4x4 hoop (sketch styles on a detailed rose), MB
+OUT_OF_MEMORY = re.compile(r'MemoryError|Unable to allocate|bad_alloc|out of memory', re.I)
+
+
+def free_memory_mb():
+    """memory free for new programs now, MB (None when it cannot be read)"""
+    try:
+        if sys.platform == 'win32':
+            import ctypes
+
+            class MemStatus(ctypes.Structure):
+                _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong),
+                            ('ullTotalPhys', ctypes.c_ulonglong), ('ullAvailPhys', ctypes.c_ulonglong),
+                            ('ullTotalPageFile', ctypes.c_ulonglong), ('ullAvailPageFile', ctypes.c_ulonglong),
+                            ('ullTotalVirtual', ctypes.c_ulonglong), ('ullAvailVirtual', ctypes.c_ulonglong),
+                            ('ullAvailExtendedVirtual', ctypes.c_ulonglong)]
+            st = MemStatus()
+            st.dwLength = ctypes.sizeof(MemStatus)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
+                return st.ullAvailPhys // 2 ** 20
+            return None
+        with open('/proc/meminfo') as f:
+            for line in f:
+                if line.startswith('MemAvailable:'):
+                    return int(line.split()[1]) // 1024
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+def job_memory_mb(hoops):
+    """about how much memory one conversion takes in the biggest of these hoops, MB: it grows with the
+    field (the drawing is rasterised at the size it is sewn)"""
+    area = 1.0
+    for h in hoops:
+        w, hh = qc.hoop_field(AUTO_HOOPS[1] if h == 'auto' else h)
+        area = max(area, w * hh / 10000.0)
+    return int(JOB_MB_4X4 * (0.4 + 0.6 * area))
+
+
+def default_jobs(hoops, cores=None, free=None):
+    """--jobs 0: one conversion per processor core, but no more than the free memory holds
+    (16 big-hoop conversions at once ran a 16-core computer out of memory)"""
+    cores = cores or os.cpu_count() or 2
+    free = free_memory_mb() if free is None else free
+    if not free:
+        return cores
+    return max(1, min(cores, int(free * 0.8 // job_memory_mb(hoops))))
+
+
 def _hms(sec):
     sec = int(sec)
     return f'{sec // 3600}:{sec // 60 % 60:02d}:{sec % 60:02d}'
@@ -317,7 +370,7 @@ def main():
                     help='output formats (default: all)')
     ap.add_argument('--jobs', '--workers', dest='jobs', type=int, default=0,
                     help='conversions run at the same time, each in its own process '
-                         '(default 0 = one per processor core)')
+                         '(default 0 = one per processor core, fewer when the free memory holds fewer)')
     ap.add_argument('--overwrite', choices=['ask', 'yes', 'no'], default='ask',
                     help='designs already made by an earlier run: ask (default), yes = make them again '
                          'and overwrite the files, no = skip them')
@@ -355,23 +408,42 @@ def main():
             if not todo:
                 print('Nothing to make.')
                 sys.exit(0)
-    jobs_n = a.jobs if a.jobs > 0 else (os.cpu_count() or 2)
-    print(f'{jobs_n} conversions at the same time (--jobs); each line appears when its design is ready')
-    failed, rows = [], []
+    jobs_n = a.jobs if a.jobs > 0 else default_jobs(a.hoops)
+    cores = os.cpu_count() or 2
+    print(f'{jobs_n} conversions at the same time (--jobs)'
+          + (f', fewer than the {cores} processor cores so they fit in the free memory' if a.jobs <= 0 and jobs_n < cores else '')
+          + '; each line appears when its design is ready')
+    failed, rows, short = [], [], []
     t0 = time.time()
     # every conversion is its own python process (svg2pes.py); threads here only start and
     # wait for them, so the work really runs on all processor cores
     with cf.ThreadPoolExecutor(jobs_n) as ex:
-        futs = [ex.submit(run, j, a.formats, check, limits, a.threads) for j in todo]
+        futs = {ex.submit(run, j, a.formats, check, limits, a.threads): j for j in todo}
         for n, fut in enumerate(cf.as_completed(futs), 1):
             tag, err, row = fut.result()
             el = time.time() - t0
             left = el / n * (len(todo) - n)
-            if row:
-                rows.append(row)
+            if err and OUT_OF_MEMORY.search(err[0]) and jobs_n > 1:
+                print(f'[{n}/{len(todo)}] {tag}  out of memory: made again at the end, one at a time', flush=True)
+                short.append(futs[fut])
+                continue
             print(f'[{n}/{len(todo)}] {tag}' + (f'  FAILED: {err[0]}' if err else '')
                   + (f'  {row["result"].upper()}' + (f' ({row["why"]})' if row['why'] else '') if row else '')
                   + f'   ({_hms(el)} so far, about {_hms(left)} left)', flush=True)
+            if err:
+                failed.append(tag)
+            elif row:
+                rows.append(row)
+    if short:
+        # the computer ran out of memory with several conversions at once: these alone, one after another
+        print(f'{len(short)} design(s) ran out of memory with {jobs_n} conversions at once; making them one at a time '
+              f'(set JOBS lower in the bat to avoid this)', flush=True)
+        for i, j in enumerate(short, 1):
+            tag, err, row = run(j, a.formats, check, limits, a.threads)
+            if row:
+                rows.append(row)
+            print(f'[again {i}/{len(short)}] {tag}' + (f'  FAILED: {err[0]}' if err else '')
+                  + (f'  {row["result"].upper()}' + (f' ({row["why"]})' if row['why'] else '') if row else ''), flush=True)
             if err:
                 failed.append(tag)
     print(f'Done in {_hms(time.time() - t0)}: {len(todo) - len(failed)} made, {len(failed)} failed.')

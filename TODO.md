@@ -201,3 +201,8 @@ P3 - validation
       `cross_batch.py` checks the hoops once before the run and stops with a clear message for an unknown one.
 - [x] Stitch limit of the sale check grows with the hoop field area (Elena 2026-12-18): 13000 in 4x4, 30400 in
       5x7, 39000 in 6x8 (`qc.stitch_limit`, used by the batch check, `qc.py --hoop` and the viewer).
+- [x] Batch out of memory (Elena 2026-12-18, 16 sketch conversions at once in 5x7 / 6x8): `--jobs 0` now runs no
+      more conversions than the free memory holds (about 1.2 GB each in 4x4, more in bigger hoops), and a design
+      that still runs out of memory is made again at the end, one at a time.
+- [x] Sale check: sketch cross-hatching was taken for crosses (diagonal stitches) and sent to review as "off the
+      grid"; the cross grid check is now only for cross styles.

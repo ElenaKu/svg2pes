@@ -1445,3 +1445,33 @@ def test_batch_6x8_hoop_and_bad_hoop_names():
     assert [qc.stitch_limit(13000, h) for h in (None, '4x4', '5x7', '6x8')] == [13000, 13000, 30400, 39000]
     m = dict(stitches=20000, colors=5, trims=3, min_stitch=1.0, short=0, width=140, height=190)
     assert qc.check(m, hoop='6x8') == [] and any('stitches' in b for b in qc.check(dict(m, width=90, height=90), hoop='4x4'))
+
+
+def test_batch_out_of_memory_runs_again_one_at_a_time(tmp_path, monkeypatch, capsys):
+    """16 big-hoop conversions at once ran out of memory: --jobs 0 fits the free memory, and a design that
+    still runs out of memory is made again at the end, alone"""
+    import shutil
+    sys.path.insert(0, os.path.join(ROOT, 'batch'))
+    import cross_batch
+    assert cross_batch.default_jobs(['4x4'], cores=16, free=None) >= 1
+    assert cross_batch.default_jobs(['4x4', '5x7', '6x8'], cores=16, free=24000) < 16
+    assert cross_batch.default_jobs(['4x4'], cores=4, free=64000) == 4
+    assert cross_batch.default_jobs(['6x8'], cores=8, free=500) == 1
+    shutil.copy(os.path.join(ROOT, 'tests', 'fixtures', 'flower_layers.svg'), tmp_path / 'a.svg')
+    calls = []
+
+    def fake_run(job, formats, check=False, limits=None, brand=None):
+        calls.append(job[2])
+        if job[5] == '6x8' and calls.count(job[2]) == 1:
+            return job[2], ['numpy._core._exceptions._ArrayMemoryError: Unable to allocate 2.00 MiB'], None
+        return job[2], None, None
+    monkeypatch.setattr(cross_batch, 'run', fake_run)
+    monkeypatch.setattr(sys, 'argv', ['cross_batch.py', str(tmp_path), '--sale', '--styles', 'sketch-tatami',
+                                      '--hoops', '4x4', '6x8', '--jobs', '2', '--no-qc', '--overwrite', 'yes'])
+    try:
+        cross_batch.main()
+    except SystemExit as e:
+        assert not e.code
+    out = capsys.readouterr().out
+    assert 'one at a time' in out and '[again 1/1] a_sketch-tatami_5col_6x8' in out
+    assert '0 failed' in out and calls.count('a_sketch-tatami_5col_6x8') == 2
