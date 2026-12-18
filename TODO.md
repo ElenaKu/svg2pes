@@ -78,6 +78,9 @@ of the area. Analysis and a small test on 2-3 Kagu SVGs first, judged by eye, th
       it is fully in main, run it with the real libraries, sew it.
 - [x] Take apart the reference file (done: PR #7) with the filigree Christmas tree (stitch density, direction, how the pearls
       are built) and compare with svg2pes output. Needs the file from Elena.
+- [x] Short-stitch check is calmer (Elena 2026-12-18, "1 stitches shorter than 0.8 mm - what is bad about it?"):
+      qc.py, the batch sort and the results viewer flag short stitches only when there are more than 10
+      (`--qc-max-short`), and say "1 stitch", not "1 stitches".
 
 ## 5. Large picture on the small hoop: multi-hooping (Elena 2026-12-03)
 

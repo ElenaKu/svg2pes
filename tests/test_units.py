@@ -593,7 +593,11 @@ def test_drop_short_and_qc():
     pat.add_stitch_absolute(pe.STITCH, 233, 0)
     pat.add_command(pe.END)
     m = qc.measure(pat)
-    assert m['trims'] == 1 and m['colors'] == 1 and m['short'] == 3 and qc.check(m)
+    assert m['trims'] == 1 and m['colors'] == 1 and m['short'] == 3
+    assert not qc.check(m)                      # up to max_short short stitches are fine
+    assert qc.check(m, dict(max_short=2)) == ['3 stitches shorter than 0.8 mm (shortest 0.2; up to 2 are fine)']
+    assert qc.check(dict(m, short=11, min_stitch=0.4)) == ['11 stitches shorter than 0.8 mm (shortest 0.4; up to 10 are fine)']
+    assert qc.stitches_word(1) == '1 stitch'
     pesio.drop_short(pat, 0.8)
     xs = [s[0] for s in pat.stitches if s[2] == pe.STITCH]
     assert xs[0] == -60 and 132 in xs and xs[-1] == 233
@@ -1081,6 +1085,9 @@ def test_cf_set_pack_holds_several_variants_and_viewer_lights_good_files(tmp_pat
         assert st[t]['good'] == (not st[t]['why']) and st[t]['jumps'] >= st[t]['loose_jumps']
     bad = dict(st[tags[0]], trims=11, loose_jumps=0)
     assert view_results.verdict(bad, '4x4') == ['11 trims (most 10)']
+    assert view_results.verdict(dict(bad, trims=0, short=1, min_stitch=0.5), '4x4') == []
+    assert view_results.verdict(dict(bad, trims=0, short=12, min_stitch=0.5), '4x4') == \
+        ['12 stitches shorter than 0.8 mm (most 10)']
     assert view_results.good_limits('5x7')['stitches'] > view_results.good_limits('4x4')['stitches']
     jobs = view_results.CFJobs(store)
     jid = jobs.start(dict(design='flower', tags=tags, hoops=['4x4', '5x7'], formats=['pes', 'dst'], name='flower'))

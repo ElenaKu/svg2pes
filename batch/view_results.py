@@ -287,8 +287,9 @@ def verdict(st, hoop):
         why.append(f"{st['blocks']} colour blocks (most {lim['colors']})")
     if st['stitches'] > lim['stitches']:
         why.append(f"{st['stitches']:,} stitches (most {lim['stitches']:,})")
-    if st['short'] and st['min_stitch'] < lim['min_stitch'] - 1e-6:
-        why.append(f"{st['short']} stitches shorter than {lim['min_stitch']:g} mm")
+    if st['short'] > lim['max_short']:
+        import qc
+        why.append(f"{qc.stitches_word(st['short'])} shorter than {lim['min_stitch']:g} mm (most {lim['max_short']})")
     return why
 
 
@@ -676,7 +677,7 @@ function show() {
     <div class="row">${chips('style', uniq('style'), 'Style')}${chips('colors', uniq('colors'), 'Colours')}${chips('shades', uniq('shades'), 'Lost colours')}${fabrics.length > 1 ? chips('fabric', fabrics, 'Fabric') : ''}${chips('hoop', uniq('hoop'), 'Hoop')}
     <div class="grp"><b>Size</b><input type="range" id="sz" min="140" max="520" value="${parseInt(getComputedStyle($('grid')).getPropertyValue('--w')) || 240}"></div>
     <button id="undo"${data.can_undo ? '' : ' disabled'}>Undo delete</button>
-    <div class="grp"><b>Check</b><span class="chip${goodOnly ? ' on' : ''}" id="goodonly" title="Likely good: at most ${data.max_trims} trims, no uncut jumps, at most ${data.limits.colors} colour blocks, at most ${num(data.limits.stitches)} stitches in a 4x4 hoop (more in bigger hoops), no stitches under ${data.limits.min_stitch} mm">Only good ones</span><span id="goodn" style="color:#2f7a45;font-size:12.5px;font-weight:600"></span></div>
+    <div class="grp"><b>Check</b><span class="chip${goodOnly ? ' on' : ''}" id="goodonly" title="Likely good: at most ${data.max_trims} trims, no uncut jumps, at most ${data.limits.colors} colour blocks, at most ${num(data.limits.stitches)} stitches in a 4x4 hoop (more in bigger hoops), at most ${data.limits.max_short} stitches under ${data.limits.min_stitch} mm">Only good ones</span><span id="goodn" style="color:#2f7a45;font-size:12.5px;font-weight:600"></span></div>
     <div class="grp" id="selbar"><b>Creative Fabrica</b><button id="selall">Tick all shown</button><button id="selnone"${sel.size ? '' : ' disabled'}>Untick</button>
     <button class="go" id="selcf"${sel.size ? '' : ' disabled'}>Make CF packs (${sel.size})</button></div></div>`;
   $('grid').innerHTML = shown.map((v, i) => `<div class="card${sel.has(v.tag) ? ' sel' : ''}${(stats[v.tag] || {}).good ? ' good' : ''}"><img loading="lazy" src="${img(d.name, v.tag)}" data-i="${i}" alt="">
