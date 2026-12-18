@@ -838,13 +838,13 @@ with the SVGs (it asks for the numbers of colours), drag a folder onto it, or gi
 colours as arguments: `cross_folder.bat "D:\my svgs" 3 4 6`. The bat calls `batch/cross_batch.py`,
 which runs several conversions at once.
 
-Every batch (`cross_folder.bat`, `sale_folder.bat`, `sketch_folder.bat`) makes each design twice:
+Every batch (`cross_folder.bat`, `sale_folder.bat`, `sketch_folder.bat`, `sketch_mixed_folder.bat`) makes each design twice:
 for light fabric and for dark fabric (`--fabric light dark`, the FABRIC line at the top of each bat).
 On dark fabric the white areas are sewn in white and dark outlines become cream; those files end in
 `_dark_<hoop>` (`drawing_cross-sale_5col_dark_4x4.pes`) and their previews are on charcoal. Set
 `FABRIC=light` for light fabric only; `view_results.bat` has a Fabric filter.
 
-Every batch (`cross_folder.bat`, `sale_folder.bat`, `sketch_folder.bat`) writes real thread
+Every batch (`cross_folder.bat`, `sale_folder.bat`, `sketch_folder.bat`, `sketch_mixed_folder.bat`) writes real thread
 numbers and names into the files: each colour becomes the nearest Madeira Polyneon 40 thread
 (`--threads madeira-polyneon`). Change the `THREADS` line at the top of the bat to
 `madeira-rayon`, `floriani`, or `design` (exact design colours, no thread numbers).
@@ -886,6 +886,16 @@ of every run are in `_regression\<date_time>\`, the numbers of all runs in `_reg
 `batch/sketch_folder.bat` is the same for the Sketch styles "soft tatami" and "cross-hatching"
 only (`--sale --styles sketch-tatami sketch-crosshatch`); the STYLES and FABRIC lines at its top
 change the styles and the fabric.
+
+`batch/sketch_mixed_folder.bat` makes one file per design instead of those two: the style
+"Sketch, small crosses and soft tatami" (`--style sketch-mixed`), where the big areas of one
+colour (a teapot, a staircase, a big wash) are machine cross stitch with 1.5 mm crosses as in
+"Small crosses" (`--crosshatch-cross 1.5`; 0 = cross-hatching rows instead) and the small ones (flowers, leaves,
+vines) are soft tatami, in the hoops 4x4, 5x7 and 6x8. One colour always gets one look: a colour
+with a big area is in crosses everywhere, also in its small pieces (the steps of a staircase cut
+apart by the lines). What counts as big: a piece of one colour whose part wider than 5 % of the
+design's long side (5 mm in a 4x4 hoop) covers at least 3.5 % of the design (`--crosshatch-area 3.5 --crosshatch-width 5`; shares, so every hoop splits the design
+the same way). With `--crosshatch-cross 0` the rows are `--crosshatch-spacing` apart (default 1.1 mm).
 
 ### Looking through the results and deleting variants
 

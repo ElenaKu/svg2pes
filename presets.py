@@ -34,6 +34,10 @@ SKETCH = dict(mode='both', clean_svg=True, colors=5, hand_style='hatch', spacing
               # three weights of line as in the drawing: fine details once, contours twice, shadows bean stitch
               line_weights=True)
 
+# sketch-mixed: a piece of one colour with a wide part (5 % of the long side wide) this big, percent of
+# the design, is cross-hatched; the others (flowers, leaves) soft tatami
+XHATCH_AREA = 3.5
+
 # botanical sketch (botanical.py): her six rose threads, lines 0.6-2.5 mm by the curve, simplified 0.1 mm
 BOTANICAL = dict(mode='botanical', colors=6, stitch=2.5, min_stitch=0.6, min_drop=0.6, simplify=0.1, tol=0.05,
                  bridge=1.5, min_piece=1.5, max_trims=20, tie_len=1.0, drop_short=0.6)
@@ -145,6 +149,12 @@ STYLES = [
          about='As "Sketch", with the colours hatched twice, at +45 and -45 degrees, rows 1.1 mm apart: '
                'looks like light cross-stitch, with smooth edges.',
          options=dict(SKETCH, angle=45.0, spacing=1.1, base='light', base_angle=-45.0, base_spacing=1.1)),
+    dict(id='sketch-mixed', kind='svg', name='Sketch, small crosses and soft tatami',
+         about='"Sketch" with the colours of the big areas (background, big washes) in machine cross stitch with '
+               'small 1.5 mm crosses (as "Small crosses"), and the other colours (flowers, leaves, buds) in the soft tatami of '
+               '"Sketch, soft tatami": one file with both looks.',
+         options=dict(SKETCH, base='light', base_spacing=0.55, base_inset=0.2, crosshatch_area=XHATCH_AREA,
+                      crosshatch_cross=1.5)),
     dict(id='botanical-sketch', kind='svg', name='Botanical sketch',
          about='An airy botanical drawing in thread: every shape of the drawing kept, the colours as light hatching '
                'along the form of each part (leaves at an angle to their vein, petals fanned out from the flower '

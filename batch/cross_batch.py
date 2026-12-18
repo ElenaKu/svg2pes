@@ -61,7 +61,7 @@ PACK = False     # --pack: a ZIP for buyers per design
 AUTO_HOOPS = ('4x4', '5x7')     # --hoops auto: the small hoop, and the one for designs it makes unreadable
 
 
-SALE_STYLES = ('sketch', 'sketch-tatami', 'sketch-crosshatch', 'cross-sale', 'cross-sale-outline', 'cross-sale-half')
+SALE_STYLES = ('sketch', 'sketch-tatami', 'sketch-crosshatch', 'sketch-mixed', 'cross-sale', 'cross-sale-outline', 'cross-sale-half')
 
 
 def cross_styles(sale=False):
