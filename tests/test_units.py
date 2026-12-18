@@ -1478,8 +1478,8 @@ def test_batch_out_of_memory_runs_again_one_at_a_time(tmp_path, monkeypatch, cap
 
 
 def test_sketch_mixed_crosshatches_big_areas_only():
-    """--crosshatch-area (style sketch-mixed): a wide piece of one colour is cross-hatched (rows at
-    -45 like a base, then +45), a small piece and a long thin one keep the soft tatami"""
+    """--crosshatch-area (style sketch-mixed): a wide piece of one colour is big (its colour is then
+    cross-hatched everywhere), a small piece and a long thin one are not"""
     import numpy as np
     import handfill
     import presets

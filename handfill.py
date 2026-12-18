@@ -134,8 +134,9 @@ def add_arguments(ap):
     g.add_argument('--crosshatch-area', type=float, default=0.0, metavar='PCT',
                    help='mixed fill: a piece of one colour whose wide part (wider than --crosshatch-width) '
                         'covers at least this share of the design, percent of its width x height, is '
-                        'cross-hatched (rows at +45 and -45 degrees, --crosshatch-spacing apart, no base); the '
-                        'other pieces (flowers, leaves, vines) keep --angle, --spacing and --base. Shares, so a '
+                        'cross-hatched (rows at +45 and -45 degrees, --crosshatch-spacing apart, no base), and '
+                        'so is every other piece of that colour; the other colours (flowers, leaves, vines) keep '
+                        '--angle, --spacing and --base. Shares, so a '
                         'bigger hoop splits the design the same way. 0 = off (default 0)')
     g.add_argument('--crosshatch-width', type=float, default=5.0, metavar='PCT',
                    help='with --crosshatch-area: what counts as the wide part of a piece, percent of the '
@@ -1085,10 +1086,12 @@ def fill_white_inside(cl, palette, under, ppmm, min_area):
     return cl, palette
 
 
-def big_pieces(m, min_area, min_width, ppmm):
+def big_pieces(m, min_area, min_width, ppmm, join=None):
     """the big colour areas of a mixed fill: the pieces of mask m (8-connected) whose wide part (what
     is left after an opening with a disc of min_width mm) covers at least min_area mm2. Long thin
-    vines and clusters of small leaves or petals have hardly any wide part, however big they are."""
+    vines and clusters of small leaves or petals have hardly any wide part, however big they are.
+    join (mm, default min_width / 2): pieces of the colour this close (steps of a staircase cut apart by
+    the lines of the drawing) count as one area, so one area is never sewn half in each style."""
     import cv2
     lab, n = ndi.label(m, structure=np.ones((3, 3)))
     if not n:
@@ -1096,9 +1099,13 @@ def big_pieces(m, min_area, min_width, ppmm):
     r = max(1, int(round(min_width / 2 * ppmm)))
     ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
     wide = cv2.morphologyEx(np.pad(m, r).astype(np.uint8), cv2.MORPH_OPEN, ker)[r:-r, r:-r] > 0
-    idx = np.arange(1, n + 1)
-    core = ndi.sum(wide, lab, idx) / ppmm ** 2
-    return np.isin(lab, idx[core >= min_area])
+    j = max(1, int(round((min_width / 2 if join is None else join) / 2 * ppmm)))
+    kj = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * j + 1, 2 * j + 1))
+    near = cv2.morphologyEx(np.pad(m, j).astype(np.uint8), cv2.MORPH_CLOSE, kj)[j:-j, j:-j] > 0
+    glab, gn = ndi.label(near | m, structure=np.ones((3, 3)))
+    gidx = np.arange(1, gn + 1)
+    core = ndi.sum(wide, glab, gidx) / ppmm ** 2
+    return m & np.isin(glab, gidx[core >= min_area])
 
 
 def build(args):
@@ -1269,7 +1276,9 @@ def build(args):
         base_runs = []
         m_x = None
         if x_area > 0:
-            m_x = big_pieces(m, x_area, x_width, ppmm)
+            # a colour with a big area is cross-hatched everywhere: one colour, one look (the small
+            # steps of a staircase cut apart by the lines match the big ones)
+            m_x = m.copy() if big_pieces(m, x_area, x_width, ppmm).any() else np.zeros_like(m)
             if m_x.any():
                 m = m & ~m_x
                 stats['crosshatch_pieces'] += int(ndi.label(m_x, structure=np.ones((3, 3)))[1])

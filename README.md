@@ -888,9 +888,10 @@ change the styles and the fabric.
 `batch/sketch_mixed_folder.bat` makes one file per design instead of those two: the style
 "Sketch, cross-hatching and soft tatami" (`--style sketch-mixed`), where the big areas of one
 colour (a teapot, a staircase, a big wash) are cross-hatched and the small ones (flowers, leaves,
-vines) are soft tatami, in the hoops 4x4, 5x7 and 6x8. What counts as big: a piece of one colour
-whose part wider than 5 % of the design's long side (5 mm in a 4x4 hoop) covers at least 3.5 % of
-the design (`--crosshatch-area 3.5 --crosshatch-width 5`; shares, so every hoop splits the design
+vines) are soft tatami, in the hoops 4x4, 5x7 and 6x8. One colour always gets one look: a colour
+with a big area is cross-hatched everywhere, also in its small pieces (the steps of a staircase cut
+apart by the lines). What counts as big: a piece of one colour whose part wider than 5 % of the
+design's long side (5 mm in a 4x4 hoop) covers at least 3.5 % of the design (`--crosshatch-area 3.5 --crosshatch-width 5`; shares, so every hoop splits the design
 the same way). The cross-hatching rows are `--crosshatch-spacing` apart (default 1.1 mm).
 
 ### Looking through the results and deleting variants
