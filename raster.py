@@ -113,20 +113,23 @@ def flatten_polygon_d(d, tol):
 
 
 def outline_polygons(svg_path, layer, tol=0.5):
-    """all sub-paths of the filled paths inside layer <g id=layer>, flattened to
-    polygons in SVG user units (transforms applied). Returns list of (N,2) arrays."""
+    """all sub-paths of the paths inside layer <g id=layer>, flattened to polygons in
+    SVG user units (transforms applied); a path drawn as a stroke (fill="none", a centre
+    line and its width) gives the outline of that stroke. Returns list of (N,2) arrays."""
     return cached_read('outline_polygons', svg_path, (layer, tol), _outline_polygons)
 
 
 def _outline_polygons(svg_path, layer, tol):
     import xml.etree.ElementTree as ET
     from svgelements import Path, Matrix
+    import layers
     root = ET.parse(svg_path).getroot()
     vb = root.get('viewBox')
     vb = [float(v) for v in vb.replace(',', ' ').split()] if vb else None
-    polys = []
+    polys, paths, strokes = [], [], []        # paths: the slice of polys that came from each filled path
 
-    def walk(el, m, inside, plain):
+    def walk(el, m, inside, plain, st):
+        st = {**st, **{k: v for k, v in layers._style(el).items() if k in ('fill', 'stroke', 'stroke-width')}}
         t = el.get('transform')
         if t:
             m = Matrix(t) * m
@@ -134,9 +137,12 @@ def _outline_polygons(svg_path, layer, tol):
         if common.local_tag(el.tag) == 'g' and el.get('id') == layer:
             inside = True
         if inside and common.local_tag(el.tag) == 'path' and el.get('d'):
-            fast = flatten_polygon_d(el.get('d'), tol) if plain else None
+            first = len(polys)
+            stroke = st.get('fill') == 'none' and st.get('stroke', 'none') != 'none'
+            fast = flatten_polygon_d(el.get('d'), tol) if plain and not stroke else None
             if fast is not None:
                 polys.extend(fast)
+                paths.append((first, len(polys)))
                 return
             p = Path(el.get('d')) * m
             p.reify()                         # apply the transform (as_subpaths ignores it)
@@ -147,14 +153,47 @@ def _outline_polygons(svg_path, layer, tol):
                     continue
                 n = max(4, int(L / tol))
                 pts = np.asarray(sp.npoint(np.linspace(0, 1, n)), float).reshape(-1, 2)
-                polys.append(pts)
+                if stroke:
+                    width = layers._num(st.get('stroke-width'), 1.0) * abs(m.determinant) ** 0.5
+                    strokes.append((pts, width))
+                else:
+                    polys.append(pts)
+            if not stroke:
+                paths.append((first, len(polys)))
         for c in el:
-            walk(c, m, inside, plain)
+            walk(c, m, inside, plain, st)
 
-    walk(root, Matrix(), False, True)
+    walk(root, Matrix(), False, True, {})
+    if strokes:
+        # the ink is the sum of the windings: a stroke must run round the same way as the shapes it touches
+        for a, b in paths:
+            areas = [_ring_area(p) for p in polys[a:b]]
+            if areas and max(areas, key=abs) < 0:
+                polys[a:b] = [p[::-1] for p in polys[a:b]]
+        polys.extend(_stroke_rings(strokes))
     if not polys:
         raise SystemExit(f'layer "{layer}" not found or empty')
     return polys, vb
+
+
+def _ring_area(p):
+    return 0.5 * float(np.sum(p[:-1, 0] * p[1:, 1] - p[1:, 0] * p[:-1, 1]))
+
+
+def _stroke_rings(strokes):
+    """[(points, width)] -> the rings round the strokes (round ends), outer ones with a
+    positive area and holes with a negative one"""
+    from shapely.geometry import LineString
+    from shapely.geometry.polygon import orient
+    from shapely.ops import unary_union
+    u = unary_union([LineString(p).buffer(w / 2, quad_segs=4) for p, w in strokes if w > 0])
+    out = []
+    for g in getattr(u, 'geoms', [u]):
+        if g.is_empty:
+            continue
+        g = orient(g, 1.0)
+        out += [np.asarray(r.coords, float) for r in [g.exterior, *g.interiors]]
+    return out
 
 
 def fill_nonzero(polys, x0, y0, s, w, h):
