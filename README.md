@@ -261,7 +261,7 @@ only (lineart does not run in the browser).
 
 ## SVGs without the standard layers
 
-The converter works with three layers: `background` (ignored), `fills` (colour areas) and `outlines` (line art drawn as thin filled shapes). When a layer that the chosen mode needs is missing, the SVG is reorganized automatically (`layers.py`), in the command line and on the website alike:
+The converter works with three layers: `background` (ignored), `fills` (colour areas) and `outlines` (line art drawn as thin filled shapes, or as strokes: a centre line and its width, as Line Art's "Embroidery" page saves it). When a layer that the chosen mode needs is missing, the SVG is reorganized automatically (`layers.py`), in the command line and on the website alike:
 
 - **background**: the `background` layer, plus any filled shape that covers most of the canvas (a page-sized white rectangle), so it never ends up in the embroidery. One exception: when the picture fills its whole rectangle (the colours reach the edge along at least half of it) and the background is a real colour of it (not white, cream or pale grey) that shows in more than 2 % of the picture, it is sewn like a fill. Traced pictures often keep their largest colour there (a dark silhouette, the ground) with the other colours cut out on top. Code: `handfill.sewn_background`.
 - **fills**: if there is no `fills` layer, every other filled shape. `rect`, `circle`, `ellipse`, `polygon`, `polyline` and `line` are supported along with `path`; transforms are applied.

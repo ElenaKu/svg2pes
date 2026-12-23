@@ -1508,3 +1508,32 @@ def test_sketch_mixed_crosshatches_big_areas_only():
     crosses = svg2pes.convert(svg, mode='handfill', hand_style='hatch', colors=3, base='light', size=60,
                               crosshatch_area=0.5, crosshatch_cross=1.5)
     assert crosses['stats']['crosshatch_pieces'] >= 1 and crosses['pes'] != mixed['pes']
+
+
+def test_strokes_in_the_outlines_layer(tmp_path):
+    """a line given as centre line + width covers what the same line covers as a thin filled shape,
+    also where it meets a filled shape drawn the other way round"""
+    import numpy as np
+    import raster
+    head = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g id="outlines">'
+    spot = '<path fill="#000000" d="M60,40 L60,60 L80,60 L80,40 Z"/>'         # anticlockwise on the screen
+    line = ('<g transform="scale(2)" fill="none" stroke="#000000" stroke-width="2"><path d="M10 25H35"/></g>',
+            '<path fill="#000000" d="M20,48 L70,48 L70,52 L20,52 Z"/><path d="M20,48 a2,2 0 0 0 0,4 Z"/>')
+    ink = []
+    for i, s in enumerate(line):
+        f = tmp_path / f'{i}.svg'
+        f.write_text(head + (spot if i == 0 else spot.replace('M60,40 L60,60 L80,60 L80,40', 'M60,40 L80,40 L80,60 L60,60')) + s + '</g></svg>')
+        polys, _ = raster.outline_polygons(str(f), 'outlines')
+        ink.append(raster.fill_nonzero(polys, 0, 0, 10, 1000, 1000))
+    assert ink[0].sum() > 0 and (ink[0] != ink[1]).sum() < 0.01 * ink[1].sum()
+
+
+def test_a_curved_stroke_is_not_closed(tmp_path):
+    """an open arc stays an arc: the area between its ends holds no ink"""
+    import raster
+    f = tmp_path / 'arc.svg'
+    f.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g id="outlines">'
+                 '<path style="fill:none;stroke:#000000;stroke-width:2" d="M10,50 C10,0 90,0 90,50"/></g></svg>')
+    polys, _ = raster.outline_polygons(str(f), 'outlines')
+    ink = raster.fill_nonzero(polys, 0, 0, 10, 1000, 1000)
+    assert ink[500 - 3, 100] and not ink[400, 500] and not ink[500 - 3, 500]
