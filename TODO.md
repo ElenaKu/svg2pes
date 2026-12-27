@@ -214,3 +214,11 @@ P3 - validation
       `batch/sketch_mixed_folder.bat` makes it for a folder (4x4 5x7 6x8, light and dark fabric).
 - [ ] Elena: sew one `sketch-mixed` file and say whether the split between big and small areas is right
       (default 3.5 % of the design with a part 5 % wide).
+
+## Site name: Embry Stitch (Elena 2026-12-27)
+
+- [x] The site is called "Embry Stitch" ("turn pictures into embroidery"): header, page title, search description,
+      share picture, stitch legend, README. The address and the repository name stay `svg2pes` for now.
+- [ ] Elena: check trademarks (https://tmsearch.uspto.gov/), then buy embrystitch.com.
+- [ ] After the domain is bought: connect it to GitHub Pages; change `SITE_URL`, canonical and share links, sitemap,
+      Search Console.

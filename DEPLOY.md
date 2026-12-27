@@ -1,4 +1,4 @@
-# SVG → PES web interface: running and hosting
+# Embry Stitch (svg2pes) web interface: running and hosting
 
 The site can run in two ways; the page is the same:
 
