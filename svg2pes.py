@@ -197,7 +197,7 @@ def default_options():
     return {a.dest: a.default for a in ap._actions
             if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'preview_plain', 'realistic', 'save_layers', 'format', 'style',
                               'fit_hoop', 'cf_pack', 'cf_formats', 'cf_title', 'thread_order',
-                              'upscayl', 'trace_colors', 'retrace')}
+                              'upscayl', 'trace_colors', 'retrace', 'as_drawn')}
 
 
 # every --mode: the module that sews it (imported only when used; None = outlines.py, sewn here),

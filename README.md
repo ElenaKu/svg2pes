@@ -238,28 +238,36 @@ Outline in the colour of its area: `--outline-match same` sews every piece of a 
 py svg2pes.py flower.svg --mode cross-outline --outline-match darker --line triple
 ```
 
-## Pictures (PNG, JPG) as input (command line)
+## Pictures (PNG, JPG) as input
 
 A raster picture is traced into a layered SVG (background / fills / outlines) by the
-[lineart](https://github.com/ElenaKu/lineart) vectorizer, "detailed" style, and then converted like any SVG:
+[lineart](https://github.com/ElenaKu/lineart) vectorizer ("detailed" style, lines and fills in one pass), made ready to be
+sewn at the size of the design, and then converted like any SVG:
 
 ```
-py svg2pes.py flower.png                        # -> flower_lineart.svg, then flower.pes
+py svg2pes.py flower.png --mode both --fit-hoop 5x7   # flower_lineart.svg, flower_lineart_130x180.svg, flower_lineart_130x180.pes
 py svg2pes.py flower.png --style fluffy         # any mode or style, as with an SVG
+py svg2pes.py flower.png --as-drawn             # every line and speck of the picture, even too small to sew
 py svg2pes.py flower.png --upscayl "D:\Upscayl" # Upscayl folder for small pictures (default C:\Program Files\Upscayl)
 py svg2pes.py flower.png --retrace              # trace again instead of using flower_lineart.svg
 ```
 
-Tracing takes a few minutes, so the SVG is kept next to the picture (`<name>_lineart.svg`) and used again while it
-is newer than the picture; open it in Inkscape to tidy it before converting. Upscayl is optional: without it small
-pictures are enlarged with Lanczos. `--trace-colors N` sets the number of fill colours (0 = automatic).
+- **Tracing** takes seconds (the first run after an installation about two minutes more). The SVG is kept next to the picture
+  (`<name>_lineart.svg`) and used again while it is newer than the picture; open it in Inkscape to tidy it before converting.
+  Upscayl is optional. The number of colours follows the picture; `--trace-colors N` fixes it, with the older engine (minutes).
+- **Made ready for the size** (`--fit-hoop`, otherwise `--size`): lines keep a thread of fabric between them and are as wide
+  as the thread, colour pieces too small for the needle join a neighbour, colours overlap by 0.4 mm. The thresholds are in mm,
+  so every size gets its own file. The outline thread takes the colour most lines have in the picture unless you or the style
+  choose one (`--outline-color`). `--cf-pack`, a pack of many sizes, takes the drawing as it is.
 
-lineart is installed by `pip install -r requirements.txt` from a fixed tag (`svg2pes-v1`); to update it, change the
-tag in requirements.txt (lineart `main` is not used). The repo is private, so pip needs git signed in to GitHub.
-lineart starts worker processes: a script that calls `picture.vectorize()` / `lineart.vectorize()` must keep its
-entry point under `if __name__ == "__main__":`, or on Windows it starts itself over and over. The website takes SVG
-only (lineart does not run in the browser): a picture dropped there gets a note to trace it on a computer first. The website takes SVG
-only (lineart does not run in the browser).
+The local web page does the same: started on a computer with lineart installed
+(`pip install -r web/requirements.txt`, then `uvicorn web.app:app`), it opens PNG, JPG and WebP files. The published site runs
+in the browser, where lineart does not run: it takes SVG only and says so when a picture is dropped there.
+
+lineart is installed by `pip install -r requirements.txt` from a fixed commit; to update it, change the commit in
+requirements.txt. The repo is private, so pip needs git signed in to GitHub.
+lineart may start worker processes: a script that calls `picture.vectorize()` / `lineart.vectorize()` must keep its
+entry point under `if __name__ == "__main__":`, or on Windows it starts itself over and over.
 
 ## SVGs without the standard layers
 

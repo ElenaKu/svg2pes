@@ -1154,11 +1154,47 @@ def test_picture_input_reuses_a_newer_svg(tmp_path):
     assert svg.read_text() == '<svg/>'
 
 
+def test_picture_is_made_ready_for_the_size_it_is_sewn_at(tmp_path, monkeypatch):
+    """the traced drawing is kept as it is; the converter gets the one lineart made ready for the hoop or the size"""
+    import types
+    import picture
+    asked = []
+
+    def vectorize(image, style, **opts):
+        asked.append((style, opts))
+        return types.SimpleNamespace(svg='<?xml version="1.0"?><svg viewBox="0 0 9 9"><g id="fills"/></svg>')
+
+    def embroidery(svg, hoop):
+        asked.append(hoop)
+        return svg.replace('<g', f'<g data-hoop="{hoop}"')
+    monkeypatch.setitem(sys.modules, 'lineart', types.SimpleNamespace(vectorize=vectorize, embroidery=embroidery,
+                                                                       line_colour=lambda svg: '#85807b'))
+    picture.for_field.cache_clear()
+    png = tmp_path / 'flower.png'
+    png.write_bytes(b'png')
+
+    def run(**kw):
+        args = types.SimpleNamespace(**{**dict(input=str(png), size=95.0, fit_hoop=None, outline_color='#000000'), **kw})
+        picture.cli_input(args)
+        assert args.outline_color == kw.get('outline_color', '#85807b')
+        return os.path.basename(args.input), open(args.input, encoding='utf-8').read()
+    name, svg = run(fit_hoop='5x7')
+    assert name == 'flower_lineart_130x180.svg' and 'data-hoop="130x180"' in svg and not picture.is_traced(svg)
+    assert asked == [('detailed', {}), '130x180']
+    assert run(outline_color='#112233')[0] == 'flower_lineart_100x100.svg'
+    assert run()[0] == 'flower_lineart_100x100.svg'             # 95 mm and 2.5 mm on every side
+    for plain in (run(as_drawn=True), run(cf_pack=['4x4'])):
+        assert plain[0] == 'flower_lineart.svg' and picture.is_traced(plain[1])
+    assert asked == [('detailed', {}), '130x180', '100x100']    # traced once
+    assert [picture.picture_ext(b) for b in (b'\x89PNG\r\n\x1a\n..', b'\xff\xd8\xff\xe0', b'RIFF1234WEBPVP8 ', b'RIFF1234WAVE', b'<svg')] \
+        == ['.png', '.jpg', '.webp', None, None]
+
+
 def test_picture_options_are_command_line_only():
     import core
     import svg2pes
-    assert not {'upscayl', 'trace_colors', 'retrace'} & set(svg2pes.default_options())
-    assert not {'upscayl', 'trace_colors', 'retrace'} & {o['name'] for o in core.option_schema()}
+    assert not {'upscayl', 'trace_colors', 'retrace', 'as_drawn'} & set(svg2pes.default_options())
+    assert not {'upscayl', 'trace_colors', 'retrace', 'as_drawn'} & {o['name'] for o in core.option_schema()}
 
 # ---------------------------------------------------------------- lettering (text in a font)
 def test_font_list_is_up_to_date_and_every_font_reads():

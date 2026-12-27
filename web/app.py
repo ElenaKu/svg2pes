@@ -9,11 +9,14 @@ browser-only version (web/static/worker.js, Pyodide) published on GitHub Pages.
 Endpoints
   GET  /                 the single-page UI (web/static/index.html)
   GET  /legend.html      the stitch legend (legend.py), sewn on first request
-  GET  /api/options      converter options, generated from svg2pes.build_parser()
+  GET  /api/options      converter options, generated from svg2pes.build_parser();
+                         `pictures`: can this server trace pictures (lineart installed)?
+  POST /api/trace        multipart `file` with a PNG, JPG or WebP: {svg}, traced by lineart
   POST /api/inspect      multipart `file`: layers found in the SVG + design aspect ratio
   POST /api/view         multipart `file` with a PES: stitch path, threads, statistics
   POST /api/convert      multipart `file` + `options` (JSON): PES (base64), stats,
-                         stitch path for the preview
+                         stitch path for the preview; a drawing from /api/trace is made
+                         ready for the size first, unless `as_drawn` is 1
   POST /api/export       JSON {format, pes} or {format, base, hoopings}: the result as
                          DST, JEF, EXP, VP3, XXX or PEC (base64)
   POST /api/cfpack       multipart `file` + `req` (JSON): Creative Fabrica listing pack ZIP
@@ -47,6 +50,7 @@ try:
     from . import core
 except ImportError:                       # run as a plain module from web/
     import core
+import picture  # noqa: E402 - core puts the repo root on sys.path
 
 MAX_UPLOAD = int(float(os.environ.get('MAX_UPLOAD_MB', 15)) * 1024 * 1024)
 MAX_JOBS = int(os.environ.get('MAX_JOBS', 2))
@@ -96,7 +100,7 @@ def healthz():
 
 @app.get('/api/options')
 def api_options():
-    return core.options_payload()
+    return dict(core.options_payload(), pictures=picture.available())
 
 
 @app.post('/api/inspect')
@@ -109,8 +113,41 @@ async def api_inspect(file: UploadFile = File(...), layer: str = Form(''),
         os.unlink(path)
 
 
+def _trace(data, ext):
+    with tempfile.TemporaryDirectory() as d:
+        src = os.path.join(d, 'picture' + ext)
+        with open(src, 'wb') as f:
+            f.write(data)
+        return core.run(picture.vectorize, src)
+
+
+@app.post('/api/trace')
+async def api_trace(file: UploadFile = File(...)):
+    """a picture as an SVG drawing: {svg}"""
+    data = await file.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, f'File is larger than {MAX_UPLOAD // (1024 * 1024)} MB')
+    ext = picture.picture_ext(data)
+    if not ext:
+        raise HTTPException(400, 'This does not look like a PNG, JPG or WebP picture')
+    if not picture.available():
+        raise HTTPException(501, picture.MISSING)
+    async with _jobs:
+        return {'svg': await _call(_trace, data, ext)}
+
+
+def _ready(path, size):
+    """a drawing traced from a picture: its lines and colour pieces for the size it is sewn at"""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        svg = f.read()
+    if picture.is_traced(svg) and picture.available():
+        svg = core.run(picture.for_field, svg, picture.size_field(size))
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(svg)
+
+
 @app.post('/api/convert')
-async def api_convert(file: UploadFile = File(...), options: str = Form('{}')):
+async def api_convert(file: UploadFile = File(...), options: str = Form('{}'), as_drawn: str = Form('')):
     try:
         raw = json.loads(options)
         assert isinstance(raw, dict)
@@ -120,6 +157,8 @@ async def api_convert(file: UploadFile = File(...), options: str = Form('{}')):
     path = await _save_upload(file)
     try:
         async with _jobs:
+            if as_drawn != '1' and path.endswith('.svg'):
+                await _call(_ready, path, opts.get('size') or core.svg2pes.default_options()['size'])
             return JSONResponse(await _call(core.convert, path, opts))
     finally:
         os.unlink(path)

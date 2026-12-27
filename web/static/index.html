@@ -389,6 +389,9 @@ footer { color: var(--muted); font-size: 12.5px; padding: 0 24px 24px; }
         <span class="hint" id="pickNote"></span>
         <button class="small" type="button" id="pickAuto" style="display:none" title="Forget the picked colours: the converter chooses the thread colours by itself">Automatic colours</button>
       </div>
+      <div class="hint" id="asDrawnRow" hidden>
+        <label title="A picture is made ready for the size of the design: lines too close for the thread are thinned out, colour pieces too small for the needle join a neighbour"><input type="checkbox" id="asDrawn"> Sew every line and speck of the picture, even too small for this size</label>
+      </div>
       <button class="primary" id="go" disabled>Convert</button>
       <div class="hint" id="loadState" style="display:none" role="status"></div>
       <div class="hint" id="keepNote" hidden><span id="keepText"></span>

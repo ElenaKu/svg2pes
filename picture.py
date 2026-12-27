@@ -1,21 +1,40 @@
 """picture.py - a raster picture (PNG, JPG ...) as the input of svg2pes.
 
-The picture is traced into a layered SVG (background / fills / outlines, the same layers
-svg2pes reads) by the lineart vectorizer, "detailed" style, installed as a library:
+The lineart vectorizer, installed as a library (requirements.txt), does it in two steps:
+  1. vectorize: the picture becomes a layered SVG (background / fills / outlines, the layers
+     svg2pes reads), "detailed" style, lines and fills in one pass: seconds. Kept next to the
+     picture as <name>_lineart.svg and used again while it is newer than the picture.
+  2. for_field: that SVG is made ready to be sewn at the size of the design: a thread of fabric
+     stays between two lines, colour pieces too small for the needle join a neighbour, colours
+     overlap. Another size or hoop is only this step again: <name>_lineart_<field>.svg.
 
-    lineart @ git+https://github.com/ElenaKu/lineart@svg2pes-v1     (requirements.txt)
+Without --trace-colors the number of colours follows the picture; with it the older engine of
+lineart does the tracing (minutes). Its first run after an installation takes about two minutes
+longer: parts of it are compiled then.
 
-The SVG is saved next to the picture as <name>_lineart.svg and used again on the next run
-while it is newer than the picture (tracing takes minutes); --retrace makes a new one.
-
-lineart starts worker processes; on Windows a script that calls it must keep its entry point
+lineart may start worker processes; on Windows a script that calls it must keep its entry point
 under `if __name__ == "__main__":` (svg2pes.py does), or it would start itself over and over.
-Upscayl is optional: without it small pictures are enlarged with Lanczos.
+Upscayl is optional: without it small pictures are enlarged without a neural network.
 """
+import functools
+import importlib.util
 import os
+import re
+import sys
 import time
 
+import hooping
+
 PICTURE_EXT = ('.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tif', '.tiff')
+MARK = 'data-svg2pes="picture"'       # on the root of a traced SVG that is not made ready for a size yet
+BLACK = '#000000'                       # the default of --outline-color
+MISSING = ('a picture input needs the lineart vectorizer: pip install -r requirements.txt '
+           '(git must be installed and signed in to GitHub, the lineart repo is private)')
+
+
+def available():
+    """is lineart installed here?"""
+    return importlib.util.find_spec('lineart') is not None
 
 
 def is_picture(path):
@@ -23,37 +42,77 @@ def is_picture(path):
     return isinstance(path, str) and os.path.splitext(path)[1].lower() in PICTURE_EXT
 
 
+def picture_ext(data):
+    """file ending of a picture by its first bytes (PNG, JPG, WebP), or None"""
+    if data[:8] == b'\x89PNG\r\n\x1a\n':
+        return '.png'
+    if data[:3] == b'\xff\xd8\xff':
+        return '.jpg'
+    if data[:4] == b'RIFF' and data[8:12] == b'WEBP':
+        return '.webp'
+    return None
+
+
 def add_arguments(ap):
     g = ap.add_argument_group('picture input (PNG, JPG ...): traced to SVG with lineart first')
     g.add_argument('--upscayl', metavar='FOLDER', default=None,
                    help='Upscayl install folder used by lineart to enlarge small pictures '
                         '(default: lineart\'s own setting, C:\\Program Files\\Upscayl); '
-                        'without Upscayl the picture is enlarged with Lanczos')
+                        'without Upscayl the picture is enlarged without a neural network')
     g.add_argument('--trace-colors', type=int, default=None, metavar='N',
-                   help='number of fill colours lineart keeps (0 = automatic; default: lineart\'s own)')
+                   help='number of fill colours lineart keeps (0 = automatic, the default). '
+                        'A fixed number is traced by the older engine and takes minutes')
     g.add_argument('--retrace', action='store_true',
                    help='trace the picture again even when <name>_lineart.svg is already there')
+    g.add_argument('--as-drawn', action='store_true',
+                   help='sew the traced picture as it is: do not thin out its lines and join its small '
+                        'colour pieces for the size of the design')
 
 
 def svg_name(path):
     return os.path.splitext(path)[0] + '_lineart.svg'
 
 
-def vectorize(image, upscayl=None, colors=None, progress=None):
-    """picture path or BGR/BGRA numpy array -> SVG text (lineart, "detailed" style)"""
+def _lineart():
     try:
         import lineart
     except ImportError:
-        raise SystemExit('a picture input needs the lineart vectorizer: pip install -r requirements.txt '
-                         '(git must be installed and signed in to GitHub, the lineart repo is private)')
-    opts = {}
-    if upscayl is not None:
-        opts['upscayl'] = upscayl
-    if colors is not None:
-        opts['colors'] = colors
-    if progress is not None:
-        opts['progress'] = progress
-    return lineart.vectorize(image, style='detailed', **opts).svg
+        raise SystemExit(MISSING)
+    return lineart
+
+
+def vectorize(image, upscayl=None, colors=None, progress=None):
+    """picture path or BGR/BGRA numpy array -> SVG text (lineart, "detailed" style, one pass)"""
+    opts = {k: v for k, v in (('upscayl', upscayl), ('colors', colors), ('progress', progress)) if v is not None}
+    svg = _lineart().vectorize(image, style='detailed', **opts).svg
+    colour = _lineart().line_colour(svg)
+    line = f' data-line-color="{colour}"' if colour else ''
+    return re.sub(r'<svg\b', f'<svg {MARK}{line}', svg, count=1)
+
+
+@functools.lru_cache(maxsize=4)          # the page converts one drawing in many styles
+def for_field(svg, field):
+    """SVG text of a drawing -> the same drawing made ready to be sewn in a field (w, h) mm"""
+    w, h = field
+    return _lineart().embroidery(svg, f'{w:g}x{h:g}').replace(' ' + MARK, '', 1)
+
+
+def size_field(size):
+    """the field that a design of this size (longest side, mm) fills"""
+    side = max(size + 2 * hooping.FIT_MARGIN, 30)
+    return side, side
+
+
+def line_colour(svg):
+    """the thread of most of the lines of a traced picture ('#rrggbb'), or None (SVG text)"""
+    m = re.search(r'<svg\b[^>]*\bdata-line-color="(#[0-9a-fA-F]{6})"', svg)
+    return m.group(1) if m else None
+
+
+def is_traced(svg):
+    """a drawing traced from a picture and not made ready for a size yet (SVG text)"""
+    m = re.search(r'<svg\b[^>]*>', svg)
+    return bool(m) and MARK in m.group()
 
 
 def to_svg(path, upscayl=None, colors=None, retrace=False, out=None):
@@ -63,7 +122,7 @@ def to_svg(path, upscayl=None, colors=None, retrace=False, out=None):
     if not retrace and os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(path):
         print(f'picture: using {out} traced before (--retrace to trace again)')
         return out
-    print(f'picture: tracing {path} with lineart (detailed), this takes a few minutes ...')
+    print(f'picture: tracing {path} with lineart (detailed) ...')
     t = time.time()
     svg = vectorize(path, upscayl=upscayl, colors=colors)
     with open(out, 'w', encoding='utf-8') as f:
@@ -72,8 +131,30 @@ def to_svg(path, upscayl=None, colors=None, retrace=False, out=None):
     return out
 
 
+def ready_svg(path, field):
+    """the traced SVG file made ready for the field (w, h) mm -> path of the new SVG file next to it"""
+    out = f'{os.path.splitext(path)[0]}_{field[0]:g}x{field[1]:g}.svg'
+    with open(path, encoding='utf-8') as f:
+        svg = for_field(f.read(), field)
+    with open(out, 'w', encoding='utf-8') as f:
+        f.write(svg)
+    print(f'picture: {out}, lines and colour pieces for a design of this size (--as-drawn to leave them)')
+    return out
+
+
 def cli_input(args):
-    """command line: when args.input is a picture, trace it and put the SVG in its place"""
-    if is_picture(args.input):
-        args.input = to_svg(args.input, getattr(args, 'upscayl', None), getattr(args, 'trace_colors', None),
-                            getattr(args, 'retrace', False))
+    """command line: when args.input is a picture, trace it, make it ready for the size of the design
+    and put that SVG in its place. Lines get the colour they have in the picture unless --outline-color
+    or the style names one. A pack of many sizes (--cf-pack) takes the drawing as it is."""
+    if not is_picture(args.input):
+        return
+    svg = to_svg(args.input, getattr(args, 'upscayl', None), getattr(args, 'trace_colors', None),
+                 getattr(args, 'retrace', False))
+    if not getattr(args, 'as_drawn', False) and not getattr(args, 'cf_pack', None):
+        fit = getattr(args, 'fit_hoop', None)
+        svg = ready_svg(svg, hooping.parse_hoop(fit) if fit else size_field(args.size))
+    args.input = svg
+    if getattr(args, 'outline_color', None) == BLACK and not any(a.startswith('--outline-color') for a in sys.argv):
+        with open(svg, encoding='utf-8') as f:
+            args.outline_color = line_colour(f.read()) or BLACK
+        print(f'picture: outline thread {args.outline_color} (--outline-color to choose another)')
