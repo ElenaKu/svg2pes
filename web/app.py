@@ -57,7 +57,7 @@ STATIC = Path(__file__).resolve().parent / 'static'
 # kept as module attributes for callers of the old app.py API
 option_schema = core.option_schema
 
-app = FastAPI(title='SVG → PES', docs_url='/api/docs', redoc_url=None)
+app = FastAPI(title='Embry Stitch', docs_url='/api/docs', redoc_url=None)
 _jobs = asyncio.Semaphore(MAX_JOBS)
 
 

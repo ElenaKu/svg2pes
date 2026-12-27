@@ -26,7 +26,7 @@ html[data-look="steps"] #about,
 html[data-look="steps"] footer,
 html[data-look="steps"] .credit { max-width: 1240px; margin-left: auto; margin-right: auto; }
 html[data-look="steps"] header { padding-top: 22px; align-items: center; }
-html[data-look="steps"] header h1 { font-family: var(--serif); font-size: 26px; font-weight: 600; }
+html[data-look="steps"] header h1 { font-family: var(--serif); font-size: 34px; font-weight: 600; }
 html[data-look="steps"] header .accepts { font-size: 15px; font-weight: 500; color: var(--muted); margin-top: 2px; }
 html[data-look="steps"] header .accepts b { background: var(--soft); color: var(--accent); font-size: 14px; }
 html[data-look="steps"] header .accepts span { font-size: 14px; }
@@ -123,7 +123,7 @@ html[data-look="candy"] .credit { max-width: 1280px; margin-left: auto; margin-r
 
 /* header: a small logo line; the hero says what the site does */
 html[data-look="candy"] header { padding-top: 16px; align-items: center; }
-html[data-look="candy"] header h1 { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+html[data-look="candy"] header h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
 html[data-look="candy"] header h1::after { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%;
   background: var(--accent); margin-left: 4px; }
 html[data-look="candy"] header > p, html[data-look="candy"] header .accepts { display: none; }

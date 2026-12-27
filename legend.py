@@ -211,8 +211,8 @@ PAGE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stitch legend: every stitch of the SVG to PES converter</title>
-<meta name="description" content="Every stitch the SVG to PES embroidery converter can sew, with a sewn sample of each: line stitches, satin and tatami fills, hand-stitch fillings, Jacobean fillings, lace and cross stitch.">
+<title>Stitch legend: every stitch of Embry Stitch, the SVG to PES converter</title>
+<meta name="description" content="Every stitch Embry Stitch, the SVG to PES embroidery converter, can sew, with a sewn sample of each: line stitches, satin and tatami fills, hand-stitch fillings, Jacobean fillings, lace and cross stitch.">
 <link rel="canonical" href="https://elenaku.github.io/svg2pes/legend.html">
 <meta name="theme-color" content="#c2185b">
 <style>
@@ -250,7 +250,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
 <header>
   <h1>Stitch legend</h1>
   <p>Every stitch the converter can sew, each on a small sample sewn by the converter itself and drawn as thread on fabric.
-  Tap a picture to see it bigger. <a href="./">← Back to the converter</a></p>
+  Tap a picture to see it bigger. <a href="./">← Back to Embry Stitch</a></p>
 </header>
 <nav>{{NAV}}</nav>
 <main>
