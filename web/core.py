@@ -39,6 +39,7 @@ import parts  # noqa: E402
 import cleanup  # noqa: E402
 import threads as threadlib  # noqa: E402
 import lettering  # noqa: E402
+import strokes  # noqa: E402
 
 LIMITS = {'size_mm': 300.0, 'size_mm_hoopings': 600.0, 'ppmm': 30.0}
 
@@ -58,7 +59,7 @@ HIDDEN = {'help', 'area_style', 'extra_silhouette', 'input', 'output', 'preview'
           'bs_tone',   # a picture on the computer: command line only
           'text', 'font', 'text_weight', 'text_align', 'line_gap', 'letter_space', 'text_color',   # the page's Text panel
           'fit_jobs',   # processes: command line only (the page runs one Python)
-          'upscayl', 'trace_colors', 'retrace',   # picture input (lineart): command line only
+          'upscayl', 'trace_colors', 'retrace', 'as_drawn', 'sketch_lines',   # picture input (lineart): command line only
           'style'}  # the page sets a style's options itself (style cards, presets.py)
 # shown at the top of the form under the style cards, in this order: what every style needs
 # (the size, the hoop, how many threads). Everything else, the mode included, is fine-tuning
@@ -694,6 +695,10 @@ def inspect(path, layer='', fills_layer='', mode='outlines'):
         return want if want in ids else (default if default in ids else (ids[0] if ids else default))
     chosen = pick(layer, defaults.get('layer', 'outlines'))
     chosen_fills = pick(fills_layer, defaults.get('fills_layer', 'fills'))
+    if strokes.is_lines(path):
+        w, h = np.ptp(np.vstack([p for _, p in run(strokes.read, path)] or [np.zeros((1, 2))]), axis=0)
+        return {'layers': layers, 'layer': chosen, 'fills_layer': chosen_fills, 'aspect': float(w / h) if h > 0 else 1.0,
+                'notes': ['this drawing is made of stitch lines: they are sewn as drawn, the style is not used']}
     aspect, notes = None, []
     lays = layerfix.needed_layers(mode, chosen, chosen_fills)
     try:
@@ -876,7 +881,7 @@ def convert(path, opts):
         swap = {t['design'].lower(): t['hex'] for t in res['stats'].get('threads') or [] if t['brand']}
         path_json['palette'] = [swap.get(h.lower(), h) for h in res['palette']]
     thread_svg = None
-    if not chart.is_chart(path):
+    if not chart.is_chart(path) and not strokes.is_lines(path):
         # the drawing with its colours merged into the threads: the page shows it to choose
         # stitch styles by block (areas.thread_svg)
         try:

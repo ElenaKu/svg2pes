@@ -1154,11 +1154,99 @@ def test_picture_input_reuses_a_newer_svg(tmp_path):
     assert svg.read_text() == '<svg/>'
 
 
+def test_picture_is_made_ready_for_the_size_it_is_sewn_at(tmp_path, monkeypatch):
+    """the traced drawing is kept as it is; the converter gets the one lineart made ready for the hoop or the size"""
+    import types
+    import picture
+    asked = []
+
+    def vectorize(image, style, **opts):
+        asked.append((style, opts))
+        return types.SimpleNamespace(svg='<?xml version="1.0"?><svg viewBox="0 0 9 9"><g id="fills"/></svg>')
+
+    def embroidery(svg, hoop):
+        asked.append(hoop)
+        return svg.replace('<g', f'<g data-hoop="{hoop}"')
+    monkeypatch.setitem(sys.modules, 'lineart', types.SimpleNamespace(vectorize=vectorize, embroidery=embroidery,
+                                                                       line_colour=lambda svg: '#85807b'))
+    picture.for_field.cache_clear()
+    png = tmp_path / 'flower.png'
+    png.write_bytes(b'png')
+
+    def run(**kw):
+        args = types.SimpleNamespace(**{**dict(input=str(png), size=95.0, fit_hoop=None, outline_color='#000000'), **kw})
+        picture.cli_input(args)
+        assert args.outline_color == kw.get('outline_color', '#85807b')
+        return os.path.basename(args.input), open(args.input, encoding='utf-8').read()
+    name, svg = run(fit_hoop='5x7')
+    assert name == 'flower_lineart_130x180.svg' and 'data-hoop="130x180"' in svg and not picture.is_traced(svg)
+    assert asked == [('detailed', {}), '130x180']
+    assert run(outline_color='#112233')[0] == 'flower_lineart_100x100.svg'
+    assert run()[0] == 'flower_lineart_100x100.svg'             # 95 mm and 2.5 mm on every side
+    for plain in (run(as_drawn=True), run(cf_pack=['4x4'])):
+        assert plain[0] == 'flower_lineart.svg' and picture.is_traced(plain[1])
+    assert asked == [('detailed', {}), '130x180', '100x100']    # traced once
+    assert [picture.picture_ext(b) for b in (b'\x89PNG\r\n\x1a\n..', b'\xff\xd8\xff\xe0', b'RIFF1234WEBPVP8 ', b'RIFF1234WAVE', b'<svg')] \
+        == ['.png', '.jpg', '.webp', None, None]
+
+
+def _lines_svg(tmp_path):
+    """two threads: a zigzag and an arc in red, a far line in black that a red one crosses"""
+    f = tmp_path / 'lines.svg'
+    zig = 'M' + 'L'.join(f'{10 + i} {10 + 15 * (i % 2)}' for i in range(20))
+    f.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="95mm" height="95mm" viewBox="0 0 95 95" data-sew="lines">'
+                 f'<g fill="none" stroke="#c02020" stroke-width="0.4"><path d="{zig}"/><path d="M8 10C2 10 2 24 8 24"/><path d="M95 95L85 95"/></g>'
+                 '<g fill="none" stroke="#000000" stroke-width="0.4"><path d="M0 0L40 0"/></g></svg>', encoding='utf-8')
+    return str(f)
+
+
+def test_stitch_lines_are_sewn_as_drawn(tmp_path):
+    """data-sew="lines" (sketch embroidery): needle points on the lines, corners kept, whatever the mode; near lines without a trim"""
+    import numpy as np
+    import pytest
+    import strokes
+    import svg2pes
+    f = _lines_svg(tmp_path)
+    plain = tmp_path / 'plain.svg'
+    plain.write_text('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0H9V9Z"/></svg>', encoding='utf-8')
+    assert strokes.is_lines(f) and not strokes.is_lines(str(plain))
+    a, b = svg2pes.convert(f, mode='cross'), svg2pes.convert(f)
+    assert a['pes'] == b['pes'] and a['palette'] == ['#c02020', '#000000'] and a['stats']['trims'] == 1      # to the far corner only
+    pts = np.array([p[:2] for p in a['stitch_pts']]) - 1.0                # 1 mm of fabric round the drawing
+    for i in range(20):
+        assert np.hypot(*(pts - (10 + i, 10 + 15 * (i % 2))).T).min() < 0.31
+    arc = [strokes.needle_points(p * 25.4 / 96) for _, p in strokes.read(f)][1]
+    assert np.hypot(*np.diff(arc, axis=0).T).max() < 2.0      # shorter stitches in a bend
+    with pytest.raises(SystemExit):
+        svg2pes.convert(f, hoopings=True)
+    from web import core
+    seen = core.inspect(f)
+    assert seen['aspect'] == 1.0 and 'sewn as drawn' in seen['notes'][0]
+    half = svg2pes.convert(f, size=47.5)
+    assert abs(max(half['stats']['bbox_mm']) - 47.5) < 0.5
+
+
+def test_sketch_lines_from_a_picture(tmp_path, monkeypatch):
+    import types
+    import picture
+    asked = []
+    text = open(_lines_svg(tmp_path), encoding='utf-8').read()
+    monkeypatch.setitem(sys.modules, 'lineart', types.SimpleNamespace(sketch=lambda im, hoop, n: asked.append((hoop, n)) or text))
+    monkeypatch.setattr(sys, 'argv', ['svg2pes.py'])
+    args = types.SimpleNamespace(input=str(tmp_path / 'cat.png'), size=95.0, fit_hoop='5x7', sketch_lines=True, colors=4)
+    picture.cli_input(args)
+    assert os.path.basename(args.input) == 'cat_sketch_130x180.svg' and asked == [('130x180', None)]
+    monkeypatch.setattr(sys, 'argv', ['svg2pes.py', '--colors=4'])
+    args.input, args.fit_hoop = str(tmp_path / 'cat.png'), None
+    picture.cli_input(args)
+    assert asked[1] == ('100x100', 4)
+
+
 def test_picture_options_are_command_line_only():
     import core
     import svg2pes
-    assert not {'upscayl', 'trace_colors', 'retrace'} & set(svg2pes.default_options())
-    assert not {'upscayl', 'trace_colors', 'retrace'} & {o['name'] for o in core.option_schema()}
+    assert not {'upscayl', 'trace_colors', 'retrace', 'as_drawn'} & set(svg2pes.default_options())
+    assert not {'upscayl', 'trace_colors', 'retrace', 'as_drawn'} & {o['name'] for o in core.option_schema()}
 
 # ---------------------------------------------------------------- lettering (text in a font)
 def test_font_list_is_up_to_date_and_every_font_reads():

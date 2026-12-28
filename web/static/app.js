@@ -84,8 +84,10 @@ const api = BROWSER ? {
   },
   async convert(f, options) {
     const fd = new FormData(); fd.append('file', f); fd.append('options', JSON.stringify(options));
+    if ($('asDrawn').checked) fd.append('as_drawn', '1');
     return post('api/convert', fd);
   },
+  async trace(f, sketch) { const fd = new FormData(); fd.append('file', f); if (sketch) fd.append('sketch', sketch); return post('api/trace', fd); },
   async view(f) { const fd = new FormData(); fd.append('file', f); return post('api/view', fd); },
   async parts(f) { const fd = new FormData(); fd.append('file', f); return post('api/parts', fd); },
   async cleanup(f, req) {
@@ -339,10 +341,16 @@ function applyStyle(id) {
   for (const o of schema) if (!styleKeep.has(o.name)) setValue(o, v[o.name]);
   // words keep the thread colour chosen for them in the text panel, whatever the style
   if (styleKind === 'text' && $('opt_outline_color')) $('opt_outline_color').value = textColour();
+  pictureLine();
   if (chart) setChartColors();
   store('style_' + styleKind, id);
   applyMode();
   markStyle();
+}
+// lines of a traced picture get the colour they have in it, unless the style names a thread
+function pictureLine() {
+  const oc = $('opt_outline_color'), c = file && file._line;
+  if (styleKind === 'svg' && c && oc && (!oc.value || oc.value.toLowerCase() === '#000000')) oc.value = c;
 }
 // options shown under "Fine-tune" that differ from the chosen style
 function styleChanges() {
@@ -369,9 +377,11 @@ function setStyleKind(kind) {
   applyStyle(load('style_' + kind) || styleDefault[kind]);
 }
 
+let tracing = false;                       // the server has lineart: pictures (PNG, JPG, WebP) can be opened
 async function initOptions() {
   const got = await api.options();
-  schema = got.options;
+  schema = got.options; tracing = !!got.pictures;
+  if (tracing) picturesOn();
   try { const r = await fetch(CFG.static + 'samples.json', { cache: 'no-cache' }); if (r.ok) styleSamples = await r.json(); } catch (e) { /* no pictures: text buttons */ }
   if (Array.isArray(styleSamples)) styleSamples = {};
   styles = got.styles || []; styleKeep = new Set(got.style_keep || []); Object.assign(styleDefault, got.style_default || {});
@@ -618,17 +628,50 @@ $('txtGo').addEventListener('click', async () => {
   } finally { $('txtGo').disabled = false; }
 });
 
+// a picture on a server with lineart: traced into an SVG drawing, which is opened like any other.
+// The converter makes it ready for the size of the design (picture.py)
+function picturesOn() {
+  $('fname').textContent = 'Drop a picture, SVG, XSD or PES file here';
+  $('drop').setAttribute('aria-label', 'Choose a picture, an SVG file, a cross-stitch chart or a PES embroidery file');
+  $('dropHint').textContent = 'Pictures: PNG, JPG or WebP. ' + $('dropHint').textContent;
+}
+$('sketchLines').addEventListener('change', () => { if (file && file._pic) tracePicture(file._pic); });
+let traceNo = 0;
+async function tracePicture(f) {
+  const no = ++traceNo, t0 = Date.now();
+  const say = () => {
+    const s = Math.round((Date.now() - t0) / 1000);
+    setMsgs([['info', `Turning “${esc(f.name)}” into a drawing… ${s} s` + (s > 30 ? '. The first picture after an installation takes about two minutes longer.' : '')]]);
+  };
+  say();
+  const tick = setInterval(() => { if (no === traceNo) say(); }, 1000);
+  try {
+    const size = $('sketchLines').checked ? Number($('opt_size').value) || 95 : 0;
+    const j = await api.trace(f, size);
+    if (no !== traceNo) return;            // another file was picked meanwhile
+    const svg = new File([j.svg], f.name.replace(/\.[^.]*$/, '') + '.svg', { type: 'image/svg+xml' });
+    svg._pic = f; svg._sketch = size;      // the picture itself, to draw it again in the other way or for another size
+    return await pick(svg);
+  } catch (e) {
+    if (no === traceNo) setMsgs([['err', e.message]]);
+  } finally { clearInterval(tick); }
+}
+
 async function pick(f) {
+  traceNo++;
   let head = new Uint8Array(0);
   try { head = new Uint8Array(await f.slice(0, 65536).arrayBuffer()); } catch (e) { /* unreadable: inspect reports it */ }
   f._chart = head[0] === 0x10 && head[1] === 0x05;
   // text written in the text panel (lettering.py marks its SVG): the lettering styles
+  f._line = (/<svg\b[^>]*\bdata-line-color="(#[0-9a-f]{6})"/i.exec(f._chart ? '' : new TextDecoder('utf-8', { fatal: false }).decode(head.slice(0, 2048))) || [])[1];
+  f._traced = !f._chart && new TextDecoder('utf-8', { fatal: false }).decode(head.slice(0, 2048)).includes('data-svg2pes="picture"');
   f._text = !f._chart && new TextDecoder('utf-8', { fatal: false }).decode(head.slice(0, 2048)).includes('data-svg2pes="lettering"');
   // a PES embroidery file (by its first bytes: phones may drop the ending) is opened in the viewer
   f._pes = String.fromCharCode(...head.slice(0, 4)) === '#PES';
   // a picture (PNG, JPG ...): traced into an SVG on a computer first (lineart, README "Pictures")
   const sig = String.fromCharCode(...head.slice(0, 4));
   if (sig === '\x89PNG' || (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) || sig === 'RIFF') {
+    if (tracing) return tracePicture(f);
     setMsgs([['err', `“${esc(f.name)}” is a picture. This site converts SVG drawings: trace the picture into an SVG first ` +
                      '(with the command line: <code>py svg2pes.py picture.png</code> makes <code>picture_lineart.svg</code>), then open that SVG here.']]);
     return;
@@ -639,6 +682,8 @@ async function pick(f) {
   }
   file = f; result = null; crossAs = {}; crossPick = null; showColours(); allButton(); packButton(); varReset();
   $('go').style.display = f._pes ? 'none' : '';
+  $('sketchRow').hidden = !(tracing && f._pic);
+  $('asDrawnRow').hidden = !(tracing && f._traced);
   editReset(f);
   $('fname').textContent = f.name;
   $('fsub').textContent = (f.size / 1024).toFixed(0) + ' KB · tap to choose another';
@@ -659,7 +704,7 @@ async function pick(f) {
     workChanged(true);
     return viewPes(f);
   }
-  setStyleKind(isChart(f) ? 'chart' : f._text ? 'text' : 'svg');   // charts: the chart styles (cross-stitch, satin, stem)
+  setStyleKind(isChart(f) ? 'chart' : f._text ? 'text' : 'svg'); pictureLine();   // charts: the chart styles (cross-stitch, satin, stem)
   if (isChart(f)) {
     $('thumbWrap').classList.remove('on'); $('thumbLayers').innerHTML = ''; thumbSvg = null;
   } else showThumb(f);
@@ -1102,6 +1147,8 @@ function setCross(c, anchor) {     // anchor: keep this chart point (cells) unde
 // one conversion with the options on the form; the busy veil shows `what` and the seconds
 async function convertNow(what = 'Converting…') {
   if (chart) chartLayout();               // writes the chosen part into the options
+  // sketch embroidery is drawn for one size: another size, another drawing (unless parts were removed from it by hand)
+  if (file._sketch && file === origFile && file._sketch !== Number($('opt_size').value)) { await tracePicture(file._pic); sizeTouched = true; }
   const opts = collect();
   opts.chart_erase = chart ? chartErase : '';
   opts.cross_as = crossAsText();
