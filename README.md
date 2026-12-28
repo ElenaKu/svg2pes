@@ -252,6 +252,10 @@ py svg2pes.py flower.png --upscayl "D:\Upscayl" # Upscayl folder for small pictu
 py svg2pes.py flower.png --retrace              # trace again instead of using flower_lineart.svg
 ```
 
+- **Sketch embroidery** (`py svg2pes.py flower.png --sketch-lines --fit-hoop 4x4`; on the local page the checkbox under the picture):
+  the picture straight as stitch lines and zigzag hatching for this size, in 6 threads (`--colors N` for another number). Every line
+  is sewn as it is drawn (`strokes.py`), so modes and styles do not matter. The SVG (`<name>_sketch_100x100.svg`,
+  `data-sew="lines"`) can be converted again, on the published site too.
 - **Tracing** takes seconds (the first run after an installation about two minutes more). The SVG is kept next to the picture
   (`<name>_lineart.svg`) and used again while it is newer than the picture; open it in Inkscape to tidy it before converting.
   Upscayl is optional. The number of colours follows the picture; `--trace-colors N` fixes it, with the older engine (minutes).

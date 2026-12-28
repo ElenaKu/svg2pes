@@ -64,6 +64,9 @@ def add_arguments(ap):
                         'A fixed number is traced by the older engine and takes minutes')
     g.add_argument('--retrace', action='store_true',
                    help='trace the picture again even when <name>_lineart.svg is already there')
+    g.add_argument('--sketch-lines', action='store_true',
+                   help='sketch embroidery: the picture straight as stitch lines and zigzag hatching for the size of '
+                        'the design, without fills (--colors: how many threads, 6 when not given)')
     g.add_argument('--as-drawn', action='store_true',
                    help='sew the traced picture as it is: do not thin out its lines and join its small '
                         'colour pieces for the size of the design')
@@ -88,6 +91,15 @@ def vectorize(image, upscayl=None, colors=None, progress=None):
     colour = _lineart().line_colour(svg)
     line = f' data-line-color="{colour}"' if colour else ''
     return re.sub(r'<svg\b', f'<svg {MARK}{line}', svg, count=1)
+
+
+def sketch(image, field, threads=None):
+    """picture path or BGR/BGRA numpy array -> SVG text of its sketch embroidery in a field (w, h) mm:
+    stitch lines, sewn as they are drawn (strokes.py)"""
+    try:
+        return _lineart().sketch(image, f'{field[0]:g}x{field[1]:g}', threads)
+    except ValueError as e:
+        raise SystemExit(f'sketch embroidery: {e}')
 
 
 @functools.lru_cache(maxsize=4)          # the page converts one drawing in many styles
@@ -142,19 +154,34 @@ def ready_svg(path, field):
     return out
 
 
+def _given(option):
+    """was the option typed on the command line (not only its default)?"""
+    return any(a == option or a.startswith(option + '=') for a in sys.argv)
+
+
 def cli_input(args):
     """command line: when args.input is a picture, trace it, make it ready for the size of the design
     and put that SVG in its place. Lines get the colour they have in the picture unless --outline-color
     or the style names one. A pack of many sizes (--cf-pack) takes the drawing as it is."""
     if not is_picture(args.input):
         return
+    fit = getattr(args, 'fit_hoop', None)
+    field = hooping.parse_hoop(fit) if fit else size_field(args.size)
+    if getattr(args, 'sketch_lines', False):
+        if getattr(args, 'cf_pack', None):
+            raise SystemExit('--sketch-lines draws the lines for one size: run it once per hoop instead of --cf-pack')
+        out = f'{os.path.splitext(args.input)[0]}_sketch_{field[0]:g}x{field[1]:g}.svg'
+        with open(out, 'w', encoding='utf-8') as f:
+            f.write(sketch(args.input, field, args.colors if _given('--colors') else None))
+        print(f'picture: {out}, stitch lines for a design of this size')
+        args.input = out
+        return
     svg = to_svg(args.input, getattr(args, 'upscayl', None), getattr(args, 'trace_colors', None),
                  getattr(args, 'retrace', False))
     if not getattr(args, 'as_drawn', False) and not getattr(args, 'cf_pack', None):
-        fit = getattr(args, 'fit_hoop', None)
-        svg = ready_svg(svg, hooping.parse_hoop(fit) if fit else size_field(args.size))
+        svg = ready_svg(svg, field)
     args.input = svg
-    if getattr(args, 'outline_color', None) == BLACK and not any(a.startswith('--outline-color') for a in sys.argv):
+    if getattr(args, 'outline_color', None) == BLACK and not _given('--outline-color'):
         with open(svg, encoding='utf-8') as f:
             args.outline_color = line_colour(f.read()) or BLACK
         print(f'picture: outline thread {args.outline_color} (--outline-color to choose another)')

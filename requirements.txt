@@ -9,4 +9,4 @@ matplotlib>=3.7
 shapely>=2.0
 fonttools>=4.40
 # PNG/JPG input: the lineart vectorizer (private repo; pip needs git signed in to GitHub), a fixed commit of its main.
-lineart @ git+https://github.com/ElenaKu/lineart@190ddcd2f572fab9e84a725feda110bae2c2897b
+lineart @ git+https://github.com/ElenaKu/lineart@3136def3ea1d1b4ba7903303bd584eebaf085e1a

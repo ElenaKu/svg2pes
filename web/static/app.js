@@ -87,7 +87,7 @@ const api = BROWSER ? {
     if ($('asDrawn').checked) fd.append('as_drawn', '1');
     return post('api/convert', fd);
   },
-  async trace(f) { const fd = new FormData(); fd.append('file', f); return post('api/trace', fd); },
+  async trace(f, sketch) { const fd = new FormData(); fd.append('file', f); if (sketch) fd.append('sketch', sketch); return post('api/trace', fd); },
   async view(f) { const fd = new FormData(); fd.append('file', f); return post('api/view', fd); },
   async parts(f) { const fd = new FormData(); fd.append('file', f); return post('api/parts', fd); },
   async cleanup(f, req) {
@@ -635,6 +635,7 @@ function picturesOn() {
   $('drop').setAttribute('aria-label', 'Choose a picture, an SVG file, a cross-stitch chart or a PES embroidery file');
   $('dropHint').textContent = 'Pictures: PNG, JPG or WebP. ' + $('dropHint').textContent;
 }
+$('sketchLines').addEventListener('change', () => { if (file && file._pic) tracePicture(file._pic); });
 let traceNo = 0;
 async function tracePicture(f) {
   const no = ++traceNo, t0 = Date.now();
@@ -645,9 +646,12 @@ async function tracePicture(f) {
   say();
   const tick = setInterval(() => { if (no === traceNo) say(); }, 1000);
   try {
-    const j = await api.trace(f);
+    const size = $('sketchLines').checked ? Number($('opt_size').value) || 95 : 0;
+    const j = await api.trace(f, size);
     if (no !== traceNo) return;            // another file was picked meanwhile
-    return await pick(new File([j.svg], f.name.replace(/\.[^.]*$/, '') + '.svg', { type: 'image/svg+xml' }));
+    const svg = new File([j.svg], f.name.replace(/\.[^.]*$/, '') + '.svg', { type: 'image/svg+xml' });
+    svg._pic = f; svg._sketch = size;      // the picture itself, to draw it again in the other way or for another size
+    return await pick(svg);
   } catch (e) {
     if (no === traceNo) setMsgs([['err', e.message]]);
   } finally { clearInterval(tick); }
@@ -678,6 +682,7 @@ async function pick(f) {
   }
   file = f; result = null; crossAs = {}; crossPick = null; showColours(); allButton(); packButton(); varReset();
   $('go').style.display = f._pes ? 'none' : '';
+  $('sketchRow').hidden = !(tracing && f._pic);
   $('asDrawnRow').hidden = !(tracing && f._traced);
   editReset(f);
   $('fname').textContent = f.name;
@@ -1142,6 +1147,8 @@ function setCross(c, anchor) {     // anchor: keep this chart point (cells) unde
 // one conversion with the options on the form; the busy veil shows `what` and the seconds
 async function convertNow(what = 'Converting…') {
   if (chart) chartLayout();               // writes the chosen part into the options
+  // sketch embroidery is drawn for one size: another size, another drawing (unless parts were removed from it by hand)
+  if (file._sketch && file === origFile && file._sketch !== Number($('opt_size').value)) { await tracePicture(file._pic); sizeTouched = true; }
   const opts = collect();
   opts.chart_erase = chart ? chartErase : '';
   opts.cross_as = crossAsText();

@@ -197,7 +197,7 @@ def default_options():
     return {a.dest: a.default for a in ap._actions
             if a.dest not in ('help', 'input', 'output', 'preview', 'no_preview', 'preview_plain', 'realistic', 'save_layers', 'format', 'style',
                               'fit_hoop', 'cf_pack', 'cf_formats', 'cf_title', 'thread_order',
-                              'upscayl', 'trace_colors', 'retrace', 'as_drawn')}
+                              'upscayl', 'trace_colors', 'retrace', 'as_drawn', 'sketch_lines')}
 
 
 # every --mode: the module that sews it (imported only when used; None = outlines.py, sewn here),
@@ -310,6 +310,14 @@ def convert(svg_path, **options):
         else:
             res = crossstitch.convert(svg_path, **opts)
         res['stats']['layer_notes'] = []
+        return res
+    import strokes
+    if strokes.is_lines(svg_path):
+        # sketch embroidery: every line is sewn as it is drawn, whatever the mode
+        res = strokes.convert(svg_path, **opts)
+        res['stats']['layer_notes'] = ['stitch lines: every line is sewn as it is drawn; the style is not used']
+        if raster.FRAME.last is not None:
+            res['stats']['frame'] = raster.FRAME.last
         return res
     import areas
     res = areas.convert(svg_path, opts, lambda p, o: convert(p, **o))
@@ -510,6 +518,11 @@ def _main(args):
             import chartstyles
             return chartstyles.run_cli(args)
         return crossstitch.run_cli(args)
+    import strokes
+    if strokes.is_lines(args.input):
+        if args.fit_hoop:
+            args.size = strokes.fit_size(args.input, args.fit_hoop)
+        return strokes.run_cli(args)
     cli_paths(args, MODE_SUFFIX.get(args.mode, '.pes'))
     name = os.path.basename(args.input)
     import areas

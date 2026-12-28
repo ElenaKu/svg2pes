@@ -11,7 +11,8 @@ Endpoints
   GET  /legend.html      the stitch legend (legend.py), sewn on first request
   GET  /api/options      converter options, generated from svg2pes.build_parser();
                          `pictures`: can this server trace pictures (lineart installed)?
-  POST /api/trace        multipart `file` with a PNG, JPG or WebP: {svg}, traced by lineart
+  POST /api/trace        multipart `file` with a PNG, JPG or WebP: {svg}, traced by lineart; with
+                         `sketch` (size, mm) as sketch embroidery: stitch lines, no fills
   POST /api/inspect      multipart `file`: layers found in the SVG + design aspect ratio
   POST /api/view         multipart `file` with a PES: stitch path, threads, statistics
   POST /api/convert      multipart `file` + `options` (JSON): PES (base64), stats,
@@ -113,17 +114,21 @@ async def api_inspect(file: UploadFile = File(...), layer: str = Form(''),
         os.unlink(path)
 
 
-def _trace(data, ext):
+def _trace(data, ext, sketch=None):
     with tempfile.TemporaryDirectory() as d:
         src = os.path.join(d, 'picture' + ext)
         with open(src, 'wb') as f:
             f.write(data)
+        if sketch:
+            return core.run(picture.sketch, src, picture.size_field(sketch))
         return core.run(picture.vectorize, src)
 
 
 @app.post('/api/trace')
-async def api_trace(file: UploadFile = File(...)):
-    """a picture as an SVG drawing: {svg}"""
+async def api_trace(file: UploadFile = File(...), sketch: float = Form(0)):
+    """a picture as an SVG drawing: {svg}; sketch: as sketch embroidery of this size (mm)"""
+    if sketch and not 5 <= sketch <= core.LIMITS['size_mm']:
+        raise HTTPException(422, 'size is out of range')
     data = await file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, f'File is larger than {MAX_UPLOAD // (1024 * 1024)} MB')
@@ -133,7 +138,7 @@ async def api_trace(file: UploadFile = File(...)):
     if not picture.available():
         raise HTTPException(501, picture.MISSING)
     async with _jobs:
-        return {'svg': await _call(_trace, data, ext)}
+        return {'svg': await _call(_trace, data, ext, sketch)}
 
 
 def _ready(path, size):
